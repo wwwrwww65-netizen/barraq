@@ -863,7 +863,7 @@
                                 if (document.getElementById('ev-desc')) document.getElementById('ev-desc').innerText = newExp.desc;
                                 if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = newExp.pMethod === 'cash' ? 'كاش' : 'حوالة بنكية';
                                 if (document.getElementById('ev-notes')) document.getElementById('ev-notes').innerText = newExp.desc || 'سند مصروف معتمد من النظام';
-                                if (document.getElementById('ev-rest-name')) document.getElementById('ev-rest-name').innerText = sysSet.name || '';
+                                if (document.getElementById('ev-rest-name')) document.getElementById('ev-rest-name').innerText = (!sysSet.name || sysSet.name === 'Mister Casher' || sysSet.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sysSet.name;
                                 if (document.getElementById('ev-branch')) document.getElementById('ev-branch').innerText = sysSet.branch || '';
                                 if (document.getElementById('ev-phone')) document.getElementById('ev-phone').innerText = sysSet.phone || '';
                                 const logoEl = document.getElementById('ev-logo');
@@ -1052,7 +1052,7 @@
                             const netFmt = empBal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                             if (document.getElementById('hr-v-balance-text')) document.getElementById('hr-v-balance-text').innerText = netFmt;
 
-                            if (document.getElementById('hr-v-rest-name') && sysSet.name) document.getElementById('hr-v-rest-name').innerText = sysSet.name;
+                            if (document.getElementById('hr-v-rest-name')) document.getElementById('hr-v-rest-name').innerText = (!sysSet.name || sysSet.name === 'Mister Casher' || sysSet.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sysSet.name;
                             if (document.getElementById('hr-v-branch') && sysSet.branch) document.getElementById('hr-v-branch').innerText = sysSet.branch;
                             if (document.getElementById('hr-v-phone') && sysSet.phone) document.getElementById('hr-v-phone').innerText = sysSet.phone;
                             const logoEl = document.getElementById('hr-v-logo');
@@ -1072,7 +1072,7 @@
                             if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = rec.pMethod === 'cash' ? 'كاش' : (rec.pMethod === 'card' ? 'بطاقة شبكة / مدى' : 'حوالة بنكية');
                             if (document.getElementById('ev-notes')) document.getElementById('ev-notes').innerText = 'سند مصروف معتمد من النظام';
 
-                            if (document.getElementById('ev-rest-name') && sysSet.name) document.getElementById('ev-rest-name').innerText = sysSet.name;
+                            if (document.getElementById('ev-rest-name')) document.getElementById('ev-rest-name').innerText = (!sysSet.name || sysSet.name === 'Mister Casher' || sysSet.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sysSet.name;
                             if (document.getElementById('ev-branch') && sysSet.branch) document.getElementById('ev-branch').innerText = sysSet.branch;
                             if (document.getElementById('ev-phone') && sysSet.phone) document.getElementById('ev-phone').innerText = sysSet.phone;
                             const logoEl = document.getElementById('ev-logo');
@@ -1343,7 +1343,7 @@
                                     if (document.getElementById('ev-desc')) document.getElementById('ev-desc').innerText = editedExpenseForWa.desc;
                                     if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = editedExpenseForWa.pMethod === 'cash' ? 'كاش' : 'حوالة بنكية';
                                     if (document.getElementById('ev-notes')) document.getElementById('ev-notes').innerText = editedExpenseForWa.desc || 'سند مصروف معتمد من النظام';
-                                    if (document.getElementById('ev-rest-name')) document.getElementById('ev-rest-name').innerText = sysSet.name || '';
+                                    if (document.getElementById('ev-rest-name')) document.getElementById('ev-rest-name').innerText = (!sysSet.name || sysSet.name === 'Mister Casher' || sysSet.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sysSet.name;
                                     if (document.getElementById('ev-branch')) document.getElementById('ev-branch').innerText = sysSet.branch || '';
                                     if (document.getElementById('ev-phone')) document.getElementById('ev-phone').innerText = sysSet.phone || '';
                                     const logoEl = document.getElementById('ev-logo');

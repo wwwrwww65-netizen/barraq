@@ -12,7 +12,7 @@
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>سجلات الإقفال اليومي — Mister Casher</title>
+    <title>سجلات الإقفال اليومي — Mister Smart</title>
     <link rel="stylesheet" href="styles.css">
     <!-- Preload Fonts to prevent FOUC -->
     <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -290,8 +290,8 @@
         <!-- Sidebar -->
         <aside class="sidebar">
             <div class="logo">
-                <img src="2222.png" alt="شعار Mister Casher" class="restaurant-logo">
-                <span>Mister Casher <span class="highlight">POS</span></span>
+                <img src="2222.png" alt="شعار Mister Smart" class="restaurant-logo">
+                <span>Mister Smart <span class="highlight">POS</span></span>
             </div>
             
             <nav class="nav-menu">
@@ -448,7 +448,7 @@
             <!-- Header -->
             <div class="receipt-header">
                 <img src="2222.png" alt="الشعار" class="restaurant-logo" id="day-logo">
-                <h3 id="day-res-name">Mister Casher</h3>
+                <h3 id="day-res-name">Mister Smart</h3>
                 <p style="font-weight:800; font-size:14px;">تقرير إقفال اليوم الكامل (X-Report)</p>
                 <div class="receipt-datetime" style="font-weight:bold;border:none;" id="day-cashier-name">المسؤول: —</div>
                 <div class="receipt-datetime" id="day-datetime"></div>
@@ -857,7 +857,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (sysSet) {
             try {
                 const s = JSON.parse(sysSet);
-                const displayName = (s.name && s.name !== 'Mister Casher') ? s.name : 'Mister Casher';
+                const isDefaultName = !s.name || s.name === 'Mister Smart' || s.name === 'Mister Casher' || s.name === 'مطابخ ومحائذ Mister Casher';
+                const displayName = isDefaultName ? 'Mister Smart' : s.name;
                 document.getElementById('day-res-name').innerText = displayName;
                 
                 const dayLogoEl = document.getElementById('day-logo');
@@ -973,13 +974,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Get restaurant settings
         const sysSet = localStorage.getItem('restaurant_settings');
-        let restName = 'Mister Casher';
+        let restName = 'Mister Smart';
         let logoBase64 = '';
         
         if (sysSet) {
             try {
                 const s = JSON.parse(sysSet);
-                if (s.name) restName = s.name;
+                if (s.name && s.name !== 'Mister Casher' && s.name !== 'مطابخ ومحائذ Mister Casher') restName = s.name;
                 
                 // Convert logo to base64
                 if (s.logo && s.logo.startsWith('data:')) {

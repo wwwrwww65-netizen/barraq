@@ -66,29 +66,17 @@
      * يُعيد البيانات فوراً من الكاش ويُحدّث الخلفية بصمت
      */
     const _sliceCache = {};
-    const _CACHE_TTL = 5000; // 5 ثوانٍ كافية لمنع طلبات مكررة في نفس الصفحة
+    const _CACHE_TTL = 800; // كاش قصير جداً لمنع الطلبات المتزامنة مع ضمان قراءة أحدث البيانات دائماً
 
     window.dbReadSlice = async function(keys) {
         const cacheKey = keys.join('|');
         const now = Date.now();
         const hit = _sliceCache[cacheKey];
 
-        // إذا يوجد كاش حديث (أقل من 5 ثوانٍ) → أعد فوراً
         if (hit && (now - hit.ts) < _CACHE_TTL) {
             return hit.data;
         }
 
-        // إذا يوجد كاش قديم → أعده فوراً ثم حدّث في الخلفية (stale-while-revalidate)
-        if (hit) {
-            ipcRenderer.invoke('db-read-slice', keys).then(fresh => {
-                if (fresh && typeof fresh === 'object') {
-                    _sliceCache[cacheKey] = { data: fresh, ts: Date.now() };
-                }
-            }).catch(() => {});
-            return hit.data;
-        }
-
-        // أول مرة → انتظر الـ IPC وخزّن في الكاش
         try {
             const slice = await ipcRenderer.invoke('db-read-slice', keys);
             const result = slice && typeof slice === 'object' ? slice : {};
@@ -96,7 +84,7 @@
             return result;
         } catch (e) {
             console.warn('[db-helper] dbReadSlice error:', e);
-            return {};
+            return hit ? hit.data : {};
         }
     };
 
@@ -107,6 +95,7 @@
 
     window.dbUpdateOrder = async function(orderData) {
         try {
+            window._invalidateDbSliceCache();
             return await ipcRenderer.invoke('db-update-order', orderData);
         } catch (e) {
             console.warn('[db-helper] dbUpdateOrder error:', e);
@@ -116,6 +105,7 @@
 
     window.dbAppendDayClosure = async function(summary, shifts) {
         try {
+            window._invalidateDbSliceCache();
             return await ipcRenderer.invoke('db-append-day-closure', { summary, shifts });
         } catch (e) {
             console.warn('[db-helper] dbAppendDayClosure error:', e);
@@ -129,6 +119,7 @@
      */
     window.dbWrite = async function(data, opts) {
         try {
+            window._invalidateDbSliceCache();
             return await ipcRenderer.invoke('db-write-full', data, opts || {});
         } catch (e) {
             console.warn('[db-helper] dbWrite error:', e);

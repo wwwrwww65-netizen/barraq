@@ -7,9 +7,12 @@ const {
   screen,
   globalShortcut,
   Menu,
+  safeStorage,
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
+const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 
 // ══════════════════════════════════════════════════════════════════════
@@ -147,9 +150,12 @@ const http = require('http');
 const os = require('os');
 const licenseManager = require('./licensing/license-manager');
 const { LICENSE_KICK_UDP_TYPE } = require('./licensing/constants');
+const { CloudClient } = require('./cloud-client');
+const { createCloudSyncManager } = require('./cloud-sync-manager');
 
 const PORT = 41234;
 const HTTP_PORT = 41235;
+const CLOUD_API_ENDPOINT = process.env.MISTER_CASHER_CLOUD_ENDPOINT || 'https://mr-smart.basmasoft.com:8443';
 const BROADCAST_ADDR = '255.255.255.255';
 const myInstanceId = Math.random().toString(36).substring(7);
 
@@ -202,6 +208,13 @@ let httpServer;
 let peerPresenceInterval = null;
 let mainWindow = null;
 let shutdownDone = false;
+let cloudClient = null;
+let cloudSyncManager = null;
+const cloudSettingsChunkBuffers = new Map();
+let cloudRefreshBusy = false;
+let cloudEventWatcher = null;
+let cloudHubEnrollBusy = false;
+let cloudHubEnrollRetryAt = 0;
 
 /** حد آمن لحجم JSON في حزمة UDP واحدة (restaurant_settings + شعار base64 يتجاوز الحد بسهولة) */
 const FULL_SYNC_UDP_SAFE_CHARS = 10000;
@@ -574,7 +587,7 @@ function fetchDatabaseFromPeer(ip, callback) {
   http.get(url, (res) => {
     let body = '';
     res.on('data', d => body += d);
-    res.on('end', () => {
+    res.on('end', async () => {
       if (res.statusCode !== 200) {
         console.error('[HTTP Sync] ❌ Bad status from', ip, ':', res.statusCode);
         if (cb) cb(new Error('http_' + res.statusCode));
@@ -634,7 +647,7 @@ function fetchDatabaseFromPeer(ip, callback) {
 
         // Write parsed data to SQLite
         const dbAPI = require('./sql-database');
-        const writeSuccess = dbAPI.writeFull(parsed);
+        const writeSuccess = await executeDatabaseMutation('writeFull', [parsed], () => dbAPI.writeFull(parsed));
         if (!writeSuccess) throw new Error("writeFull to SQLite returned false");
 
         console.log("[HTTP Sync] Database pulled from peer and saved to SQLite:", ip);
@@ -706,9 +719,92 @@ function readHttpJsonBody(req, res, maxBytes, done) {
 function setupHTTPServer() {
   const fs = require('fs');
   const dbPath = path.join(app.getPath('userData'), 'pos_database.json');
+  const lanJoinFailures = new Map();
+  const lanJoinChallenges = new Map();
 
   httpServer = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    if (!licenseManager.isLicenseActive()) {
+      res.writeHead(403);
+      res.end(JSON.stringify({ ok: false, error: 'license_inactive' }));
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/device-join/challenge') {
+      const sourceIp = waRelayClientIp(req);
+      if (!allowWaRelaySource(sourceIp)) { res.writeHead(403); res.end(JSON.stringify({ error: 'private_network_only' })); return; }
+      readHttpJsonBody(req, res, 8 * 1024, (err, data) => {
+        if (err) return;
+        const deviceId = String(data && data.deviceId || '').slice(0, 200);
+        const username = String(data && data.username || '').trim();
+        if (!deviceId || !username || !licenseManager.isThisDeviceHub() || !licenseManager.isLicenseActive() || !licenseManager.isLanClientAdmitted(deviceId, sourceIp)) {
+          res.writeHead(403); res.end(JSON.stringify({ error: 'device_not_admitted' })); return;
+        }
+        const auth = dbAPI.getEmployeeJoinChallenge(username);
+        if (!auth) { res.writeHead(401); res.end(JSON.stringify({ error: 'employee_credentials_invalid' })); return; }
+        const nonce = crypto.randomBytes(32).toString('hex');
+        lanJoinChallenges.set(`${sourceIp}|${deviceId}|${username}`, { nonce, expiresAt: Date.now() + 60 * 1000 });
+        res.writeHead(200, { 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ nonce, salt: auth.salt }));
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/device-join') {
+      const sourceIp = waRelayClientIp(req);
+      if (!allowWaRelaySource(sourceIp)) {
+        res.writeHead(403); res.end(JSON.stringify({ error: 'private_network_only' })); return;
+      }
+      readHttpJsonBody(req, res, 8 * 1024, async (err, data) => {
+        if (err) return;
+        const deviceId = String(data && data.deviceId || '').slice(0, 200);
+        const username = String(data && data.username || '').trim();
+        const proof = String(data && data.proof || '');
+        if (!deviceId || !username || !/^[0-9a-f]{64}$/i.test(proof)) {
+          res.writeHead(400); res.end(JSON.stringify({ error: 'invalid_join_request' })); return;
+        }
+        if (!licenseManager.isThisDeviceHub() || !licenseManager.isLicenseActive() || !licenseManager.isLanClientAdmitted(deviceId, sourceIp)) {
+          res.writeHead(403); res.end(JSON.stringify({ error: 'device_not_admitted' })); return;
+        }
+        const attempt = lanJoinFailures.get(sourceIp) || { count: 0, resetAt: Date.now() + 15 * 60 * 1000 };
+        if (Date.now() > attempt.resetAt) { attempt.count = 0; attempt.resetAt = Date.now() + 15 * 60 * 1000; }
+        if (attempt.count >= 5) { res.writeHead(429); res.end(JSON.stringify({ error: 'too_many_attempts' })); return; }
+        const challengeKey = `${sourceIp}|${deviceId}|${username}`;
+        const challenge = lanJoinChallenges.get(challengeKey);
+        lanJoinChallenges.delete(challengeKey);
+        if (!challenge || Date.now() > challenge.expiresAt) {
+          res.writeHead(401); res.end(JSON.stringify({ error: 'join_challenge_expired' })); return;
+        }
+        const auth = dbAPI.verifyEmployeeJoinProof(username, challenge.nonce, deviceId, proof);
+        if (!auth || !auth.success) {
+          attempt.count += 1;
+          lanJoinFailures.set(sourceIp, attempt);
+          res.writeHead(401); res.end(JSON.stringify({ error: 'employee_credentials_invalid' })); return;
+        }
+        lanJoinFailures.delete(sourceIp);
+        try {
+          const grant = licenseManager.getLanJoinGrant();
+          const localSettings = sanitizeCloudLocalSettings(await collectLocalStorageSnapshot(BrowserWindow));
+          const database = dbAPI.readFull();
+          if (!grant || !Array.isArray(database.employees)) throw new Error('restaurant_data_unavailable');
+          const payload = Buffer.from(JSON.stringify({ database, localSettings, licenseGrant: grant }), 'utf8');
+          if (payload.length > 150 * 1024 * 1024) throw new Error('join_snapshot_too_large');
+          const salt = crypto.randomBytes(16);
+          const iv = crypto.randomBytes(12);
+          const key = Buffer.from(crypto.hkdfSync('sha256', auth.authKey, salt, Buffer.from('mister-casher-lan-join-v1'), 32));
+          const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+          const ciphertext = Buffer.concat([cipher.update(payload), cipher.final()]);
+          const envelope = JSON.stringify({ encrypted: ciphertext.toString('base64'), salt: salt.toString('hex'), iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex') });
+          res.writeHead(200, { 'cache-control': 'no-store', 'content-length': Buffer.byteLength(envelope, 'utf8') });
+          res.end(envelope);
+          writeAuditLog('LAN_EMPLOYEE_DEVICE_JOINED', { peerIp: sourceIp, deviceId, employeeId: auth.employee.id });
+        } catch (e) {
+          console.error('[LAN Join] snapshot failed:', e.message);
+          if (!res.headersSent) { res.writeHead(500); res.end(JSON.stringify({ error: e.message || 'join_failed' })); }
+        }
+      });
+      return;
+    }
 
     if (req.method === 'POST' && req.url === '/wa-relay') {
       const ip = waRelayClientIp(req);
@@ -832,9 +928,16 @@ function setupNetworkSync() {
         });
 
       } else if (data.type === LICENSE_KICK_UDP_TYPE) {
+        const ownDeviceId = licenseManager.getDeviceId();
+        if (data.senderDeviceId && data.senderDeviceId === ownDeviceId) return;
+        if (licenseManager.isThisDeviceHub()) return;
         const expectedHubId = licenseManager.cache.hubDeviceId || '';
         if (expectedHubId && data.hubDeviceId === expectedHubId) {
-          licenseManager.executeKillSwitch(data.reason || 'blocked');
+          if (data.restored) {
+            licenseManager.restoreFromHubLan(data.reason || 'active', data.plan, data.endsAt);
+          } else {
+            licenseManager.executeKillSwitch(data.reason || 'blocked', { fromUdp: true });
+          }
         } else {
           console.warn('[License] Ignored unauthenticated LAN kick packet');
         }
@@ -845,7 +948,10 @@ function setupNetworkSync() {
           win.webContents.send('peer-discovered', {
             ip: rinfo.address,
             hostname: data.hostname || rinfo.address,
-            hasData: data.hasData
+            hasData: data.hasData,
+            hubDeviceId: data.accepted === true ? String(data.hubDeviceId || '') : '',
+            accepted: data.accepted === true,
+            allowedClients: Number(data.allowedClients) || 0,
           });
         });
 
@@ -861,6 +967,7 @@ function setupNetworkSync() {
       } else if (data.type === 'sync_response_part') {
         handleSyncResponsePart(data, rinfo.address);
       } else if (data.type === 'peer_presence') {
+        licenseManager.touchLanClient(data.deviceId, rinfo.address);
         BrowserWindow.getAllWindows().forEach((win) => {
           if (!win.isDestroyed()) {
             win.webContents.send('lan-peer-seen', {
@@ -949,6 +1056,7 @@ function setupNetworkSync() {
           }
         });
       } else {
+        syncRendererSettingToCloud(data);
         BrowserWindow.getAllWindows().forEach(win => {
           win.webContents.send('network-sync-update', data);
         });
@@ -960,6 +1068,19 @@ function setupNetworkSync() {
     try {
       server.setBroadcast(true);
       console.log('Network Sync listening on ' + PORT);
+      const announceLicensePresence = () => {
+        if (!server || !server.address()) return;
+        const packet = Buffer.from(JSON.stringify({
+          type: 'peer_presence',
+          instanceId: myInstanceId,
+          deviceId: licenseManager.getDeviceId(),
+          hostname: os.hostname(),
+        }));
+        try { server.send(packet, 0, packet.length, PORT, BROADCAST_ADDR); } catch (_) {}
+      };
+      announceLicensePresence();
+      const licensePresenceTimer = setInterval(announceLicensePresence, 60_000);
+      if (licensePresenceTimer.unref) licensePresenceTimer.unref();
     } catch (e) { }
   });
 
@@ -974,6 +1095,7 @@ function setupNetworkSync() {
   // Handle outgoing syncs from renderers
   ipcMain.on('network-sync-send', (event, data) => {
     try {
+      if (data && typeof data === 'object') syncRendererSettingToCloud(data);
       if (!server) return;
       data.instanceId = myInstanceId;
       const message = Buffer.from(JSON.stringify(data));
@@ -1088,6 +1210,7 @@ function setupNetworkSync() {
   ipcMain.on('broadcast-full-sync', (event, data) => {
     try {
       if (!server) return;
+      syncCloudLocalSettingsSnapshot(data && data.payload);
       const envelope = {
         type: 'sync_response',
         instanceId: myInstanceId,
@@ -1137,26 +1260,32 @@ function setupNetworkSync() {
   });
 }
 
-// Helper: broadcast db_changed to all devices on LAN
-// مع debounce لمنع الإرسال المتكرر خلال 500ms
+// Helper: broadcast db_changed to all local windows and LAN devices
 let _broadcastDebounceTimer = null;
 function broadcastDBChanged() {
   if (_broadcastDebounceTimer) clearTimeout(_broadcastDebounceTimer);
-  const debounceMs = effectiveWeakHost ? 1400 : 550;
+  const debounceMs = effectiveWeakHost ? 400 : 120;
   _broadcastDebounceTimer = setTimeout(() => {
     _broadcastDebounceTimer = null;
+    // 1. Notify all local windows unconditionally and reliably
     try {
-      if (!server) return;
-      const msg = Buffer.from(JSON.stringify({ type: 'db_changed', instanceId: myInstanceId }));
-      server.send(msg, 0, msg.length, PORT, BROADCAST_ADDR);
       BrowserWindow.getAllWindows().forEach((win) => {
-        if (win.isDestroyed()) return;
-        try {
-          if (win.isVisible() || win.isFocused()) {
+        if (win && !win.isDestroyed()) {
+          try {
             win.webContents.send('db-file-updated');
-          }
-        } catch (_) {}
+          } catch (_) {}
+        }
       });
+    } catch (e) {
+      console.warn('[broadcastDBChanged] local window dispatch error:', e.message);
+    }
+
+    // 2. Broadcast to LAN peers via UDP if available
+    try {
+      if (server) {
+        const msg = Buffer.from(JSON.stringify({ type: 'db_changed', instanceId: myInstanceId }));
+        server.send(msg, 0, msg.length, PORT, BROADCAST_ADDR, () => {});
+      }
     } catch (e) { }
   }, debounceMs);
 }
@@ -1172,6 +1301,380 @@ ipcMain.on('get-db-path', (event) => {
 // === Database IPC Handlers ===
 const dbAPI = require('./sql-database');
 
+function isTrustedMainWindow(event) {
+  return !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
+}
+
+function getCloudClient() {
+  if (!cloudClient) cloudClient = new CloudClient(app, safeStorage);
+  return cloudClient;
+}
+
+function getCloudSyncManager() {
+  if (!cloudSyncManager) {
+    cloudSyncManager = createCloudSyncManager({
+      dbAPI,
+      getCloudClient,
+      sanitizeLocalSettings: sanitizeCloudLocalSettings,
+      isHubActive: () => {
+        try { return licenseManager.isThisDeviceHub() && licenseManager.isLicenseActive(); }
+        catch (_) { return false; }
+      },
+      ensureHubEnrollment: ensureCloudHubEnrollment,
+      onLicenseAuthError: triggerImmediateLicenseCheck,
+      onDatabaseUpdated: broadcastDBChanged,
+      onSettingsUpdated: broadcastCloudSettings,
+      onStateChanged: (snapshot) => {
+        try {
+          const isHub = licenseManager.isThisDeviceHub();
+          BrowserWindow.getAllWindows().forEach((win) => {
+            if (!win.isDestroyed()) win.webContents.send('cloud-sync-state-changed', { ...snapshot, isHub });
+          });
+        } catch (_) {}
+      },
+      logFilePath: path.join(app.getPath('userData'), 'cloud_sync.log')
+    });
+  }
+  return cloudSyncManager;
+}
+
+async function ensureCloudHubEnrollment() {
+  if (cloudHubEnrollBusy || Date.now() < cloudHubEnrollRetryAt) return false;
+  try {
+    if (!licenseManager.isThisDeviceHub() || !licenseManager.isLicenseActive()) return false;
+  } catch (_) { return false; }
+  cloudHubEnrollBusy = true;
+  try {
+    const deviceId = licenseManager.getDeviceId();
+    const wasAlreadyLinked = !!getCloudClient().load().accessToken;
+    const enrolled = await getCloudClient().enrollFirebaseHub(CLOUD_API_ENDPOINT, deviceId);
+    if (Number(enrolled.revision) === 0) {
+      const localSettings = sanitizeCloudLocalSettings(await collectLocalStorageSnapshot(BrowserWindow));
+      const snapshot = { database: sanitizeCloudSnapshot(dbAPI.readFull()), localSettings };
+      await getCloudClient().push(snapshot);
+      console.info('[Cloud Sync] Firebase-licensed hub enrolled and initial snapshot uploaded');
+    } else if (!wasAlreadyLinked) {
+      const currentDb = sanitizeCloudSnapshot(dbAPI.readFull());
+      const hasLocalData = ['products', 'categories', 'orders', 'promotions', 'inventory', 'employees'].some(
+        (k) => Array.isArray(currentDb[k]) && currentDb[k].length > 0
+      );
+      if (hasLocalData) {
+        const compressed = zlib.deflateRawSync(Buffer.from(JSON.stringify({ before: {}, after: currentDb }))).toString('base64');
+        dbAPI.enqueueSyncOperation('mergeSnapshot', { compressed });
+      }
+      const localSettings = sanitizeCloudLocalSettings(await collectLocalStorageSnapshot(BrowserWindow));
+      syncCloudLocalSettingsSnapshot(localSettings);
+      console.info('[Cloud Sync] hub enrolled into existing cloud tenant; queued initial merge');
+    }
+    // Revalidate the Firebase entitlement periodically so revocations and seat
+    // limit changes reach the API without relying on an app reinstall.
+    cloudHubEnrollRetryAt = Date.now() + 5 * 60_000;
+    return true;
+  } catch (e) {
+    const delay = e.statusCode === 403 ? 60_000 : 30_000;
+    cloudHubEnrollRetryAt = Date.now() + delay;
+    console.warn('[Cloud Sync] automatic hub enrollment deferred:', e.message);
+    return false;
+  } finally { cloudHubEnrollBusy = false; }
+}
+
+async function executeDatabaseMutation(operation, args, localWrite) {
+  if (operation === 'saveOrder' && args && args[0] && typeof args[0] === 'object') {
+    if (!args[0].uuid) args[0].uuid = crypto.randomUUID();
+    if (!args[0].timestamp) args[0].timestamp = Date.now();
+    if (!args[0].updatedAt) args[0].updatedAt = args[0].timestamp;
+  } else if (operation === 'updateOrder' && args && args[0] && typeof args[0] === 'object') {
+    if (!args[0].updatedAt) args[0].updatedAt = Date.now();
+  }
+  const state = getCloudClient().load();
+  const canQueueCloud = Boolean(state.accessToken) || (licenseManager.isThisDeviceHub() && licenseManager.isLicenseActive());
+  const writeFullInput = operation === 'writeFull' && args[0] && typeof args[0] === 'object' ? args[0] : null;
+  const writeFullOpts = operation === 'writeFull' && args[1] && typeof args[1] === 'object' ? args[1] : {};
+  const writeFullSliceKeys = (writeFullInput && !writeFullOpts.replaceAll)
+    ? Object.keys(writeFullInput).map((k) => (k === 'orders' ? 'orders_all' : k))
+    : null;
+  const readWriteFullState = () => {
+    if (!canQueueCloud) return null;
+    if (writeFullSliceKeys && writeFullSliceKeys.length > 0 && typeof dbAPI.readSlice === 'function') {
+      return dbAPI.readSlice(writeFullSliceKeys);
+    }
+    return dbAPI.readFull();
+  };
+  let before = operation === 'writeFull'
+    ? readWriteFullState()
+    : (operation === 'updateOrder' ? dbAPI.getOrders(0).find((x) => String(x.orderId) === String(args[0] && args[0].orderId)) : null);
+  if (operation === 'saveInventoryItem' && args[0]) {
+    const input = args[0]; const inventory = dbAPI.getInventory();
+    before = inventory.find((x) => (input.id && String(x.id) === String(input.id)) || (input.sku && x.sku === input.sku && (x.warehouseId || 'main') === (input.warehouseId || 'main')) || (input.name && x.name === input.name && (x.warehouseId || 'main') === (input.warehouseId || 'main'))) || null;
+  }
+  const queuedOperation = operation === 'writeFull' ? 'mergeSnapshot' : operation;
+  let result;
+  try {
+    // The business-data change and its outbox record must commit or roll back together.
+    // This prevents a successful local sale/inventory edit from being silently omitted
+    // from cloud sync if writing the outbox row fails.
+    result = dbAPI.runInTransaction(() => {
+      const localResult = localWrite();
+      if (localResult === false || (localResult && localResult.success === false)) return localResult;
+      if (canQueueCloud) {
+        const payload = operation === 'writeFull'
+          ? { compressed: zlib.deflateRawSync(Buffer.from(JSON.stringify({ before, after: readWriteFullState() }))).toString('base64') }
+          : { args, ...(before ? { before } : {}) };
+        dbAPI.enqueueSyncOperation(queuedOperation, payload);
+      }
+      return localResult;
+    });
+  } catch (e) {
+    console.error('[Database] mutation transaction rolled back:', operation, e.message);
+    throw e;
+  }
+  if (result !== false && !(result && result.success === false)) {
+    setImmediate(() => {
+      triggerBackgroundCloudFlush().catch(() => {});
+    });
+  }
+  return result;
+}
+
+async function triggerBackgroundCloudFlush() {
+  const state = getCloudClient().load();
+  const canQueueCloud = Boolean(state.accessToken) || (licenseManager.isThisDeviceHub() && licenseManager.isLicenseActive());
+  if (!state.accessToken && canQueueCloud) {
+    await ensureCloudHubEnrollment();
+  }
+  if (getCloudClient().load().accessToken) {
+    await flushCloudOutbox();
+    if (getCloudClient().load().needsPull) {
+      refreshCloudDatabase().catch(() => {});
+    }
+  }
+}
+
+async function flushCloudOutbox() {
+  return getCloudSyncManager().flushOutbox(arguments[0]);
+}
+
+let lastUnauthorizedLicenseCheckAt = 0;
+function triggerImmediateLicenseCheck(reason) {
+  const now = Date.now();
+  if (now - lastUnauthorizedLicenseCheckAt < 2000 && reason !== 'license_changed') return;
+  lastUnauthorizedLicenseCheckAt = now;
+  cloudHubEnrollRetryAt = 0;
+  licenseManager.checkStatusFromCloud().then((res) => {
+    if (res && res.found && (res.status === 'active' || res.status === 'trial')) {
+      ensureCloudHubEnrollment().catch(() => {});
+    }
+  }).catch(() => {});
+}
+
+function ensureCloudEventWatcher() {
+  const state = getCloudClient().load();
+  if (!state.endpoint || !state.accessToken) {
+    if (cloudEventWatcher) cloudEventWatcher.stop();
+    cloudEventWatcher = null;
+    return;
+  }
+  if (cloudEventWatcher) return;
+  cloudEventWatcher = getCloudClient().watchChanges(
+    () => { refreshCloudDatabase(); },
+    (statusCode) => {
+      console.warn('[Cloud Sync] event stream notification/auth:', statusCode);
+      triggerImmediateLicenseCheck(statusCode);
+    }
+  );
+}
+
+async function refreshCloudDatabase(opts) {
+  return getCloudSyncManager().pullAndVerify(opts);
+}
+
+ipcMain.handle('cloud-enroll-device', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const endpoint = String(data && data.endpoint || CLOUD_API_ENDPOINT).trim();
+    const licenseKey = String(data && data.licenseKey || '').trim();
+    if (!endpoint || !licenseKey) return { success: false, error: 'missing_connection_data' };
+    const result = await getCloudClient().enroll(endpoint, licenseKey, licenseManager.getDeviceId());
+    return { success: true, ...result };
+  } catch (e) { return { success: false, error: e.message }; }
+});
+
+ipcMain.handle('cloud-create-employee-invitation', async (event, employeeId) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    await ensureCloudHubEnrollment();
+    await flushCloudOutbox();
+    let invitation;
+    try {
+      invitation = await getCloudClient().createEmployeeInvitation(String(employeeId || ''));
+    } catch (firstErr) {
+      if (firstErr && (firstErr.statusCode === 404 || firstErr.message === 'employee_not_joinable')) {
+        dbAPI.migrateEmployeePasswords();
+        const employees = (dbAPI.readSlice(['employees']).employees || []);
+        const payload = {
+          compressed: zlib.deflateRawSync(Buffer.from(JSON.stringify({
+            before: { employees: [] },
+            after: { employees }
+          }))).toString('base64')
+        };
+        await getCloudClient().mutate('mergeSnapshot', [payload], crypto.randomUUID());
+        invitation = await getCloudClient().createEmployeeInvitation(String(employeeId || ''));
+      } else {
+        throw firstErr;
+      }
+    }
+    return { success: true, ...invitation };
+  } catch (e) { return { success: false, error: e.message, statusCode: e.statusCode || 0 }; }
+});
+
+ipcMain.handle('cloud-join-employee', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const deviceId = licenseManager.getDeviceId();
+    const result = await getCloudClient().claimEmployee(CLOUD_API_ENDPOINT, String(data && data.code || ''), deviceId,
+      String(data && data.username || '').trim(), String(data && data.password || ''));
+    const remote = await getCloudClient().pull();
+    if (!remote.payload || !dbAPI.writeFull(remote.payload, { replaceAll: true })) throw new Error('database_import_failed');
+    licenseManager.adoptLanJoinGrant(result.licenseGrant);
+    licenseManager.markSetupComplete({ restaurantName: result.restaurantName || '', joinedRestaurant: true, hubDeviceId: result.licenseGrant.hubDeviceId });
+    broadcastDBChanged();
+    return { success: true, restaurantName: result.restaurantName || '', localSettings: sanitizeCloudLocalSettings(remote.localSettings || {}) };
+  } catch (e) {
+    if (e.message === 'database_import_failed' || e.message === 'invalid_restaurant_license' || e.message === 'restaurant_trial_expired') getCloudClient().clearLink();
+    return { success: false, error: e.message || 'join_failed', statusCode: e.statusCode || 0 };
+  }
+});
+
+ipcMain.handle('lan-join-restaurant', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const ip = String(data && data.ip || '').replace(/^::ffff:/, '').trim();
+    if (!allowWaRelaySource(ip) || ip === '127.0.0.1') throw new Error('invalid_restaurant_device');
+    const deviceId = licenseManager.getDeviceId();
+    const username = String(data.username || '').trim();
+    const password = String(data.password || '');
+    const requestJson = (route, value, maxBytes) => new Promise((resolve, reject) => {
+      const body = Buffer.from(JSON.stringify(value));
+      const req = http.request({ hostname: ip, port: HTTP_PORT, path: route, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': body.length }, timeout: 30000 }, (res) => {
+        const chunks = []; let size = 0;
+        res.on('data', (chunk) => { size += chunk.length; if (size > maxBytes) req.destroy(new Error('join_snapshot_too_large')); else chunks.push(chunk); });
+        res.on('end', () => {
+          let payload = {}; try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) {}
+          if (res.statusCode !== 200) return reject(Object.assign(new Error(payload.error || `HTTP ${res.statusCode}`), { statusCode: res.statusCode }));
+          resolve(payload);
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('انتهت مهلة الاتصال بجهاز المطعم')));
+      req.on('error', reject); req.end(body);
+    });
+    const challenge = await requestJson('/device-join/challenge', { deviceId, username }, 16 * 1024);
+    if (!challenge.nonce || !challenge.salt) throw new Error('invalid_join_challenge');
+    const authKey = crypto.scryptSync(password, Buffer.from(challenge.salt, 'hex'), 64);
+    const proof = crypto.createHmac('sha256', authKey).update(`${challenge.nonce}\n${deviceId}\n${username}`).digest('hex');
+    const envelope = await requestJson('/device-join', { deviceId, username, proof }, 155 * 1024 * 1024);
+    if (!envelope.encrypted || !envelope.salt || !envelope.iv || !envelope.tag) throw new Error('invalid_join_response');
+    const decryptKey = Buffer.from(crypto.hkdfSync('sha256', authKey, Buffer.from(envelope.salt, 'hex'), Buffer.from('mister-casher-lan-join-v1'), 32));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', decryptKey, Buffer.from(envelope.iv, 'hex'));
+    decipher.setAuthTag(Buffer.from(envelope.tag, 'hex'));
+    const response = JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.encrypted, 'base64')), decipher.final()]).toString('utf8'));
+    if (!response.database || !response.licenseGrant) throw new Error('invalid_join_response');
+    if (!dbAPI.writeFull(response.database, { replaceAll: true })) throw new Error('database_import_failed');
+    licenseManager.adoptLanJoinGrant(response.licenseGrant);
+    licenseManager.markSetupComplete({ restaurantName: response.licenseGrant.restaurantName || '', joinedRestaurant: true, hubDeviceId: response.licenseGrant.hubDeviceId });
+    broadcastDBChanged();
+    return { success: true, restaurantName: response.licenseGrant.restaurantName || '', localSettings: sanitizeCloudLocalSettings(response.localSettings || {}) };
+  } catch (e) {
+    return { success: false, error: e.message || 'join_failed', statusCode: e.statusCode || 0 };
+  }
+});
+
+ipcMain.handle('cloud-link-status', async (event) => {
+  if (!isTrustedMainWindow(event)) return { configured: false, error: 'forbidden' };
+  const mgr = getCloudSyncManager();
+  const snap = mgr.getStatusSnapshot();
+  const isHub = licenseManager.isThisDeviceHub();
+  try {
+    const live = await getCloudClient().status();
+    return { ...snap, ...live, online: live.configured ? true : false, outbox: dbAPI.getSyncOutboxSummary(), isHub };
+  } catch (e) {
+    return { ...snap, configured: !!getCloudClient().load().accessToken, online: false, outbox: dbAPI.getSyncOutboxSummary(), isHub, error: e.message };
+  }
+});
+
+ipcMain.handle('cloud-sync-now', async (event) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  const mgr = getCloudSyncManager();
+  const { uploaded, downloaded, verified } = await mgr.runFullSyncCycle({ manual: true });
+  try {
+    const live = await getCloudClient().status();
+    const outbox = dbAPI.getSyncOutboxSummary();
+    return {
+      success: true,
+      uploaded,
+      downloaded,
+      verified,
+      status: { ...verified, ...live, online: true, outbox, isHub: licenseManager.isThisDeviceHub() },
+      outbox
+    };
+  } catch (e) {
+    return { success: false, uploaded, downloaded, verified, error: e.message, outbox: dbAPI.getSyncOutboxSummary() };
+  }
+});
+
+ipcMain.handle('cloud-sync-diagnostics', async (event) => {
+  if (!isTrustedMainWindow(event)) return { configured: false, error: 'forbidden' };
+  return { ...getCloudSyncManager().getDiagnostics(), isHub: licenseManager.isThisDeviceHub() };
+});
+
+ipcMain.handle('cloud-import-local-settings', async (event, snapshot) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  return { success: true, queued: syncCloudLocalSettingsSnapshot(snapshot) };
+});
+
+ipcMain.handle('cloud-get-conflicts', async (event) => {
+  if (!isTrustedMainWindow(event)) return [];
+  try { return await getCloudClient().getConflicts(); } catch (_) { return []; }
+});
+
+ipcMain.handle('cloud-resolve-conflict', async (event, conflictId, choice) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const result = await getCloudClient().resolveConflict(String(conflictId || ''), choice);
+    const latest = await getCloudClient().pull();
+    if (latest.payload && dbAPI.writeFull(latest.payload, { replaceAll: true })) {
+      broadcastDBChanged(); broadcastCloudSettings(latest.localSettings || {});
+    }
+    return result;
+  } catch (e) { return { success: false, error: e.message }; }
+});
+
+ipcMain.handle('cloud-upload-snapshot', async (event) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const localSettings = sanitizeCloudLocalSettings(await collectLocalStorageSnapshot(BrowserWindow));
+    const snapshot = { database: sanitizeCloudSnapshot(dbAPI.readFull()), localSettings };
+    const result = await getCloudClient().push(snapshot);
+    return { success: true, revision: result.revision, updatedAt: result.updatedAt };
+  } catch (e) { return { success: false, error: e.message, conflict: e.statusCode === 409 }; }
+});
+
+ipcMain.handle('cloud-download-snapshot', async (event) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const remote = await getCloudClient().pull();
+    if (!remote.payload) return { success: false, error: 'no_cloud_snapshot' };
+    const currentPath = path.join(app.getPath('userData'), 'pos_database.db');
+    dbAPI.checkpointDb();
+    const backupPath = currentPath + '.before-cloud-restore.' + Date.now();
+    if (fs.existsSync(currentPath)) fs.copyFileSync(currentPath, backupPath);
+    const success = dbAPI.writeFull(remote.payload, { replaceAll: true });
+    if (!success) return { success: false, error: 'restore_failed', backupPath };
+    broadcastDBChanged();
+    broadcastCloudSettings(remote.localSettings || {});
+    return { success: true, revision: remote.revision, backupPath };
+  } catch (e) { return { success: false, error: e.message }; }
+});
+
 function stripEmployeeCredentials(data) {
   if (!data || typeof data !== 'object') return data;
   const safe = JSON.parse(JSON.stringify(data));
@@ -1185,6 +1688,113 @@ function stripEmployeeCredentials(data) {
   if (Array.isArray(safe.employees)) safe.employees = scrub(safe.employees);
   if (Array.isArray(safe.system_roles)) safe.system_roles = scrub(safe.system_roles);
   return safe;
+}
+
+function sanitizeCloudSnapshot(data) {
+  if (!data || typeof data !== 'object') return data;
+  const safe = JSON.parse(JSON.stringify(data));
+  for (const key of ['employees', 'system_roles']) {
+    if (!Array.isArray(safe[key])) continue;
+    safe[key] = safe[key].map((row) => {
+      if (!row || typeof row !== 'object') return row;
+      const clean = { ...row };
+      delete clean.password;
+      if (key === 'system_roles') delete clean.passwordHash;
+      return clean;
+    });
+  }
+  return safe;
+}
+
+const EXCLUDED_CLOUD_SETTING_KEYS = new Set([
+  'currentUser', 'admin_username', 'admin_pwd', 'admin_fullname', 'setup_admin', 'setup_complete',
+  'employees_data', '_cloud_sync_keys', 'pos_database',
+  // SQLite-backed mirror keys (never sync via localStorage settings to avoid overwriting SQLite tables)
+  'pos_products', 'pos_categories', 'pos_orders',
+  'erp_inventory_items', 'erp_inventory_tx', 'erp_purchases', 'erp_expenses', 'erp_suppliers',
+  'hr_expenses', 'day_history', 'shift_history', 'day_closures_migrated_v1',
+  // Per-device transient/cache keys
+  '_dashboard_kpi_snap', 'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror',
+  'last_lan_sync_hub_ip', 'wa_connected', 'alerted_inv_items', 'mc_perf_override', 'mc_fast_nav'
+]);
+
+function sanitizeCloudLocalSettings(settings) {
+  const safe = {};
+  for (const [key, value] of Object.entries(settings || {})) {
+    if (!key || EXCLUDED_CLOUD_SETTING_KEYS.has(key) || /password|secret|token|credential|license/i.test(key)) continue;
+    let textValue = String(value);
+    if (key === 'system_roles' || key === 'employees') {
+      try {
+        const rows = JSON.parse(textValue);
+        if (Array.isArray(rows)) textValue = JSON.stringify(rows.map((row) => {
+          if (!row || typeof row !== 'object') return row;
+          const clean = { ...row }; delete clean.password; delete clean.passwordHash; return clean;
+        }));
+      } catch (_) {}
+    }
+    safe[key] = textValue;
+  }
+  return safe;
+}
+
+function broadcastCloudSettings(settings) {
+  const clean = sanitizeCloudLocalSettings(settings);
+  BrowserWindow.getAllWindows().forEach((win) => {
+    if (!win.isDestroyed()) win.webContents.send('apply-cloud-settings', clean);
+  });
+}
+
+function syncRendererSettingToCloud(data) {
+  if (!data || !['setItem', 'removeItem', 'clear', 'setItem_chunk'].includes(data.action)) return;
+  const filtered = sanitizeCloudLocalSettings(data.key ? { [String(data.key)]: data.value || '' } : {});
+  if (data.key && !Object.prototype.hasOwnProperty.call(filtered, String(data.key))) return;
+  if (data.action === 'setItem_chunk') {
+    if (!data.chunkId || typeof data.chunk !== 'string' || !Number.isInteger(data.totalChunks) || data.totalChunks < 1 || data.totalChunks > 20000 || !Number.isInteger(data.chunkIndex) || data.chunkIndex < 0 || data.chunkIndex >= data.totalChunks) return;
+    let entry = cloudSettingsChunkBuffers.get(data.chunkId);
+    if (!entry) {
+      entry = { key: data.key, total: data.totalChunks, parts: new Array(data.totalChunks), arrived: 0, size: 0 };
+      cloudSettingsChunkBuffers.set(data.chunkId, entry);
+      setTimeout(() => cloudSettingsChunkBuffers.delete(data.chunkId), 120000).unref?.();
+    }
+    if (entry.total !== data.totalChunks || entry.parts[data.chunkIndex] != null) return;
+    entry.parts[data.chunkIndex] = data.chunk; entry.arrived++; entry.size += data.chunk.length;
+    if (entry.size > 120 * 1024 * 1024) { cloudSettingsChunkBuffers.delete(data.chunkId); return; }
+    if (entry.arrived === entry.total) {
+      cloudSettingsChunkBuffers.delete(data.chunkId);
+      const setting = sanitizeCloudLocalSettings({ [entry.key]: entry.parts.join('') });
+      if (!Object.prototype.hasOwnProperty.call(setting, entry.key)) return;
+      queueCloudSetting({ action: 'setItem', key: entry.key, value: setting[entry.key] });
+    }
+    return;
+  }
+  const setting = { action: data.action };
+  if (data.key != null) setting.key = String(data.key);
+  if (data.value != null) setting.value = filtered[String(data.key)] ?? String(data.value);
+  queueCloudSetting(setting);
+}
+
+function queueCloudSetting(setting) {
+  if (!getCloudClient().load().accessToken) return;
+  try {
+    dbAPI.enqueueSyncOperation('setting', setting);
+    flushCloudOutbox().then(() => {
+      if (getCloudClient().load().needsPull) {
+        refreshCloudDatabase().catch(() => {});
+      }
+    }).catch((e) => console.warn('[Cloud Sync] local setting queued:', e.message));
+  } catch (e) { console.warn('[Cloud Sync] local setting queue failed:', e.message); }
+}
+
+function syncCloudLocalSettingsSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || !getCloudClient().load().accessToken) return 0;
+  const safe = sanitizeCloudLocalSettings(snapshot);
+  let queued = 0;
+  for (const [key, value] of Object.entries(safe)) {
+    try { dbAPI.enqueueSyncOperation('setting', { action: 'setItem', key, value: String(value) }); queued++; }
+    catch (e) { console.warn('[Cloud Sync] local settings snapshot queue failed:', e.message); break; }
+  }
+  if (queued) flushCloudOutbox().catch((e) => console.warn('[Cloud Sync] local settings snapshot queued:', e.message));
+  return queued;
 }
 
 ipcMain.handle('auth-employee-login', async (event, credentials) => {
@@ -1226,7 +1836,7 @@ ipcMain.handle('safe-app-image-read', async (event, rawPath) => {
 });
 
 ipcMain.handle('db-save-order', async (event, data) => {
-  const result = dbAPI.saveOrder(data);
+  const result = await executeDatabaseMutation('saveOrder', [data], () => dbAPI.saveOrder(data));
 
   setImmediate(() => broadcastDBChanged());
 
@@ -1272,6 +1882,22 @@ ipcMain.handle('db-get-products', async () => {
   return dbAPI.getProducts();
 });
 
+ipcMain.handle('db-get-promotions', async () => {
+  return dbAPI.getPromotions();
+});
+
+ipcMain.handle('db-save-promotion', async (event, promotion) => {
+  const result = await executeDatabaseMutation('savePromotion', [promotion], () => dbAPI.savePromotion(promotion));
+  if (result && result.success) setImmediate(() => broadcastDBChanged());
+  return result;
+});
+
+ipcMain.handle('db-delete-promotion', async (event, promotionId) => {
+  const result = await executeDatabaseMutation('deletePromotion', [promotionId], () => dbAPI.deletePromotion(promotionId));
+  if (result && result.success) setImmediate(() => broadcastDBChanged());
+  return result;
+});
+
 ipcMain.handle('db-get-categories', async () => {
   return dbAPI.getCategories();
 });
@@ -1281,19 +1907,19 @@ ipcMain.handle('db-get-inventory', async () => {
 });
 
 ipcMain.handle('db-save-product', async (event, data) => {
-  const result = dbAPI.saveProduct(data);
+  const result = await executeDatabaseMutation('saveProduct', [data], () => dbAPI.saveProduct(data));
   setImmediate(() => broadcastDBChanged());
   return result;
 });
 
 ipcMain.handle('db-save-category', async (event, data) => {
-  const result = dbAPI.saveCategory(data);
+  const result = await executeDatabaseMutation('saveCategory', [data], () => dbAPI.saveCategory(data));
   setImmediate(() => broadcastDBChanged());
   return result;
 });
 
 ipcMain.handle('db-save-inventory', async (event, item) => {
-  const result = dbAPI.saveInventoryItem(item);
+  const result = await executeDatabaseMutation('saveInventoryItem', [item], () => dbAPI.saveInventoryItem(item));
   setImmediate(() => broadcastDBChanged());
   return result;
 });
@@ -1334,6 +1960,24 @@ app.whenReady().then(async () => {
   if (effectiveWeakHost) {
     console.log('[MisterCasherPOS] Low-power mode: safe graphics, compact DB writes, background throttling.');
   }
+  const cloudPollTimer = setInterval(() => {
+    ensureCloudEventWatcher();
+    getCloudSyncManager().runPollTick();
+    try {
+      if (licenseManager.isThisDeviceHub()) {
+        const devices = licenseManager.getLinkedDevicesList().map((entry) => entry.deviceId).filter(Boolean);
+        getCloudClient().syncLanPresence(devices).catch((e) => {
+          if (e && (e.statusCode === 401 || e.statusCode === 403)) triggerImmediateLicenseCheck(e.statusCode);
+          console.warn('[Cloud Sync] LAN seat refresh:', e.message);
+        });
+      }
+    } catch (_) {}
+  }, 2500);
+  if (cloudPollTimer.unref) cloudPollTimer.unref();
+  // Immediate startup verification & self-healing reconciliation
+  setTimeout(() => {
+    getCloudSyncManager().runFullSyncCycle({ manual: false }).catch(() => {});
+  }, 2000).unref?.();
 });
 
 ipcMain.handle('mc-save-perf-override', async (event, mode) => {
@@ -1387,7 +2031,7 @@ ipcMain.handle('db-read-slice', async (event, keys) => {
 });
 
 ipcMain.handle('db-update-order', async (event, orderData) => {
-  const result = dbAPI.updateOrder(orderData);
+  const result = await executeDatabaseMutation('updateOrder', [orderData], () => dbAPI.updateOrder(orderData));
   if (result.success) setImmediate(() => broadcastDBChanged());
   return result;
 });
@@ -1395,190 +2039,13 @@ ipcMain.handle('db-update-order', async (event, orderData) => {
 ipcMain.handle('db-append-day-closure', async (event, payload) => {
   const summary = payload && payload.summary;
   const shifts = (payload && payload.shifts) || [];
-  const result = dbAPI.appendDayClosure(summary, shifts);
+  const result = await executeDatabaseMutation('appendDayClosure', [summary, shifts], () => dbAPI.appendDayClosure(summary, shifts));
   if (result.success) setImmediate(() => broadcastDBChanged());
   return result;
 });
 
 ipcMain.handle('db-read-day-closure-detail', async (event, closureId) => {
   return dbAPI.getDayClosureDetail(closureId);
-});
-
-ipcMain.handle('sync-outbox-status', async () => {
-  return dbAPI.getSyncOutboxStatus();
-});
-
-ipcMain.handle('sync-outbox-pending', async (_event, limit) => {
-  return dbAPI.getPendingSyncEvents(limit);
-});
-
-ipcMain.handle('sync-outbox-ack', async (_event, eventIds) => {
-  const removed = dbAPI.acknowledgeSyncEvents(eventIds);
-  return { success: true, acknowledged: removed };
-});
-
-ipcMain.handle('sync-outbox-retry', async (_event, eventId, reason) => {
-  return { success: dbAPI.retrySyncEvent(eventId, reason) };
-});
-
-ipcMain.handle('sync-cloud-status', async () => {
-  const engine = require('./firebase-sync-engine');
-  return { ...engine.status(dbAPI), auth: require('./firebase-auth-client').getStatus() };
-});
-
-ipcMain.handle('sync-cloud-now', async () => {
-  return require('./firebase-sync-engine').syncOnce(dbAPI, () => setImmediate(() => broadcastDBChanged()));
-});
-
-function getFirebaseAdminOptions() {
-  return { userDataPath: app.getPath('userData'), projectRoot: __dirname, isPackaged: app.isPackaged };
-}
-
-function getFirebaseDeviceId() {
-  try {
-    // Reuse the existing hardware-derived installation identity so reinstalling the app
-    // does not silently create another licensed device slot.
-    const info = licenseManager.getPublicInfo();
-    const id = String(info && info.deviceId || licenseManager.cache.deviceId || '').trim();
-    if (/^[A-Za-z0-9_-]{16,128}$/.test(id)) return id;
-  } catch (_) {}
-  const deviceFile = path.join(app.getPath('userData'), 'firebase-device-id.txt');
-  try {
-    let id = String(fs.readFileSync(deviceFile, 'utf8') || '').trim();
-    if (/^[A-Za-z0-9-]{16,128}$/i.test(id)) return id;
-    id = require('crypto').randomUUID();
-    fs.writeFileSync(deviceFile, id, { encoding: 'utf8', flag: 'w' });
-    return id;
-  } catch (_) {
-    return '';
-  }
-}
-
-async function getLocalSystemAdmin(event) {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
-  try {
-    return await event.sender.executeJavaScript(`(() => {
-      let current = null;
-      try { current = JSON.parse(localStorage.getItem('currentUser') || 'null'); } catch (_) {}
-      return {
-        username: localStorage.getItem('admin_username') || '',
-        password: localStorage.getItem('admin_pwd') || '',
-        name: localStorage.getItem('admin_fullname') || (current && current.username) || 'مدير النظام',
-        role: current && current.role || ''
-      };
-    })()`, true);
-  } catch (_) { return null; }
-}
-
-async function requireLocalSystemAdmin(event) {
-  const manager = await getLocalSystemAdmin(event);
-  if (manager && manager.username && manager.password && ['owner', 'manager'].includes(String(manager.role || '').trim().toLowerCase())) return manager;
-  if (!manager || !manager.username || !manager.password ||
-      !['المدير العام', 'مدير نظام'].includes(String(manager.role))) return null;
-  return manager;
-}
-
-
-async function getFirebaseDeviceApprovalContext(event) {
-  if (!mainWindow || !event || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
-  const manager = await requireLocalSystemAdmin(event);
-  if (!manager) return { success: false, code: 'system_admin_required' };
-  const options = getFirebaseAdminOptions();
-  const hubDeviceId = licenseManager.cache.hubDeviceId || licenseManager.cache.deviceId || licenseManager.getPublicInfo().deviceId;
-  if (!hubDeviceId) return { success: false, code: 'device_id_unavailable' };
-  const service = require('./firebase-admin-service');
-  const status = service.getStatus(options);
-  if (!status.configured) return { success: false, code: status.reason || 'admin_not_configured' };
-  const managerAuth = await service.validateManagerAccess(manager.username, hubDeviceId, options);
-  if (!managerAuth.success) return managerAuth;
-  return { success: true, service, options, hubDeviceId, managerUid: managerAuth.uid };
-}
-
-ipcMain.handle('firebase-auth-status', async () => {
-  return require('./firebase-auth-client').getStatus();
-});
-
-ipcMain.handle('firebase-admin-status', async () => {
-  return require('./firebase-admin-service').getStatus(getFirebaseAdminOptions());
-});
-
-ipcMain.handle('firebase-admin-provision-employee', async (event, employee) => {
-  const manager = await requireLocalSystemAdmin(event);
-  if (!manager) return { success: false, code: 'system_admin_required', message: 'يجب تنفيذ إنشاء الحساب من جلسة المدير العام على جهازه.' };
-  const service = require('./firebase-admin-service');
-  const options = getFirebaseAdminOptions();
-  const deviceId = getFirebaseDeviceId();
-  const licenseHubDeviceId = licenseManager.cache.hubDeviceId || licenseManager.cache.deviceId || licenseManager.getPublicInfo().deviceId;
-  if (!deviceId || !licenseHubDeviceId) return { success: false, code: 'device_id_unavailable' };
-  const owner = await service.bootstrapOwner({
-    username: manager.username,
-    password: manager.password,
-    name: manager.name,
-    deviceId,
-    licenseHubDeviceId
-  }, options);
-  if (!owner.success) {
-    const code = ['restaurant_license_missing_or_inactive', 'device_limit_reached'].includes(owner.code)
-      ? owner.code : 'manager_cloud_bootstrap_failed';
-    return { success: false, code, detail: owner.code };
-  }
-  return service.provisionEmployee({
-    username: employee && employee.username,
-    password: employee && employee.password,
-    name: employee && employee.name,
-    role: employee && employee.role,
-    localRoleName: employee && employee.localRoleName,
-    permissions: employee && employee.permissions,
-    localEmployeeId: employee && employee.localEmployeeId,
-    licenseHubDeviceId
-  }, options);
-});
-
-ipcMain.handle('firebase-admin-list-device-requests', async (event) => {
-  const context = await getFirebaseDeviceApprovalContext(event);
-  if (!context.success) return context;
-  return context.service.listDeviceRequests(context.hubDeviceId, context.options);
-});
-
-ipcMain.handle('firebase-admin-approve-device', async (event, requestId) => {
-  const context = await getFirebaseDeviceApprovalContext(event);
-  if (!context.success) return context;
-  return context.service.approveDeviceRequest(context.hubDeviceId, requestId, context.managerUid, context.options);
-});
-
-ipcMain.handle('firebase-admin-reject-device', async (event, requestId) => {
-  const context = await getFirebaseDeviceApprovalContext(event);
-  if (!context.success) return context;
-  return context.service.rejectDeviceRequest(context.hubDeviceId, requestId, context.managerUid, context.options);
-});
-
-ipcMain.handle('firebase-employee-sign-in', async (event, credentials) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
-  const client = require('./firebase-auth-client');
-  const deviceId = getFirebaseDeviceId();
-  if (!deviceId) return { success: false, code: 'device_id_unavailable' };
-  try {
-    const result = await client.signInAndEnroll(credentials && credentials.username, credentials && credentials.password, {
-      deviceId,
-      deviceName: require('os').hostname(),
-      appVersion: app.getVersion()
-    });
-    if (result && result.success) require('./firebase-sync-engine').start(dbAPI, 15000, () => setImmediate(() => broadcastDBChanged()));
-    return result;
-  } catch (error) {
-    console.error('[Firebase Auth] employee sign-in/enrollment failed:', error && error.message);
-    return { success: false, code: 'auth_service_unavailable' };
-  }
-});
-
-ipcMain.handle('firebase-device-enrollment-status', async (event) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
-  return { success: true, status: 'approval_required' };
-});
-
-ipcMain.handle('firebase-device-enrollment-request', async (event) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
-  return { success: false, code: 'device_approval_is_requested_during_employee_login' };
 });
 
 ipcMain.handle('db-read-full', async () => {
@@ -1589,36 +2056,11 @@ ipcMain.handle('db-read-ui', async () => {
   return stripEmployeeCredentials(dbAPI.readUI());
 });
 
-ipcMain.handle('db-read-restaurant-settings', async () => {
-  return dbAPI.getSystemDataValue('restaurantSettings') || null;
-});
-
 ipcMain.handle('db-write-full', async (event, data, opts) => {
-  const success = dbAPI.writeFull(data);
+  const success = await executeDatabaseMutation('writeFull', [data], () => dbAPI.writeFull(data));
   const broadcast = !opts || opts.broadcast !== false;
   if (success && broadcast) setImmediate(() => broadcastDBChanged());
   return success;
-});
-
-ipcMain.handle('firebase-sync-restaurant-settings', async (event, data) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || !data || typeof data !== 'object') {
-    return { success: false, code: 'forbidden' };
-  }
-  const allowed = ['name', 'branch', 'phone', 'tax', 'footer', 'logo', 'whatsapp', 'taxRate', 'currencyPreset', 'currencySymbol', 'currencyLabel'];
-  const settings = {};
-  for (const key of allowed) {
-    if (data[key] === undefined || data[key] === null) continue;
-    if (typeof data[key] === 'string') settings[key] = data[key].slice(0, key === 'logo' ? 360000 : 500);
-    else if (typeof data[key] === 'number' && Number.isFinite(data[key]) && key === 'taxRate') settings[key] = data[key];
-  }
-  if (typeof settings.logo === 'string' && settings.logo.startsWith('data:image/') && settings.logo.length > 360000) {
-    return { success: false, code: 'logo_too_large' };
-  }
-  const current = dbAPI.getSystemDataValue('restaurantSettings');
-  if (JSON.stringify(current) === JSON.stringify(settings)) return { success: true, unchanged: true };
-  const success = dbAPI.writeFull({ restaurantSettings: settings });
-  if (success) setImmediate(() => broadcastDBChanged());
-  return { success, unchanged: false, code: success ? null : 'settings_sync_write_failed' };
 });
 
 // بث أمر تصفير التخزين المحلي على الأجهزة الأخرى (بعد أن تُكتب القاعدة الفارغة على الجهاز المرسل)
@@ -1670,7 +2112,7 @@ async function runLocalDiskBackupJob(parentDir, dbFilePath, localStorageSnapshot
     if (!fs.existsSync(norm)) return { success: false, error: "folder_missing" };
     if (!fs.statSync(norm).isDirectory()) return { success: false, error: "not_a_directory" };
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const destDir = path.join(norm, "MisterCasherPOS_backup_" + stamp);
+    const destDir = path.join(norm, "MisterSmartPOS_backup_" + stamp);
     fs.mkdirSync(destDir, { recursive: true });
 
     // Flush all pending orders and data from WAL to main DB file before backup
@@ -1781,7 +2223,7 @@ ipcMain.handle('restore-backup-get-info', async (event, backupFolder) => {
 
     // استخراج التاريخ
     const folderName = path.basename(folder);
-    const dateMatch = folderName.match(/(?:MisterCasherPOS_backup_|HashPOS_backup_)(.+)/i);
+    const dateMatch = folderName.match(/(?:MisterSmartPOS_backup_|MisterCasherPOS_backup_|HashPOS_backup_)(.+)/i);
     let dateStr = 'غير معروف';
     if (dateMatch) {
       try {
@@ -1803,7 +2245,7 @@ ipcMain.handle('restore-backup-get-info', async (event, backupFolder) => {
       ordersCount: dbData.orders?.length || 0,
       productsCount: dbData.products?.length || 0,
       inventoryCount: dbData.inventory?.length || 0,
-      hasLocalStorage: fs.existsSync(path.join(folder, 'mistercasher_localStorage.json')) || fs.existsSync(path.join(folder, 'hashpos_localStorage.json'))
+      hasLocalStorage: fs.existsSync(path.join(folder, 'mistersmart_localStorage.json')) || fs.existsSync(path.join(folder, 'mistercasher_localStorage.json')) || fs.existsSync(path.join(folder, 'hashpos_localStorage.json'))
     };
   } catch (e) {
     console.error('[Restore] Error getting backup info:', e.message);
@@ -1824,10 +2266,12 @@ ipcMain.handle('restore-backup-execute', async (event, options) => {
 
     const dbFile = path.join(backupFolder, 'pos_database.json');
     const sqliteFile = path.join(backupFolder, 'pos_database.db');
-    let lsFile = path.join(backupFolder, 'mistercasher_localStorage.json');
+    let lsFile = path.join(backupFolder, 'mistersmart_localStorage.json');
     if (!fs.existsSync(lsFile)) {
+      const mcLsFile = path.join(backupFolder, 'mistercasher_localStorage.json');
       const oldLsFile = path.join(backupFolder, 'hashpos_localStorage.json');
-      if (fs.existsSync(oldLsFile)) lsFile = oldLsFile;
+      if (fs.existsSync(mcLsFile)) lsFile = mcLsFile;
+      else if (fs.existsSync(oldLsFile)) lsFile = oldLsFile;
     }
 
     // Must have at least one of JSON or SQLite
@@ -2169,6 +2613,10 @@ function setupLicenseIpc() {
   ipcMain.handle('license-get-trial-blob', () => licenseManager.cache.trialBlob || null);
   ipcMain.handle('license-start-trial', async (e, pkg) => {
     const r = await licenseManager.startTrial(pkg || {});
+    if (r && r.success) {
+      cloudHubEnrollRetryAt = 0;
+      ensureCloudHubEnrollment().catch(() => {});
+    }
     return { ...r, trialBlob: licenseManager.cache.trialBlob || null };
   });
   ipcMain.handle('license-request-permanent', async (e, pkg) =>
@@ -2177,8 +2625,22 @@ function setupLicenseIpc() {
   ipcMain.handle('license-request-extra-devices', async (e, pkg) =>
     licenseManager.requestExtraDevices(pkg || {})
   );
-  ipcMain.handle('license-check-status', () => licenseManager.checkStatusFromCloud());
-  ipcMain.handle('license-refresh-manual', () => licenseManager.refreshLicenseManual());
+  ipcMain.handle('license-check-status', async () => {
+    const r = await licenseManager.checkStatusFromCloud();
+    if (r && r.success && r.found && (r.status === 'active' || r.status === 'trial')) {
+      cloudHubEnrollRetryAt = 0;
+      ensureCloudHubEnrollment().catch(() => {});
+    }
+    return r;
+  });
+  ipcMain.handle('license-refresh-manual', async () => {
+    const r = await licenseManager.refreshLicenseManual();
+    if (r && r.success && r.found && (r.status === 'active' || r.status === 'trial')) {
+      cloudHubEnrollRetryAt = 0;
+      ensureCloudHubEnrollment().catch(() => {});
+    }
+    return r;
+  });
   ipcMain.handle('license-request-upgrade', async (e, data) =>
     licenseManager.requestUpgrade(data.clientDeviceId, data.hubDeviceId)
   );

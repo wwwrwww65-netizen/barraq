@@ -44,6 +44,7 @@ const APP_HTML_PAGES = [
   'add-item.html',
   'add-category.html',
   'day-closures.html',
+  'promotions.html',
 ];
 
 describe('app HTML pages exist', () => {

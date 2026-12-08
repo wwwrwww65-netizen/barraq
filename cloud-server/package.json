@@ -1,0 +1,12 @@
+{
+  "name": "mister-casher-cloud-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted license and versioned snapshot API for Mister Casher",
+  "main": "server.js",
+  "scripts": { "start": "node --env-file=.env server.js" },
+  "engines": { "node": ">=20.6" },
+  "dependencies": {
+    "better-sqlite3": "^12.8.0"
+  }
+}

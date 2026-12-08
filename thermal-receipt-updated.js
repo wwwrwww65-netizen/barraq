@@ -3,7 +3,7 @@
 
 /** أسماء افتراضية في الإعدادات = يُعتبر المستخدم لم يُخصّص هوية المنشأة بعد */
 const DEFAULT_RESTAURANT_NAMES = new Set([
-  'Mister Casher',
+  'Mister Smart',
   'Mister Casher',
   'مطابخ ومحائذ Mister Casher',
 ]);
@@ -31,10 +31,10 @@ function getReceiptFooterLine(settingsRaw, displayRestName, reportSuffix) {
   const dn = (displayRestName || '').trim();
   if (reportSuffix) {
     if (personalized) return `${dn || 'منشأة'} — ${reportSuffix}`;
-    return `Mister Casher — ${reportSuffix}`;
+    return `Mister Smart — ${reportSuffix}`;
   }
   if (personalized) return dn || 'منشأة';
-  return 'Mister Casher — نظام نقاط البيع';
+  return 'Mister Smart — نظام نقاط البيع';
 }
 
 function escapeHtmlPrint(text) {
@@ -62,12 +62,10 @@ function isNonZeroMoneyDisplay(s) {
  */
 async function printCustomerReceipt(receiptSnap, cachedLogo) {
     const { ipcRenderer } = require('electron');
-    const path = require('path');
-    const fs = require('fs');
     
     // Get restaurant settings for logo and info
     const sysSet = localStorage.getItem('restaurant_settings');
-    let restName = 'مطابخ ومحائذ Mister Casher';
+    let restName = 'Mister Smart';
     let restTax = '310000000000003';
     let restBranch = 'شارع المعارض جوار محطة مزايا';
     let restPhone = '';
@@ -77,7 +75,7 @@ async function printCustomerReceipt(receiptSnap, cachedLogo) {
     if (sysSet) {
         try {
             const s = JSON.parse(sysSet);
-            if (s.name) restName = s.name;
+            if (s.name && !DEFAULT_RESTAURANT_NAMES.has(s.name.trim())) restName = s.name;
             if (s.taxNumber || s.tax) {
                 restTax = s.taxNumber || s.tax;
                 console.log('   ✓ Tax number loaded from settings:', restTax);
@@ -92,15 +90,10 @@ async function printCustomerReceipt(receiptSnap, cachedLogo) {
                 if (s.logo && s.logo.startsWith('data:')) {
                     logoBase64 = s.logo; // Already base64
                 } else if (s.logo) {
-                    // Convert image file to base64
+                    // Read image through the secure preload bridge (no direct filesystem access).
                     try {
-                        const logoPath = path.join(__dirname, s.logo);
-                        if (fs.existsSync(logoPath)) {
-                            const logoBuffer = fs.readFileSync(logoPath);
-                            const ext = path.extname(s.logo).toLowerCase();
-                            const mimeType = ext === '.png' ? 'image/png' : 
-                                           ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png';
-                            logoBase64 = `data:${mimeType};base64,${logoBuffer.toString('base64')}`;
+                        if (window.api && typeof window.api.readLocalImage === 'function') {
+                            logoBase64 = await window.api.readLocalImage(s.logo) || '';
                         }
                     } catch(e) {
                         console.error('Logo conversion error:', e);
@@ -110,13 +103,11 @@ async function printCustomerReceipt(receiptSnap, cachedLogo) {
         } catch(e){}
     }
     
-    // If no logo from settings, use default and convert to base64
+    // If no logo from settings, read the default image through the secure preload bridge.
     if (!logoBase64) {
         try {
-            const defaultLogo = path.join(__dirname, '2222.png');
-            if (fs.existsSync(defaultLogo)) {
-                const logoBuffer = fs.readFileSync(defaultLogo);
-                logoBase64 = `data:image/png;base64,${logoBuffer.toString('base64')}`;
+            if (window.api && typeof window.api.readLocalImage === 'function') {
+                logoBase64 = await window.api.readLocalImage('2222.png') || '';
             }
         } catch(e) {
             console.error('Default logo error:', e);

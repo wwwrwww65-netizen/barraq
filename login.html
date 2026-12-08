@@ -14,7 +14,7 @@
     </script>    <script src="demo-mock.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تسجيل الدخول - Mister Casher POS</title>
+    <title>تسجيل الدخول - Mister Smart POS</title>
     <!-- Base styles -->
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="login.css">
@@ -45,10 +45,10 @@
     <div class="login-bg-spot green"></div>
 
     <div class="login-box">
-        <img src="2222.png" alt="شعار Mister Casher" class="login-logo restaurant-logo" id="dyn-login-logo">
+        <img src="2222.png" alt="شعار Mister Smart" class="login-logo restaurant-logo" id="dyn-login-logo">
         
         <div class="login-title">
-            <h1 id="dyn-login-name">Mister Casher <span class="highlight">POS</span></h1>
+            <h1 id="dyn-login-name">Mister Smart <span class="highlight">POS</span></h1>
             <p>أدخل بيانات الاعتماد للوصول لنظام الإدارة</p>
         </div>
 
@@ -79,7 +79,7 @@
         </form>
 
         <div class="login-footer">
-            جميع الحقوق محفوظة &copy; 2026 - نظام Mister Casher POS
+            جميع الحقوق محفوظة &copy; 2026 - نظام Mister Smart POS
         </div>
     </div>
 
@@ -87,7 +87,7 @@
     <script>
         // ═══════════════════════════════════════════════════════
         // منطق شاشة تسجيل الدخول:
-        // - الافتراضي: شعار وإسم Mister Casher (الشعار الرسمي للبرنامج)
+        // - الافتراضي: شعار وإسم Mister Smart (الشعار الرسمي للبرنامج)
         // - إذا ضبط المالك اسم مطعمه وشعاره من الإعدادات → تظهر بيانات المطعم
         // ═══════════════════════════════════════════════════════
         document.addEventListener('DOMContentLoaded', () => {
@@ -126,8 +126,8 @@
                     if (restaurantLogo && restaurantLogo !== '2222.png' && restaurantLogo !== '1(1).png') {
                         logoEl.src = restaurantLogo;
                     }
-                    // إذا كان اسم مطعم حقيقي مختلف عن الافتراضي
-                    if (restaurantName && restaurantName !== 'Mister Casher') {
+                    // إذا كان اسم مطعم حقيقي مختلف عن الافتراضي (مع التوافق الخلفي مع الاسم القديم)
+                    if (restaurantName && restaurantName !== 'Mister Smart' && restaurantName !== 'Mister Casher' && restaurantName !== 'مطابخ ومحائذ Mister Casher') {
                         nameEl.innerHTML = restaurantName + ' <span class="highlight">POS</span>';
                     }
                 } catch(e) { console.error('Login settings parse error', e); }

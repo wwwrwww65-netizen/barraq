@@ -306,7 +306,7 @@ window.addEventListener('beforeprint', () => {
                 
                 <!-- Left Section: Restaurant Info -->
                 <div style="text-align:right; width:35%; padding-right:15px;">
-                    <h1 style="margin:0 0 10px 0; font-size:26px; font-weight:900; color:#0f172a !important; line-height:1.2;">${sys.name || 'Mister Casher'}</h1>
+                    <h1 style="margin:0 0 10px 0; font-size:26px; font-weight:900; color:#0f172a !important; line-height:1.2;">${(!sys.name || sys.name === 'Mister Casher' || sys.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sys.name}</h1>
                     <div style="display:flex; flex-direction:column; gap:4px;">
                         ${sys.branch ? `<p style="margin:0; font-size:14px; font-weight:600; color:#475569 !important;"><i class="ph ph-map-pin" style="font-size:14px;"></i> ${sys.branch}</p>` : ''}
                         ${sys.phone ? `<p style="margin:0; font-size:14px; font-weight:600; color:#475569 !important;" dir="ltr"><i class="ph ph-phone" style="font-size:14px;"></i> ${sys.phone}</p>` : ''}

@@ -32,6 +32,7 @@ class LicenseManager {
     this.cache = {};
     this.lanClients = new Map();
     this.backgroundTimer = null;
+    this.localExpiryTimer = null;
     this.killed = false;
     this._trialReadCache = null;
     this._trialReadCacheAt = 0;
@@ -135,25 +136,30 @@ class LicenseManager {
     return getDeviceId();
   }
 
-  buildTrialPayload(startedAt) {
+  buildTrialPayload(startedAt, endsAtOverride, extra = {}) {
+    const endsAt = Number.isFinite(Number(endsAtOverride)) && Number(endsAtOverride) > 0
+      ? Number(endsAtOverride)
+      : startedAt + TRIAL_DAYS * MS_DAY;
     return {
       startedAt,
-      trialEndsAt: startedAt + TRIAL_DAYS * MS_DAY,
-      v: 1,
+      trialEndsAt: endsAt,
+      ...extra,
+      v: 2,
     };
   }
 
-  writeTrialTriple(deviceId, startedAt) {
+  writeTrialTriple(deviceId, startedAt, endsAtOverride, extra = {}) {
     this.invalidateTrialCache();
-    const payload = this.buildTrialPayload(startedAt);
+    const payload = this.buildTrialPayload(startedAt, endsAtOverride, extra);
     const blob = encryptTrialPayload(deviceId, payload);
 
     this.cache.trialBlob = blob;
     this.cache.trialStartedAt = startedAt;
     this.cache.trialEndsAt = payload.trialEndsAt;
-    this.cache.status = 'trial';
-    this.cache.isHub = true;
-    this.cache.hubDeviceId = deviceId;
+    this.cache.status = extra.status || 'trial';
+    this.cache.plan = extra.plan || 'trial';
+    if (this.cache.isHub === undefined) this.cache.isHub = true;
+    if (!this.cache.hubDeviceId) this.cache.hubDeviceId = deviceId;
     this.saveCache();
 
     regSet(blob);
@@ -162,6 +168,48 @@ class LicenseManager {
       const lsPath = path.join(this.app.getPath('userData'), 'license-ls-trial.json');
       fs.writeFileSync(lsPath, JSON.stringify({ blob }), 'utf8');
     } catch (_) {}
+    try {
+      recordDeviceTrial(deviceId, payload.trialEndsAt);
+    } catch (_) {}
+    this.invalidateTrialCache();
+  }
+
+  writeSubscriptionQuadruple(deviceId, subInfo = {}) {
+    this.invalidateTrialCache();
+    const now = Date.now();
+    const startedAt = Number(subInfo.licenseStartedAt) || this.cache.licenseStartedAt || this.cache.firstActivationAt || now;
+    const rawEndsAt = subInfo.licenseEndsAt != null && Number(subInfo.licenseEndsAt) > 0 ? Number(subInfo.licenseEndsAt) : null;
+    const plan = String(subInfo.plan || (rawEndsAt ? 'custom' : 'permanent')).trim().toLowerCase();
+    const effectiveEndsAt = plan === 'permanent' ? null : rawEndsAt;
+
+    this.cache.status = 'active';
+    this.cache.plan = plan;
+    this.cache.licenseStartedAt = startedAt;
+    this.cache.licenseEndsAt = effectiveEndsAt;
+    this.cache.firstActivationAt = this.cache.firstActivationAt || startedAt;
+
+    const trialStartAnchor = this.cache.trialStartedAt || startedAt;
+    const trialEndAnchor = effectiveEndsAt || this.cache.trialEndsAt || (trialStartAnchor + TRIAL_DAYS * MS_DAY);
+    const payload = this.buildTrialPayload(trialStartAnchor, trialEndAnchor, {
+      status: 'active',
+      plan,
+      licenseStartedAt: startedAt,
+      licenseEndsAt: effectiveEndsAt,
+    });
+    const blob = encryptTrialPayload(deviceId, payload);
+    this.cache.trialBlob = blob;
+    this.saveCache();
+
+    regSet(blob);
+    this.writeTrialToDatabase(blob);
+    try {
+      const lsPath = path.join(this.app.getPath('userData'), 'license-ls-trial.json');
+      fs.writeFileSync(lsPath, JSON.stringify({ blob }), 'utf8');
+    } catch (_) {}
+    if (effectiveEndsAt) {
+      try { recordDeviceTrial(deviceId, effectiveEndsAt); } catch (_) {}
+    }
+    this.invalidateTrialCache();
   }
 
   async updateRestaurantInfo(info) {
@@ -243,37 +291,49 @@ class LicenseManager {
       return this._trialReadCache.result;
     }
 
-    const sources = [];
+    const payloads = [];
     if (this.cache.trialBlob) {
       const p = decryptTrialPayload(dev, this.cache.trialBlob);
-      if (p && p.startedAt) sources.push(p.startedAt);
+      if (p && p.startedAt) payloads.push(p);
     }
     const reg = regGet();
     if (reg) {
       const p = decryptTrialPayload(dev, reg);
-      if (p && p.startedAt) sources.push(p.startedAt);
+      if (p && p.startedAt) payloads.push(p);
     }
     try {
       const cachePath = path.join(this.app.getPath('userData'), 'license-ls-trial.json');
       if (fs.existsSync(cachePath)) {
         const lsBlob = JSON.parse(fs.readFileSync(cachePath, 'utf8')).blob;
         const p = decryptTrialPayload(dev, lsBlob);
-        if (p && p.startedAt) sources.push(p.startedAt);
+        if (p && p.startedAt) payloads.push(p);
       }
     } catch (_) {}
     const dbp = this.readTrialFromDatabase(dev);
-    if (dbp && dbp.startedAt) sources.push(dbp.startedAt);
+    if (dbp && dbp.startedAt) payloads.push(dbp);
 
+    const sources = payloads.map((p) => Number(p.startedAt)).filter((n) => Number.isFinite(n) && n > 0);
     let result = null;
     if (sources.length === 0) {
       result = null;
     } else {
       const min = Math.min(...sources);
       const max = Math.max(...sources);
+      const endsCandidates = payloads.map((p) => Number(p.trialEndsAt)).filter((n) => Number.isFinite(n) && n > 0);
+      const bestEndsAt = endsCandidates.length > 0 ? Math.max(...endsCandidates) : (min + TRIAL_DAYS * MS_DAY);
+      const latestPayload = payloads[0] || {};
       if (max - min > MS_DAY) {
-        result = { tamper: true, startedAt: max };
+        result = { tamper: true, startedAt: max, trialEndsAt: bestEndsAt };
       } else {
-        result = { tamper: false, startedAt: min, trialEndsAt: min + TRIAL_DAYS * MS_DAY };
+        result = {
+          tamper: false,
+          startedAt: min,
+          trialEndsAt: bestEndsAt,
+          plan: latestPayload.plan || null,
+          status: latestPayload.status || null,
+          licenseStartedAt: latestPayload.licenseStartedAt || null,
+          licenseEndsAt: latestPayload.licenseEndsAt !== undefined ? latestPayload.licenseEndsAt : null,
+        };
       }
     }
     this._trialReadCache = { deviceId: dev, result };
@@ -283,27 +343,75 @@ class LicenseManager {
 
   recordBootTime() {
     const now = Date.now();
-    if (this.cache.lastShutdownAt && now + TIME_TAMPER_TOLERANCE_MS < this.cache.lastShutdownAt) {
+    const maxAnchor = Math.max(
+      Number(this.cache.maxSeenTimeAt) || 0,
+      Number(this.cache.lastShutdownAt) || 0,
+      Number(this.cache.lastBootAt) || 0,
+      Number(this.cache.lastFirebaseSyncAt) || 0
+    );
+    if (maxAnchor > 0 && now + TIME_TAMPER_TOLERANCE_MS < maxAnchor) {
       this.cache.timeTamperDetected = true;
-      this.saveCache();
     }
     this.cache.lastBootAt = now;
+    this.cache.maxSeenTimeAt = Math.max(maxAnchor, now);
     this.saveCache();
   }
 
+  recordHeartbeatTime() {
+    const now = Date.now();
+    const maxAnchor = Math.max(
+      Number(this.cache.maxSeenTimeAt) || 0,
+      Number(this.cache.lastShutdownAt) || 0,
+      Number(this.cache.lastBootAt) || 0,
+      Number(this.cache.lastFirebaseSyncAt) || 0
+    );
+    if (maxAnchor > 0 && now + TIME_TAMPER_TOLERANCE_MS < maxAnchor) {
+      this.cache.timeTamperDetected = true;
+      this.saveCache();
+      return false;
+    }
+    if (!this.cache.maxSeenTimeAt || now - this.cache.maxSeenTimeAt > 60 * 1000) {
+      this.cache.maxSeenTimeAt = Math.max(maxAnchor, now);
+      this.saveCache();
+    }
+    return true;
+  }
+
   recordShutdown() {
-    this.cache.lastShutdownAt = Date.now();
+    const now = Date.now();
+    this.cache.lastShutdownAt = now;
+    this.cache.maxSeenTimeAt = Math.max(Number(this.cache.maxSeenTimeAt) || 0, now);
     this.saveCache();
   }
 
   markFirebaseSyncOk(patch) {
-    this.cache.lastFirebaseSyncAt = Date.now();
+    const now = Date.now();
+    this.cache.lastFirebaseSyncAt = now;
+    this.cache.maxSeenTimeAt = Math.max(Number(this.cache.maxSeenTimeAt) || 0, now);
     if (patch) Object.assign(this.cache, patch);
     this.saveCache();
   }
 
+  getEffectiveLicenseEndsAt(precomputedTrial) {
+    const deviceId = getDeviceId();
+    const trial = precomputedTrial !== undefined ? precomputedTrial : this.readTrialStartedAt(deviceId);
+    if (this.cache.status === 'active') {
+      const blobPlan = trial && trial.status === 'active' ? trial.plan : null;
+      const blobEnds = trial && trial.status === 'active' && trial.licenseEndsAt ? Number(trial.licenseEndsAt) : null;
+      const cacheEnds = this.cache.licenseEndsAt ? Number(this.cache.licenseEndsAt) : null;
+      if (this.cache.plan === 'permanent' && !cacheEnds && (!blobEnds || blobPlan === 'permanent')) {
+        return null;
+      }
+      return cacheEnds || blobEnds || null;
+    }
+    if (this.cache.status === 'trial') {
+      return (trial && trial.trialEndsAt) || Number(this.cache.trialEndsAt) || null;
+    }
+    return null;
+  }
+
   isTrialActive() {
-    if (this.cache.status === 'active') return true;
+    if (this.cache.status === 'active') return this.isLicenseActive();
     const deviceId = getDeviceId();
     const trial = this.readTrialStartedAt(deviceId);
     if (!trial || trial.tamper) return false;
@@ -316,29 +424,48 @@ class LicenseManager {
     if (this.cache.timeTamperDetected) return false;
     const st = this.cache.status;
     if (st === 'blocked' || st === 'expired') return false;
-    if (st === 'active') return true;
+    if (st === 'active') {
+      const endsAt = this.getEffectiveLicenseEndsAt();
+      if (endsAt && Date.now() > endsAt) return false;
+      return true;
+    }
     return this.isTrialActive();
   }
 
   offlineGraceExceeded() {
+    // إذا كان الترخيص مفعلاً (دائم أو باشتراك زمني محدد) أو تجربة موثقة، يعمل عبر الشبكة المحلية بدون إنترنت حتى تاريخ انتهاء المدة المحدد
+    if (this.cache.status === 'active') return false;
+    if (this.cache.lastFirebaseSyncAt) return false;
     const anchor =
       this.cache.trialStartedAt ||
       this.cache.firstActivationAt ||
       this.cache.setupCompletedAt;
     if (!anchor) return false;
-    const last = this.cache.lastFirebaseSyncAt;
-    const ref = last || anchor;
-    return Date.now() - ref > OFFLINE_GRACE_DAYS * MS_DAY;
+    return Date.now() - anchor > OFFLINE_GRACE_DAYS * MS_DAY;
   }
 
   evaluateAccess(precomputedTrial) {
     const deviceId = getDeviceId();
+    this.recordHeartbeatTime();
     if (this.cache.timeTamperDetected) {
       return { ok: false, page: 'activation.html', lock: 'time_tamper', message: 'تم اكتشاف تلاعب بساعة النظام.' };
     }
     const trial = precomputedTrial !== undefined ? precomputedTrial : this.readTrialStartedAt(deviceId);
-    if (trial && trial.tamper) {
-      return { ok: false, page: 'activation.html', lock: 'trial_tamper', message: 'بيانات التجربة غير متطابقة.' };
+    if (this.cache.status === 'active') {
+      const activeEndsAt = this.getEffectiveLicenseEndsAt(trial);
+      if (activeEndsAt && Date.now() > activeEndsAt) {
+        this.cache.status = 'expired';
+        this.saveCache();
+        return {
+          ok: false,
+          page: 'activation.html',
+          lock: 'expired',
+          message: 'انتهت مدة اشتراك الترخيص المحددة. يرجى التواصل مع الإدارة لتجديد الاشتراك.',
+        };
+      }
+      if (!this.killed) {
+        return { ok: true, page: 'login.html' };
+      }
     }
     if (this.offlineGraceExceeded()) {
       return {
@@ -356,8 +483,13 @@ class LicenseManager {
         message: 'انتهى الترخيص أو تم إيقافه من الإدارة.',
       };
     }
+    if (trial && trial.tamper) {
+      return { ok: false, page: 'activation.html', lock: 'trial_tamper', message: 'بيانات التجربة غير متطابقة.' };
+    }
     if (trial && Date.now() > trial.trialEndsAt && this.cache.status !== 'active') {
-      return { ok: false, page: 'activation.html', lock: 'expired', message: 'انتهت الفترة التجريبية (7 أيام).' };
+      this.cache.status = 'expired';
+      this.saveCache();
+      return { ok: false, page: 'activation.html', lock: 'expired', message: 'انتهت الفترة التجريبية المحددة للنظام.' };
     }
     if (this.isLicenseActive()) {
       return { ok: true, page: 'login.html' };
@@ -406,7 +538,7 @@ class LicenseManager {
       } catch (_) {}
 
       // لا توجد بيانات في أي مصدر → جهاز جديد فعلاً → صفحة الإعداد
-      return { ok: true, page: 'setup.html' };
+      return { ok: true, page: 'welcome.html' };
     }
     return { ok: false, page: 'activation.html', lock: null, message: null };
   }
@@ -494,6 +626,7 @@ class LicenseManager {
       await firebase.upsertLicenseForHub(this.app, deviceId, {
         status: 'trial',
         allowedClients: 2,
+        services: { lan: true, cloud: true },
         trialStartedAt: new Date(startedAt),
         trialEndsAt: new Date(trialEndsAt),
         restaurantName: restaurantPackage.restaurantName || '',
@@ -553,6 +686,79 @@ class LicenseManager {
     }
   }
 
+  applyCloudLicenseRecord(lic, deviceId) {
+    const now = Date.now();
+    const allowed = Number(lic.allowedClients) || Number(lic.deviceLimit) || 1;
+    let status = lic.status || 'trial';
+    const rawPlan = String(lic.plan || '').trim().toLowerCase();
+    const licenseStartedAt = Number(lic.licenseStartedAt) || Number(lic.createdAt) || now;
+    const licenseEndsAt = lic.licenseEndsAt != null && Number(lic.licenseEndsAt) > 0 ? Number(lic.licenseEndsAt) : null;
+    const trialStartedAt = Number(lic.trialStartedAt) || Number(lic.createdAt) || now;
+    const trialEndsAt = lic.trialEndsAt != null && Number(lic.trialEndsAt) > 0 ? Number(lic.trialEndsAt) : (trialStartedAt + TRIAL_DAYS * MS_DAY);
+    const plan = status === 'trial'
+      ? 'trial'
+      : (['permanent', '1m', '3m', '6m', '1y', 'custom'].includes(rawPlan)
+        ? rawPlan
+        : (licenseEndsAt ? 'custom' : 'permanent'));
+
+    if (status === 'active' && plan !== 'permanent' && licenseEndsAt && licenseEndsAt <= now) {
+      status = 'expired';
+    } else if (status === 'trial' && trialEndsAt && trialEndsAt <= now) {
+      status = 'expired';
+    }
+
+    const prevStatus = this.cache.status;
+    const prevPlan = this.cache.plan;
+    const prevEndsAt = this.getEffectiveLicenseEndsAt();
+    const wasKilled = this.killed;
+    const localDevId = getDeviceId();
+
+    if (status === 'active') {
+      this.killed = false;
+      this.cache.timeTamperDetected = false;
+      this.writeSubscriptionQuadruple(localDevId, {
+        plan,
+        licenseStartedAt,
+        licenseEndsAt: plan === 'permanent' ? null : licenseEndsAt,
+      });
+    } else if (status === 'trial') {
+      this.killed = false;
+      this.cache.timeTamperDetected = false;
+      const localTrial = this.readTrialStartedAt(localDevId);
+      if (
+        !localTrial ||
+        localTrial.tamper ||
+        Math.abs((localTrial.startedAt || 0) - trialStartedAt) > MS_DAY ||
+        Math.abs((localTrial.trialEndsAt || 0) - trialEndsAt) > 60 * 1000
+      ) {
+        this.writeTrialTriple(localDevId, trialStartedAt, trialEndsAt, { status: 'trial', plan: 'trial' });
+      }
+      this.invalidateTrialCache();
+    }
+
+    this.markFirebaseSyncOk({
+      licenseDocId: lic.id,
+      allowedClients: allowed,
+      status,
+      plan,
+      licenseStartedAt,
+      licenseEndsAt: status === 'active' && plan !== 'permanent' ? licenseEndsAt : null,
+      trialStartedAt,
+      trialEndsAt,
+      hubDeviceId: lic.hubDeviceId || deviceId,
+      services: lic.services || { lan: true, cloud: true },
+    });
+
+    const nextEndsAt = this.getEffectiveLicenseEndsAt();
+    if (status === 'expired' || status === 'blocked') {
+      this.executeKillSwitch(status);
+    } else if (wasKilled || prevStatus === 'blocked' || prevStatus === 'expired' || prevStatus !== status || prevPlan !== plan || prevEndsAt !== nextEndsAt) {
+      this.broadcastLanRestore(status, plan, nextEndsAt);
+      this.broadcastToRenderers('license-killed', { reason: status, restored: true, plan, endsAt: nextEndsAt });
+    }
+    return { success: true, found: true, status, plan, allowedClients: allowed, endsAt: nextEndsAt };
+  }
+
   async checkStatusFromCloud() {
     const deviceId = this.cache.hubDeviceId || getDeviceId();
     try {
@@ -564,7 +770,7 @@ class LicenseManager {
         await firebase.upsertLicenseForHub(this.app, deviceId, {
           status: this.cache.status,
           allowedClients: this.cache.allowedClients || 1,
-          restaurantName: this.cache.restaurantName || setupData.restaurantName || 'عميل قديم (تم ترقيته لفايربيس)',
+          restaurantName: this.cache.restaurantName || setupData.restaurantName || 'عميل قديم',
           adminUsername: setupData.adminUsername || '',
           phone: setupData.phone || '',
           createdAt: new Date(),
@@ -576,29 +782,7 @@ class LicenseManager {
       if (!lic) {
         return { success: true, found: false };
       }
-      const allowed = Number(lic.allowedClients) || 1;
-      const status = lic.status || 'trial';
-
-      // إذا رجعت الحالة إلى active أو trial — ارفع الحظر المحلي
-      if (status === 'active' || status === 'trial') {
-        if (this.killed) {
-          console.log('[License] Kill switch lifted — status restored to:', status);
-        }
-        this.killed = false;
-        this.cache.timeTamperDetected = false;
-      }
-
-      this.markFirebaseSyncOk({
-        licenseDocId: lic.id,
-        allowedClients: allowed,
-        status,
-        hubDeviceId: lic.hubDeviceId || deviceId,
-      });
-
-      if (status === 'expired' || status === 'blocked') {
-        this.executeKillSwitch(status);
-      }
-      return { success: true, found: true, status, allowedClients: allowed };
+      return this.applyCloudLicenseRecord(lic, deviceId);
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -634,6 +818,72 @@ class LicenseManager {
     );
   }
 
+  isLanClientAdmitted(deviceId, ip) {
+    const entry = this.lanClients.get(String(deviceId || ''));
+    if (!entry || entry.admitted !== true || Date.now() - entry.lastSeen > 90_000) return false;
+    return !ip || String(entry.ip || '').replace(/^::ffff:/, '') === String(ip).replace(/^::ffff:/, '');
+  }
+
+  touchLanClient(deviceId, ip) {
+    const entry = this.lanClients.get(String(deviceId || ''));
+    const cleanIp = String(ip || '').replace(/^::ffff:/, '');
+    if (!entry || entry.admitted !== true || !cleanIp || entry.ip !== cleanIp) return false;
+    entry.lastSeen = Date.now();
+    return true;
+  }
+
+  getLanJoinGrant() {
+    if (!this.isThisDeviceHub() || !this.isLicenseActive()) return null;
+    const setup = this.getSetupData() || {};
+    const trial = this.readTrialStartedAt(getDeviceId());
+    return {
+      hubDeviceId: this.cache.hubDeviceId || getDeviceId(),
+      status: this.cache.status || (trial ? 'trial' : 'active'),
+      plan: this.cache.plan || (this.cache.status === 'trial' ? 'trial' : 'permanent'),
+      allowedClients: Number(this.cache.allowedClients) || 1,
+      trialStartedAt: (trial && trial.startedAt) || this.cache.trialStartedAt || null,
+      trialEndsAt: (trial && trial.trialEndsAt) || this.cache.trialEndsAt || null,
+      licenseStartedAt: this.cache.licenseStartedAt || null,
+      licenseEndsAt: this.getEffectiveLicenseEndsAt(trial),
+      restaurantName: this.cache.restaurantName || setup.restaurantName || '',
+    };
+  }
+
+  adoptLanJoinGrant(grant) {
+    if (!grant || !['active', 'trial'].includes(grant.status)) throw new Error('invalid_restaurant_license');
+    const ownId = getDeviceId();
+    const hubId = String(grant.hubDeviceId || '');
+    const allowed = Number(grant.allowedClients);
+    if (!hubId || hubId === ownId || !Number.isInteger(allowed) || allowed < 1) throw new Error('invalid_restaurant_license');
+    if (grant.status === 'trial') {
+      const startedAt = Number(grant.trialStartedAt);
+      const endsAt = Number(grant.trialEndsAt);
+      if (!Number.isFinite(startedAt) || startedAt <= 0 || !Number.isFinite(endsAt) || endsAt <= Date.now()) throw new Error('restaurant_trial_expired');
+      this.writeTrialTriple(ownId, startedAt, endsAt, { status: 'trial', plan: 'trial' });
+      this.cache.status = 'trial';
+      this.cache.plan = 'trial';
+      this.cache.trialEndsAt = endsAt;
+    } else {
+      const licEndsAt = grant.licenseEndsAt != null && Number(grant.licenseEndsAt) > 0 ? Number(grant.licenseEndsAt) : null;
+      if (licEndsAt && licEndsAt <= Date.now()) throw new Error('restaurant_license_expired');
+      const plan = grant.plan || (licEndsAt ? 'custom' : 'permanent');
+      this.writeSubscriptionQuadruple(ownId, {
+        plan,
+        licenseStartedAt: Number(grant.licenseStartedAt) || Date.now(),
+        licenseEndsAt: licEndsAt,
+      });
+    }
+    this.cache.deviceId = ownId;
+    this.cache.hubDeviceId = hubId;
+    this.cache.isHub = false;
+    this.cache.allowedClients = allowed;
+    this.cache.restaurantName = String(grant.restaurantName || '');
+    this.cache.lastFirebaseSyncAt = Date.now();
+    this.saveCache();
+    this.invalidateTrialCache();
+    return { success: true, restaurantName: this.cache.restaurantName, status: this.cache.status };
+  }
+
   countLanClients() {
     const now = Date.now();
     const windowMs = 30 * 60 * 1000;
@@ -653,16 +903,18 @@ class LicenseManager {
     const allowed = Number(this.cache.allowedClients) || 1;
     const hubId = getDeviceId();
 
+    const previousClient = this.lanClients.get(clientDeviceId);
     this.lanClients.set(clientDeviceId, {
       ip: rinfo.address,
       lastSeen: Date.now(),
       hostname: data.hostname || '',
+      admitted: true,
     });
 
     const activeIds = new Set([hubId]);
     const now = Date.now();
     for (const [id, v] of this.lanClients) {
-      if (now - v.lastSeen < 30 * 60 * 1000) activeIds.add(id);
+      if (v.admitted && now - v.lastSeen < 30 * 60 * 1000) activeIds.add(id);
     }
 
     const total = activeIds.size;
@@ -676,6 +928,7 @@ class LicenseManager {
     };
 
     if (total > allowed) {
+      if (!previousClient) this.lanClients.delete(clientDeviceId);
       send({
         type: 'peer_rejected',
         hubDeviceId: hubId,
@@ -692,6 +945,7 @@ class LicenseManager {
       hasData: true,
       hubDeviceId: hubId,
       accepted: true,
+      allowedClients: allowed,
     });
     return { accepted: true };
   }
@@ -709,13 +963,31 @@ class LicenseManager {
     return list;
   }
 
+  checkLocalExpirationTick() {
+    try {
+      const timeOk = this.recordHeartbeatTime();
+      if (!timeOk || this.cache.timeTamperDetected) {
+        if (!this.killed) this.executeKillSwitch('time_tamper');
+        return;
+      }
+      const st = this.cache.status;
+      if (st === 'active' || st === 'trial') {
+        const endsAt = this.getEffectiveLicenseEndsAt();
+        if (endsAt && Date.now() > endsAt) {
+          console.warn('[License] Local subscription/trial period ended — locking immediately');
+          this.executeKillSwitch('expired');
+        }
+      }
+    } catch (_) {}
+  }
+
   async backgroundSyncTick() {
-    // لا نوقف المزامنة حتى لو الحالة المحلية blocked/expired
-    // حتى نتمكن من اكتشاف أي تغيير في Firebase (رفع الحظر أو تأكيده)
+    // فحص محلي فوري لانتهاء المدة حتى بدون إنترنت
+    this.checkLocalExpirationTick();
+
     const isHub = this.isThisDeviceHub();
     try {
       const hubId = this.cache.hubDeviceId || getDeviceId();
-      // لا نزامن الأجهزة المرتبطة إلا إذا كان النظام Hub ونشطاً
       if (isHub && this.isLicenseActive()) {
         const linked = this.getLinkedDevicesList();
         await firebase.syncLinkedDevicesToLicense(this.app, hubId, linked);
@@ -727,7 +999,6 @@ class LicenseManager {
       const hasLocalStatus = this.cache.status === 'active' || this.cache.status === 'trial';
 
       if (!lic && (hasLocalStatus || isExistingCustomer)) {
-        // إنشاء سجل جديد في فايربيس للعميل القديم
         const uploadStatus = this.cache.status || 'trial';
         const setupData = this.getSetupData() || {};
         await firebase.upsertLicenseForHub(this.app, hubId, {
@@ -741,7 +1012,6 @@ class LicenseManager {
         });
         lic = await firebase.refreshLicenseFromCloud(this.app, hubId);
       } else if (lic) {
-        // السجل موجود — نحدّث فقط الحقول الناقصة (phone, restaurantName, adminUsername)
         const patch = {};
         if (!lic.phone && this.cache.phone) patch.phone = this.cache.phone;
         if (!lic.restaurantName && this.cache.restaurantName) patch.restaurantName = this.cache.restaurantName;
@@ -752,15 +1022,7 @@ class LicenseManager {
       }
 
       if (lic) {
-        const newStatus = lic.status || this.cache.status;
-        this.markFirebaseSyncOk({
-          allowedClients: Number(lic.allowedClients) || this.cache.allowedClients || 1,
-          status: newStatus,
-          licenseDocId: lic.id,
-        });
-        if (newStatus === 'expired' || newStatus === 'blocked') {
-          this.executeKillSwitch(newStatus);
-        }
+        this.applyCloudLicenseRecord(lic, hubId);
       }
     } catch (e) {
       console.warn('[License] backgroundSync:', e.message);
@@ -769,48 +1031,100 @@ class LicenseManager {
 
   startBackgroundWorker() {
     if (this.backgroundTimer) clearInterval(this.backgroundTimer);
+    if (this.localExpiryTimer) clearInterval(this.localExpiryTimer);
+    // مؤقت فحص محلي كل 5 ثوانٍ يعمل 100% أوفلاين لقفل النظام فور انتهاء المدة المحددة
+    this.localExpiryTimer = setInterval(() => {
+      this.checkLocalExpirationTick();
+    }, 5000);
     this.backgroundTimer = setInterval(() => {
       this.backgroundSyncTick().catch(() => {});
     }, BACKGROUND_SYNC_INTERVAL_MS);
-    const firstDelay = global._mcWeakHost ? 45000 : 20000;
+    const firstDelay = global._mcWeakHost ? 8000 : 3000;
     setTimeout(() => this.backgroundSyncTick().catch(() => {}), firstDelay);
   }
 
   stopBackgroundWorker() {
     if (this.backgroundTimer) clearInterval(this.backgroundTimer);
+    if (this.localExpiryTimer) clearInterval(this.localExpiryTimer);
     this.backgroundTimer = null;
+    this.localExpiryTimer = null;
   }
 
-  executeKillSwitch(reason) {
-    if (this.killed) return;
-    this.killed = true;
-    this.cache.status = reason === 'blocked' ? 'blocked' : 'expired';
-    this.saveCache();
-
+  broadcastLanRestore(status = 'active', plan = null, endsAt = null) {
     try {
-      if (this._httpServerRef) {
-        this._httpServerRef.close();
-        this._httpServerRef = null;
-        console.warn('[License] HTTP server stopped (kill switch)');
-      }
-    } catch (_) {}
-
-    try {
-      if (this._udpSend) {
+      if (this._udpSend && this.isThisDeviceHub()) {
         const msg = Buffer.from(
           JSON.stringify({
             type: LICENSE_KICK_UDP_TYPE,
-            reason,
+            restored: true,
+            reason: status,
+            plan: plan || this.cache.plan || (status === 'trial' ? 'trial' : 'permanent'),
+            endsAt: endsAt !== undefined ? endsAt : this.getEffectiveLicenseEndsAt(),
             hubDeviceId: this.cache.hubDeviceId || getDeviceId(),
+            senderDeviceId: getDeviceId(),
           })
         );
         this._udpSend(msg, 0, msg.length, this._udpPort, this._broadcastAddr);
       }
     } catch (_) {}
+  }
 
+  restoreFromHubLan(status = 'active', plan = null, endsAt = null) {
+    const nextStatus = status === 'trial' ? 'trial' : 'active';
+    const localDevId = getDeviceId();
+    this.killed = false;
+    this.cache.timeTamperDetected = false;
+    this.cache.status = nextStatus;
+    if (nextStatus === 'active') {
+      this.writeSubscriptionQuadruple(localDevId, {
+        plan: plan || this.cache.plan || (endsAt ? 'custom' : 'permanent'),
+        licenseStartedAt: this.cache.licenseStartedAt || Date.now(),
+        licenseEndsAt: endsAt || null,
+      });
+    } else if (endsAt && Number(endsAt) > Date.now()) {
+      this.writeTrialTriple(localDevId, this.cache.trialStartedAt || Date.now(), Number(endsAt), { status: 'trial', plan: 'trial' });
+    }
+    this.cache.lastFirebaseSyncAt = Date.now();
+    this.saveCache();
+    this.invalidateTrialCache();
+    this.broadcastToRenderers('license-killed', { reason: nextStatus, restored: true });
+  }
+
+  executeKillSwitch(reason, options = {}) {
+    const lockReason = reason === 'blocked' ? 'blocked' : (reason === 'time_tamper' ? 'time_tamper' : 'expired');
+    const alreadyKilledSameReason = this.killed && this.cache.status === lockReason;
+    this.killed = true;
+    if (lockReason !== 'time_tamper') {
+      this.cache.status = lockReason;
+    }
+    this.saveCache();
+
+    if (!options.fromUdp && !alreadyKilledSameReason && this.isThisDeviceHub()) {
+      try {
+        if (this._udpSend) {
+          const msg = Buffer.from(
+            JSON.stringify({
+              type: LICENSE_KICK_UDP_TYPE,
+              reason: lockReason,
+              hubDeviceId: this.cache.hubDeviceId || getDeviceId(),
+              senderDeviceId: getDeviceId(),
+            })
+          );
+          this._udpSend(msg, 0, msg.length, this._udpPort, this._broadcastAddr);
+        }
+      } catch (_) {}
+    }
+
+    const activationFilePath = path.join(__dirname, '..', 'activation.html');
     BrowserWindow.getAllWindows().forEach((win) => {
       if (!win.isDestroyed()) {
-        win.webContents.send('license-killed', { reason });
+        try {
+          win.webContents.send('license-killed', { reason: lockReason });
+          const currentUrl = String(win.webContents.getURL() || '');
+          if (!currentUrl.includes('activation.html')) {
+            win.loadFile(activationFilePath, { query: { lock: lockReason } }).catch(() => {});
+          }
+        } catch (_) {}
       }
     });
   }
@@ -821,29 +1135,120 @@ class LicenseManager {
     });
   }
 
+  formatRemainingDuration(endsAt, status, isPermanent) {
+    if (status === 'blocked') return { remainingDays: 0, remainingText: 'موقوف من الإدارة' };
+    if (status === 'expired') return { remainingDays: 0, remainingText: 'منتهي الصلاحية' };
+    if (status === 'active' && isPermanent) {
+      return { remainingDays: null, remainingText: 'تفعيل دائم مدى الحياة ♾️' };
+    }
+    if (!endsAt || !Number.isFinite(Number(endsAt))) {
+      return { remainingDays: null, remainingText: '—' };
+    }
+    const diffMs = Number(endsAt) - Date.now();
+    if (diffMs <= 0) {
+      return { remainingDays: 0, remainingText: 'منتهي الصلاحية' };
+    }
+    const days = Math.floor(diffMs / MS_DAY);
+    const hours = Math.floor((diffMs % MS_DAY) / (60 * 60 * 1000));
+    const minutes = Math.floor((diffMs % (60 * 60 * 1000)) / (60 * 1000));
+    if (days > 0) {
+      return {
+        remainingDays: days,
+        remainingText: `متبقي ${days} يوم${hours > 0 ? ` و ${hours} ساعة` : ''}`,
+      };
+    }
+    if (hours > 0) {
+      return {
+        remainingDays: 0,
+        remainingText: `متبقي ${hours} ساعة و ${minutes} دقيقة`,
+      };
+    }
+    return {
+      remainingDays: 0,
+      remainingText: `متبقي ${Math.max(1, minutes)} دقيقة`,
+    };
+  }
+
   getPublicInfo() {
     const deviceId = this.cache.deviceId || getDeviceId();
     const trial = this.readTrialStartedAt(deviceId);
     const access = this.evaluateAccess(trial);
     const status = this.cache.status || 'none';
-    const labels = {
+    const rawPlan = String(this.cache.plan || (trial && trial.plan) || '').trim().toLowerCase();
+    const effectiveEndsAt = this.getEffectiveLicenseEndsAt(trial);
+    const isPermanent = status === 'active' && !effectiveEndsAt;
+    const plan = status === 'trial'
+      ? 'trial'
+      : (status === 'active'
+        ? (isPermanent ? 'permanent' : (['1m', '3m', '6m', '1y', 'custom'].includes(rawPlan) ? rawPlan : 'custom'))
+        : (rawPlan || 'none'));
+
+    const planLabels = {
+      none: 'غير مفعّل',
+      trial: 'فترة تجريبية مجانية',
+      permanent: 'نسخة دائمة (مدى الحياة)',
+      '1m': 'اشتراك شهري (شهر واحد)',
+      '3m': 'اشتراك ربع سنوي (3 أشهر)',
+      '6m': 'اشتراك نصف سنوي (6 أشهر)',
+      '1y': 'اشتراك سنوي (سنة كاملة)',
+      custom: 'اشتراك بمدة محددة',
+    };
+    const statusLabels = {
       none: 'غير مفعّل',
       trial: 'تجربة مجانية',
-      active: 'نسخة دائمة',
-      expired: 'منتهي',
-      blocked: 'موقوف',
+      active: planLabels[plan] || 'نسخة مفعّلة',
+      expired: 'منتهي الصلاحية',
+      blocked: 'موقوف من الإدارة',
     };
-    let trialEndsAtLabel = '—';
-    if (trial && !trial.tamper && trial.trialEndsAt) {
-      trialEndsAtLabel = new Date(trial.trialEndsAt).toLocaleString('ar-SA');
+
+    const riyadhFmt = (ms) => {
+      if (!ms || !Number.isFinite(Number(ms))) return '—';
+      try {
+        return new Date(Number(ms)).toLocaleString('ar-SA', {
+          timeZone: 'Asia/Riyadh',
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      } catch (_) {
+        return new Date(Number(ms)).toLocaleString('ar-SA');
+      }
+    };
+
+    const startsAt = status === 'active'
+      ? (this.cache.licenseStartedAt || this.cache.firstActivationAt || (trial && trial.startedAt) || null)
+      : ((trial && trial.startedAt) || this.cache.trialStartedAt || null);
+    const startsAtLabel = startsAt ? riyadhFmt(startsAt) : '—';
+
+    let endsAtLabel = '—';
+    if (status === 'active' && isPermanent) {
+      endsAtLabel = 'مفتوح — مدى الحياة ♾️';
+    } else if (effectiveEndsAt) {
+      endsAtLabel = riyadhFmt(effectiveEndsAt);
+    } else if (trial && !trial.tamper && trial.trialEndsAt) {
+      endsAtLabel = riyadhFmt(trial.trialEndsAt);
     }
+
+    const { remainingDays, remainingText } = this.formatRemainingDuration(effectiveEndsAt, status, isPermanent);
+
     return {
       deviceId,
       status,
-      statusLabel: labels[status] || status,
+      plan,
+      planLabel: planLabels[plan] || statusLabels[status] || status,
+      statusLabel: statusLabels[status] || status,
       allowedClients: this.cache.allowedClients ?? 1,
-      trialEndsAt: trial ? trial.trialEndsAt : null,
-      trialEndsAtLabel,
+      startsAt,
+      startsAtLabel,
+      endsAt: effectiveEndsAt,
+      endsAtLabel,
+      trialEndsAt: effectiveEndsAt || (trial ? trial.trialEndsAt : null),
+      trialEndsAtLabel: endsAtLabel,
+      isPermanent,
+      remainingDays,
+      remainingText,
       canLogin: access.ok,
       lastFirebaseSyncAt: this.cache.lastFirebaseSyncAt || null,
     };

@@ -1,177 +1,468 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>لوحة إدارة Mister Casher</title>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <title>لوحة إدارة التراخيص والاشتراكات - Mister Smart</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <style>
-        body { font-family: 'Cairo', sans-serif; background: #0b1120; color: #f8fafc; }
-        .glass-panel { background: rgba(30, 41, 59, 0.6); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); }
-        .glass-header { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
-        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #334155; border-radius: 10px; }
-        
-        .tab-btn.active { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border-color: rgba(59, 130, 246, 0.3); }
-        .tab-content { display: none; }
-        .tab-content.active { display: block; animation: fadeIn 0.3s ease; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        
-        .badge { padding: 4px 10px; border-radius: 9999px; font-size: 11px; font-weight: 700; }
-        .badge-pending { background: rgba(234, 179, 8, 0.15); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.3); }
-        .badge-active { background: rgba(34, 197, 94, 0.15); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.3); }
-        .badge-blocked { background: rgba(239, 68, 68, 0.15); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.3); }
-        .badge-trial { background: rgba(168, 85, 247, 0.15); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.3); }
-        .badge-expired { background: rgba(100, 116, 139, 0.15); color: #cbd5e1; border: 1px solid rgba(100, 116, 139, 0.3); }
-    </style>
-
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getFirestore, collection, onSnapshot, doc, updateDoc, setDoc, deleteDoc, query, where, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-
-        // إعدادات Firebase الخاصة بك
-        const firebaseConfig = {
-            apiKey: "AIzaSyBmH18BLyVZoPhrJJBClF8FUIwUZGAy7js",
-            authDomain: "mister-23108.firebaseapp.com",
-            projectId: "mister-23108",
-            storageBucket: "mister-23108.firebasestorage.app",
-            messagingSenderId: "130749360567",
-            appId: "1:130749360567:web:75fb84d70541c7cc226032",
-            measurementId: "G-VW3Z9KSGQP"
-        };
-
-        let db;
-        let allRequests = [];
-        let allLicenses = [];
-        let currentSearchQuery = "";
-
-        try {
-            const app = initializeApp(firebaseConfig);
-            db = getFirestore(app);
-            document.getElementById('connection-status').innerHTML = '<i class="ph-fill ph-check-circle text-green-400 text-xl"></i> <span class="text-green-400">متصل بالخادم</span>';
-            initApp();
-        } catch(e) {
-            document.getElementById('connection-status').innerHTML = `<i class="ph-fill ph-warning-circle text-red-400 text-xl"></i> <span class="text-red-400">فشل الاتصال</span>`;
-            console.error(e);
+        body {
+            font-family: 'Cairo', sans-serif;
+            background: #070d19;
+            color: #f8fafc;
         }
 
-        function initApp() {
-            // الاستماع لطلبات التفعيل
-            onSnapshot(collection(db, "Activation_Requests"), (snapshot) => {
-                allRequests = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                renderRequests();
-                updateStats();
-            }, (error) => showError(error));
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
 
-            // الاستماع للتراخيص
-            onSnapshot(collection(db, "Licenses"), (snapshot) => {
-                allLicenses = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                renderLicenses();
-                updateStats();
-            }, (error) => showError(error));
+        .glass-header {
+            background: rgba(10, 15, 29, 0.9);
+            backdrop-filter: blur(16px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        }
 
-            // إعداد البحث
-            document.getElementById('search-input').addEventListener('input', (e) => {
-                currentSearchQuery = e.target.value.toLowerCase().trim();
-                renderRequests();
-                renderLicenses();
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #334155;
+            border-radius: 10px;
+        }
+
+        .tab-btn.active {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.22), rgba(37, 99, 235, 0.12));
+            color: #60a5fa;
+            border: 1px solid rgba(59, 130, 246, 0.4);
+        }
+
+        .filter-pill.active {
+            background: #2563eb;
+            color: #ffffff;
+            border-color: #3b82f6;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+            animation: fadeIn 0.25s ease;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .badge {
+            padding: 4px 10px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .badge-pending {
+            background: rgba(234, 179, 8, 0.15);
+            color: #fde047;
+            border: 1px solid rgba(234, 179, 8, 0.35);
+        }
+
+        .badge-active {
+            background: rgba(34, 197, 94, 0.15);
+            color: #86efac;
+            border: 1px solid rgba(34, 197, 94, 0.35);
+        }
+
+        .badge-blocked {
+            background: rgba(239, 68, 68, 0.15);
+            color: #fca5a5;
+            border: 1px solid rgba(239, 68, 68, 0.35);
+        }
+
+        .badge-trial {
+            background: rgba(168, 85, 247, 0.15);
+            color: #d8b4fe;
+            border: 1px solid rgba(168, 85, 247, 0.35);
+        }
+
+        .badge-expired {
+            background: rgba(249, 115, 22, 0.15);
+            color: #fdba74;
+            border: 1px solid rgba(249, 115, 22, 0.35);
+        }
+
+        .badge-plan {
+            background: rgba(59, 130, 246, 0.14);
+            color: #93c5fd;
+            border: 1px solid rgba(59, 130, 246, 0.3);
+        }
+
+        .plan-option {
+            cursor: pointer;
+            transition: all 0.18s ease;
+        }
+
+        .plan-option.selected {
+            border-color: #3b82f6;
+            background: rgba(59, 130, 246, 0.18);
+            box-shadow: 0 0 0 1px #3b82f6;
+        }
+    </style>
+
+    <script>
+        const DEFAULT_SERVER_URL = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+            ? window.location.origin
+            : 'https://mr-smart.basmasoft.com:8443';
+
+        let allRequests = [];
+        let allLicenses = [];
+        let currentSearchQuery = '';
+        let currentStatusFilter = 'all';
+        let pollTimer = null;
+        let riyadhClockTimer = null;
+
+        const PLAN_NAMES = {
+            '1m': 'باقة شهرية (30 يوم)',
+            '3m': 'باقة 3 أشهر (90 يوم)',
+            '6m': 'باقة 6 أشهر (180 يوم)',
+            '1y': 'باقة سنوية (365 يوم)',
+            'permanent': 'نسخة دائمة مدى الحياة ♾️',
+            'custom': 'باقة بمدة مخصصة',
+            'trial': 'فترة تجريبية'
+        };
+
+        function getServerUrl() {
+            const saved = (localStorage.getItem('mc_admin_server_url') || '').trim();
+            return (saved || DEFAULT_SERVER_URL).replace(/\/+$/, '');
+        }
+
+        function getAdminKey() {
+            return (localStorage.getItem('mc_admin_key') || '').trim();
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showToast(msg, type = 'ok') {
+            const box = document.getElementById('toast-box');
+            if (!box) return;
+            box.textContent = msg;
+            box.className = 'fixed bottom-5 left-5 z-50 px-5 py-3 rounded-xl font-bold text-sm shadow-2xl transition-all ' +
+                (type === 'err'
+                    ? 'bg-red-600 text-white border border-red-400'
+                    : 'bg-emerald-600 text-white border border-emerald-400');
+            box.style.display = 'block';
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                box.style.display = 'none';
+            }, 3800);
+        }
+
+        async function apiCall(path, method = 'GET', body = undefined) {
+            const adminKey = getAdminKey();
+            if (!adminKey) {
+                openAuthModal();
+                throw new Error('يرجى إدخال مفتاح الإدارة السري أولاً');
+            }
+            const res = await fetch(getServerUrl() + path, {
+                method,
+                headers: {
+                    'accept': 'application/json',
+                    'x-admin-key': adminKey,
+                    ...(body !== undefined ? { 'content-type': 'application/json' } : {})
+                },
+                body: body !== undefined ? JSON.stringify(body) : undefined
+            });
+            let data = {};
+            try { data = await res.json(); } catch (_) { }
+            if (res.status === 401) {
+                openAuthModal('مفتاح الإدارة غير صحيح، يرجى التأكد من المفتاح.');
+                throw new Error('غير مصرح (مفتاح الإدارة غير صحيح)');
+            }
+            if (!res.ok) {
+                throw new Error(data.error || ('HTTP ' + res.status));
+            }
+            return data;
+        }
+
+        function toMillis(timestamp) {
+            if (!timestamp) return 0;
+            if (typeof timestamp === 'number') return timestamp;
+            if (timestamp.toMillis) return timestamp.toMillis();
+            const parsed = Date.parse(String(timestamp));
+            return Number.isFinite(parsed) ? parsed : 0;
+        }
+
+        function formatDate(timestamp) {
+            const ms = toMillis(timestamp);
+            if (!ms) return 'غير محدد';
+            const d = new Date(ms);
+            return d.toLocaleString('ar-SA', {
+                timeZone: 'Asia/Riyadh',
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
             });
         }
 
-        function showError(error) {
-            alert("خطأ في جلب البيانات من فايربيس! تأكد من إعدادات Firestore Rules (يجب أن تكون allow read, write: if true). الخطأ: " + error.message);
+        function getEffectiveEndsAt(lic) {
+            if (!lic) return 0;
+            if (lic.status === 'trial') return toMillis(lic.trialEndsAt || lic.licenseEndsAt);
+            if (lic.plan === 'permanent' && !lic.licenseEndsAt) return 0;
+            return toMillis(lic.licenseEndsAt);
         }
 
-        // تحويل التاريخ لنص مقروء
-        function formatDate(timestamp) {
-            if (!timestamp) return 'غير محدد';
-            const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-            return date.toLocaleString('ar-SA', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        function computeRemainingInfo(lic) {
+            if (!lic) return { text: '—', days: null, isExpiringSoon: false, isExpired: false, isPermanent: false };
+            if (lic.status === 'blocked') {
+                return { text: 'محظور من الإدارة ⛔', days: 0, isExpiringSoon: false, isExpired: true, isPermanent: false };
+            }
+            if (lic.status === 'active' && (lic.plan === 'permanent' || !lic.licenseEndsAt)) {
+                return { text: 'دائم مدى الحياة ♾️', days: null, isExpiringSoon: false, isExpired: false, isPermanent: true };
+            }
+            const endsAt = getEffectiveEndsAt(lic);
+            if (!endsAt) {
+                if (lic.status === 'expired') {
+                    return { text: 'منتهي الصلاحية', days: 0, isExpiringSoon: false, isExpired: true, isPermanent: false };
+                }
+                return { text: 'غير محدد', days: null, isExpiringSoon: false, isExpired: false, isPermanent: false };
+            }
+            const diff = endsAt - Date.now();
+            if (diff <= 0 || lic.status === 'expired') {
+                return { text: 'انتهت المدة ⏰', days: 0, isExpiringSoon: false, isExpired: true, isPermanent: false };
+            }
+            const totalHours = Math.floor(diff / (60 * 60 * 1000));
+            const days = Math.floor(totalHours / 24);
+            const remHours = totalHours % 24;
+            const text = days > 0
+                ? ('متبقي ' + days + ' يوم و ' + remHours + ' ساعة')
+                : ('متبقي ' + Math.max(1, remHours) + ' ساعة');
+            return {
+                text,
+                days,
+                isExpiringSoon: days <= 7,
+                isExpired: false,
+                isPermanent: false
+            };
         }
 
-        // تحديث الإحصائيات العلوية
+        window.copyText = function (txt, label = 'النص') {
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(txt);
+                showToast('تم نسخ ' + label + ' بنجاح');
+            }
+        };
+
+        window.openAuthModal = function (errMsg = '') {
+            const modal = document.getElementById('auth-modal');
+            const urlInp = document.getElementById('auth-server-url');
+            const keyInp = document.getElementById('auth-admin-key');
+            const errEl = document.getElementById('auth-error');
+            if (urlInp) urlInp.value = getServerUrl();
+            if (keyInp) keyInp.value = getAdminKey();
+            if (errEl) {
+                errEl.textContent = errMsg || '';
+                errEl.style.display = errMsg ? 'block' : 'none';
+            }
+            if (modal) modal.style.display = 'flex';
+        };
+
+        window.closeAuthModal = function () {
+            const modal = document.getElementById('auth-modal');
+            if (modal) modal.style.display = 'none';
+        };
+
+        window.saveAuthConfig = async function (e) {
+            if (e) e.preventDefault();
+            const urlVal = (document.getElementById('auth-server-url').value || '').trim() || DEFAULT_SERVER_URL;
+            const keyVal = (document.getElementById('auth-admin-key').value || '').trim();
+            if (keyVal.length < 16) {
+                const errEl = document.getElementById('auth-error');
+                errEl.textContent = 'يرجى إدخال مفتاح الإدارة السري الصحيح (CLOUD_ADMIN_KEY)';
+                errEl.style.display = 'block';
+                return;
+            }
+            localStorage.setItem('mc_admin_server_url', urlVal.replace(/\/+$/, ''));
+            localStorage.setItem('mc_admin_key', keyVal);
+            closeAuthModal();
+            await refreshOverview(true);
+        };
+
+        window.refreshOverview = async function (showSpinner = false) {
+            const statusEl = document.getElementById('connection-status');
+            if (showSpinner && statusEl) {
+                statusEl.innerHTML = '<i class="ph ph-spinner animate-spin"></i> جاري المزامنة مع الخادم...';
+            }
+            try {
+                const data = await apiCall('/admin/overview', 'GET');
+                allLicenses = Array.isArray(data.licenses) ? data.licenses : [];
+                allRequests = Array.isArray(data.requests) ? data.requests : [];
+                if (statusEl) {
+                    statusEl.innerHTML = '<i class="ph-fill ph-check-circle text-emerald-400 text-lg"></i> <span class="text-emerald-400">متصل بالخادم (' + escapeHtml(new URL(getServerUrl()).host) + ')</span>';
+                }
+                renderRequests();
+                renderLicenses();
+                updateStats();
+            } catch (e) {
+                if (statusEl) {
+                    statusEl.innerHTML = '<i class="ph-fill ph-warning-circle text-red-400 text-lg"></i> <span class="text-red-400">' + escapeHtml(e.message || 'فشل الاتصال') + '</span>';
+                }
+                console.error(e);
+            }
+        };
+
         function updateStats() {
             const pendingReqs = allRequests.filter(r => r.status === 'pending').length;
-            const activeLics = allLicenses.filter(l => l.status === 'active').length;
-            const blockedLics = allLicenses.filter(l => l.status === 'blocked').length;
-            const trialLics = allLicenses.filter(l => l.status === 'trial').length;
+            const totalLics = allLicenses.length;
+            const activeLics = allLicenses.filter(l => l.status === 'active' && !computeRemainingInfo(l).isExpired).length;
+            const trialLics = allLicenses.filter(l => l.status === 'trial' && !computeRemainingInfo(l).isExpired).length;
+            const expiringLics = allLicenses.filter(l => {
+                const rem = computeRemainingInfo(l);
+                return (l.status === 'active' || l.status === 'trial') && rem.isExpiringSoon && !rem.isExpired;
+            }).length;
+            const blockedOrExpired = allLicenses.filter(l => l.status === 'blocked' || l.status === 'expired' || computeRemainingInfo(l).isExpired).length;
 
-            document.getElementById('stat-pending').innerText = pendingReqs;
-            document.getElementById('stat-active').innerText = activeLics;
-            document.getElementById('stat-blocked').innerText = blockedLics;
-            document.getElementById('stat-trial').innerText = trialLics;
+            const setTxt = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.innerText = val;
+            };
+            setTxt('stat-total', totalLics);
+            setTxt('stat-active', activeLics);
+            setTxt('stat-trial', trialLics);
+            setTxt('stat-expiring', expiringLics);
+            setTxt('stat-blocked', blockedOrExpired);
+            setTxt('stat-pending', pendingReqs);
+            setTxt('tab-badge-pending', pendingReqs);
+            setTxt('tab-badge-licenses', totalLics);
         }
 
-        // عرض طلبات التفعيل
-        window.renderRequests = function() {
+        window.setStatusFilter = function (filter) {
+            currentStatusFilter = filter;
+            document.querySelectorAll('.filter-pill').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.filter === filter);
+            });
+            renderLicenses();
+        };
+
+        // عرض طلبات التفعيل والترقية
+        window.renderRequests = function () {
             const container = document.getElementById('requests-container');
+            if (!container) return;
             let html = '';
-            
-            const filtered = allRequests.filter(r => 
+
+            const filtered = allRequests.filter(r =>
                 String(r.restaurantName || '').toLowerCase().includes(currentSearchQuery) ||
                 String(r.deviceId || r.hubDeviceId || '').toLowerCase().includes(currentSearchQuery) ||
                 String(r.phone || '').toLowerCase().includes(currentSearchQuery) ||
                 String(r.adminFullName || r.adminUsername || '').toLowerCase().includes(currentSearchQuery)
-            ).sort((a,b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0)); // الأحدث أولاً
+            ).sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 
-            if(filtered.length === 0) {
-                container.innerHTML = '<div class="text-center p-12 glass-panel rounded-2xl"><i class="ph ph-tray text-4xl text-slate-500 mb-3 block"></i><p class="text-slate-400">لا توجد طلبات تطابق البحث</p></div>';
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="col-span-full text-center p-12 glass-panel rounded-2xl"><i class="ph ph-tray text-4xl text-slate-500 mb-3 block"></i><p class="text-slate-400">لا توجد طلبات واردة تطابق البحث</p></div>';
                 return;
             }
 
             filtered.forEach(req => {
                 const isPending = req.status === 'pending';
                 const isExtraDevices = req.type === 'extra_devices';
-                
-                let title = req.restaurantName || 'غير مسجل';
+
+                let title = req.restaurantName || 'مطعم غير مسمى';
                 let icon = 'ph-storefront';
-                let badgeClass = isPending ? 'badge-pending' : 'badge-active';
-                let statusText = isPending ? 'بانتظار التفعيل' : 'تمت المعالجة';
-                
+                const badgeClass = isPending ? 'badge-pending' : 'badge-active';
+                const statusText = isPending ? 'بانتظار الموافقة' : 'تمت المعالجة';
+
                 if (isExtraDevices) {
-                    title = `طلب زيادة أجهزة: ${title}`;
+                    title = 'طلب زيادة أجهزة: ' + title;
                     icon = 'ph-desktop';
                 }
-                
+                const safeId = escapeHtml(req.id);
+                const safeDeviceId = escapeHtml(req.hubDeviceId || req.deviceId);
+                const safeResName = escapeHtml(req.restaurantName || '');
+
                 html += `
                 <div class="glass-panel rounded-2xl p-5 hover:border-slate-600 transition-colors">
                     <div class="flex flex-col md:flex-row justify-between gap-4 mb-4 pb-4 border-b border-slate-700/50">
-                        <div class="flex items-start gap-4">
+                        <div class="flex items-start gap-3.5">
                             <div class="bg-blue-500/10 p-3 rounded-xl border border-blue-500/20 text-blue-400">
                                 <i class="ph-fill ${icon} text-2xl"></i>
                             </div>
                             <div>
-                                <h3 class="text-xl font-bold text-white mb-1">${title}</h3>
-                                <div class="flex gap-2 text-xs text-slate-400">
-                                    <span class="flex items-center gap-1"><i class="ph-fill ph-user"></i> ${req.adminFullName || req.adminUsername || 'مدير'}</span>
-                                    ${req.phone ? `<span class="flex items-center gap-1"><i class="ph-fill ph-phone"></i> ${req.phone}</span>` : ''}
+                                <h3 class="text-lg font-extrabold text-white mb-1">${escapeHtml(title)}</h3>
+                                <div class="flex flex-wrap gap-3 text-xs text-slate-400">
+                                    <span class="flex items-center gap-1"><i class="ph-fill ph-user"></i> ${escapeHtml(req.adminFullName || req.adminUsername || 'مدير')}</span>
+                                    ${req.branch ? `<span class="flex items-center gap-1"><i class="ph-fill ph-map-pin"></i> ${escapeHtml(req.branch)}</span>` : ''}
+                                    ${req.phone ? `<span class="flex items-center gap-1"><i class="ph-fill ph-phone"></i> ${escapeHtml(req.phone)}</span>` : ''}
+                                    ${req.tax ? `<span class="flex items-center gap-1"><i class="ph-fill ph-receipt"></i> ضريبي: ${escapeHtml(req.tax)}</span>` : ''}
                                 </div>
-                                ${isExtraDevices ? `<div class="mt-2 inline-block bg-indigo-500/20 text-indigo-300 px-3 py-1 rounded-lg text-sm border border-indigo-500/30">
-                                    <i class="ph-bold ph-plus-circle"></i> الأجهزة الإضافية المطلوبة: <span class="font-bold text-white">${req.requestedDevicesCount}</span> 
-                                    <span class="text-xs text-indigo-400 ml-1">(الحالي: ${req.currentAllowed || 1})</span>
+                                ${isExtraDevices ? `<div class="mt-2 inline-block bg-indigo-500/20 text-indigo-300 px-3 py-1 rounded-lg text-xs border border-indigo-500/30">
+                                    <i class="ph-bold ph-plus-circle"></i> الأجهزة الإضافية المطلوبة: <span class="font-bold text-white">${Number(req.requestedDevicesCount) || 1}</span>
+                                    <span class="text-indigo-400 mr-1">(الحالي: ${Number(req.currentAllowed) || 1})</span>
                                 </div>` : ''}
                             </div>
                         </div>
-                        <div class="text-left md:text-left">
-                            <span class="badge ${badgeClass} inline-flex items-center gap-1 mb-2">
+                        <div class="text-left shrink-0">
+                            <span class="badge ${badgeClass} mb-2">
                                 <i class="ph-fill ${isPending ? 'ph-clock' : 'ph-check-circle'}"></i> ${statusText}
                             </span>
-                            <div class="text-xs text-slate-400"><i class="ph ph-calendar-blank"></i> ${formatDate(req.createdAt)}</div>
+                            <div class="text-[11px] text-slate-400"><i class="ph ph-calendar-blank"></i> ${formatDate(req.createdAt)}</div>
                         </div>
                     </div>
 
-                    <div class="bg-black/20 p-3 rounded-lg mb-4">
-                        <div class="text-xs text-slate-400 mb-1">Device ID (المعرف المرجعي)</div>
-                        <code class="text-green-400 font-mono text-xs select-all block break-all" dir="ltr">${req.deviceId || req.hubDeviceId}</code>
+                    <div class="bg-black/30 p-3 rounded-xl mb-4 flex items-center justify-between gap-2 border border-white/5">
+                        <div class="overflow-hidden">
+                            <div class="text-[11px] text-slate-400 mb-0.5">معرف الجهاز الرئيسي (Device ID)</div>
+                            <code class="text-emerald-400 font-mono text-xs select-all block truncate" dir="ltr">${safeDeviceId}</code>
+                        </div>
+                        <button onclick="copyText('${safeDeviceId}', 'معرف الجهاز')" class="text-slate-400 hover:text-white p-2 rounded-lg bg-slate-800/80" title="نسخ">
+                            <i class="ph ph-copy"></i>
+                        </button>
                     </div>
 
-                    <div class="flex gap-3">
-                        ${isPending && !isExtraDevices ? `<button onclick="activateDevice('${req.id}', '${req.hubDeviceId || req.deviceId}', '${req.restaurantName}')" class="flex-1 bg-gradient-to-r from-green-600 to-emerald-500 hover:from-green-500 hover:to-emerald-400 text-white font-bold py-2.5 px-4 rounded-xl flex justify-center items-center gap-2 transition-all"><i class="ph-bold ph-key"></i> الموافقة وتفعيل النسخة الدائمة</button>` : ''}
-                        ${isPending && isExtraDevices ? `<button onclick="approveExtraDevices('${req.id}', '${req.hubDeviceId || req.deviceId}', ${req.currentAllowed || 1}, ${req.requestedDevicesCount || 0})" class="flex-1 bg-gradient-to-r from-indigo-600 to-blue-500 hover:from-indigo-500 hover:to-blue-400 text-white font-bold py-2.5 px-4 rounded-xl flex justify-center items-center gap-2 transition-all"><i class="ph-bold ph-check-circle"></i> الموافقة وإضافة الأجهزة</button>` : ''}
-                        <button onclick="deleteDocById('Activation_Requests', '${req.id}')" class="bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 font-bold py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition-all" title="حذف الطلب"><i class="ph-bold ph-trash"></i></button>
+                    <div class="flex flex-wrap gap-2.5">
+                        ${isPending && !isExtraDevices ? `
+                            <button onclick="openApproveRequestModal('${safeId}', '${safeResName}')" class="flex-1 bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-bold py-2.5 px-4 rounded-xl flex justify-center items-center gap-2 text-sm shadow-lg shadow-emerald-600/20 transition-all">
+                                <i class="ph-bold ph-key"></i> الموافقة وتحديد مدة التفعيل
+                            </button>
+                        ` : ''}
+                        ${isPending && isExtraDevices ? `
+                            <button onclick="approveExtraDevices('${safeId}', ${Number(req.currentAllowed) || 1}, ${Number(req.requestedDevicesCount) || 1})" class="flex-1 bg-gradient-to-r from-indigo-600 to-blue-500 hover:from-indigo-500 hover:to-blue-400 text-white font-bold py-2.5 px-4 rounded-xl flex justify-center items-center gap-2 text-sm transition-all">
+                                <i class="ph-bold ph-check-circle"></i> الموافقة وإضافة الأجهزة
+                            </button>
+                        ` : ''}
+                        <button onclick="deleteRequestById('${safeId}')" class="bg-red-500/10 hover:bg-red-500/25 text-red-400 border border-red-500/20 font-bold py-2.5 px-3.5 rounded-xl flex items-center justify-center transition-all" title="حذف الطلب">
+                            <i class="ph-bold ph-trash"></i>
+                        </button>
                     </div>
                 </div>
                 `;
@@ -179,85 +470,232 @@
             container.innerHTML = html;
         };
 
-        // عرض الأجهزة / التراخيص
-        window.renderLicenses = function() {
+        // عرض بطاقات التراخيص والمطاعم
+        window.renderLicenses = function () {
             const container = document.getElementById('licenses-container');
+            if (!container) return;
             let html = '';
-            
-            const filtered = allLicenses.filter(l => 
-                String(l.restaurantName || '').toLowerCase().includes(currentSearchQuery) ||
-                String(l.hubDeviceId || '').toLowerCase().includes(currentSearchQuery) ||
-                String(l.adminUsername || '').toLowerCase().includes(currentSearchQuery)
-            ).sort((a,b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
 
-            if(filtered.length === 0) {
-                container.innerHTML = '<div class="text-center p-12 glass-panel rounded-2xl"><i class="ph ph-devices text-4xl text-slate-500 mb-3 block"></i><p class="text-slate-400">لا توجد أجهزة مطابقة</p></div>';
+            const filtered = allLicenses.filter(l => {
+                const matchesSearch =
+                    String(l.restaurantName || '').toLowerCase().includes(currentSearchQuery) ||
+                    String(l.hubDeviceId || l.id || '').toLowerCase().includes(currentSearchQuery) ||
+                    String(l.phone || '').toLowerCase().includes(currentSearchQuery) ||
+                    String(l.branch || '').toLowerCase().includes(currentSearchQuery) ||
+                    String(l.adminUsername || l.adminFullName || '').toLowerCase().includes(currentSearchQuery);
+                if (!matchesSearch) return false;
+
+                const rem = computeRemainingInfo(l);
+                if (currentStatusFilter === 'active') return l.status === 'active' && !rem.isExpired;
+                if (currentStatusFilter === 'trial') return l.status === 'trial' && !rem.isExpired;
+                if (currentStatusFilter === 'expiring') return (l.status === 'active' || l.status === 'trial') && rem.isExpiringSoon && !rem.isExpired;
+                if (currentStatusFilter === 'expired') return l.status === 'expired' || (l.status !== 'blocked' && rem.isExpired);
+                if (currentStatusFilter === 'blocked') return l.status === 'blocked';
+                return true;
+            }).sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="col-span-full text-center p-12 glass-panel rounded-2xl"><i class="ph ph-devices text-4xl text-slate-500 mb-3 block"></i><p class="text-slate-400">لا توجد تراخيص مطابقة للفلتر أو البحث الحالي</p></div>';
                 return;
             }
 
             filtered.forEach(lic => {
+                const rem = computeRemainingInfo(lic);
                 let badgeClass = 'badge-active';
-                let statusAr = 'مفعّل دائم';
-                if(lic.status === 'blocked') { badgeClass = 'badge-blocked'; statusAr = 'محظور'; }
-                else if(lic.status === 'trial') { badgeClass = 'badge-trial'; statusAr = 'نسخة تجريبية'; }
-                else if(lic.status === 'expired') { badgeClass = 'badge-expired'; statusAr = 'منتهي'; }
+                let statusAr = 'نشط';
 
-                // تجهيز قائمة الأجهزة الفرعية المتصلة
+                if (lic.status === 'blocked') {
+                    badgeClass = 'badge-blocked';
+                    statusAr = 'محظور ⛔';
+                } else if (lic.status === 'expired' || rem.isExpired) {
+                    badgeClass = 'badge-expired';
+                    statusAr = lic.status === 'trial' ? 'تجربة منتهية ⏰' : 'منتهي الصلاحية ⏰';
+                } else if (lic.status === 'trial') {
+                    badgeClass = 'badge-trial';
+                    statusAr = 'نسخة تجريبية';
+                } else {
+                    badgeClass = 'badge-active';
+                    statusAr = rem.isPermanent ? 'مفعّل دائم ♾️' : 'اشتراك نشط';
+                }
+
+                const planLabel = lic.status === 'trial'
+                    ? 'فترة تجريبية'
+                    : (PLAN_NAMES[lic.plan] || (lic.licenseEndsAt ? 'اشتراك محدد بمدة' : 'نسخة دائمة مدى الحياة ♾️'));
+
+                const startsAtFormatted = lic.licenseStartedAt
+                    ? formatDate(lic.licenseStartedAt)
+                    : (lic.trialStartedAt ? formatDate(lic.trialStartedAt) : formatDate(lic.createdAt));
+
+                const endsAtMs = getEffectiveEndsAt(lic);
+                const endsAtFormatted = (lic.status === 'active' && !endsAtMs)
+                    ? 'غير محدود (مدى الحياة ♾️)'
+                    : (endsAtMs ? formatDate(endsAtMs) : 'غير محدد');
+
+                const remColorClass = rem.isPermanent
+                    ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
+                    : (rem.isExpired
+                        ? 'text-red-400 bg-red-500/10 border-red-500/30'
+                        : (rem.isExpiringSoon
+                            ? 'text-amber-300 bg-amber-500/15 border-amber-500/35'
+                            : 'text-blue-300 bg-blue-500/10 border-blue-500/30'));
+
+                // الأجهزة المرتبطة
                 let linkedHtml = '';
-                if(lic.linkedDevices && lic.linkedDevices.length > 0) {
-                    linkedHtml = '<div class="mt-4 text-xs border-t border-slate-700/50 pt-3"><div class="text-slate-400 font-bold mb-2 flex items-center gap-1"><i class="ph-fill ph-plugs-connected"></i> الأجهزة الفرعية المتصلة:</div><div class="space-y-1">';
+                if (lic.linkedDevices && lic.linkedDevices.length > 0) {
+                    linkedHtml = `
+                    <div class="mt-4 pt-3 border-t border-slate-700/60">
+                        <div class="text-slate-300 text-xs font-bold mb-2 flex items-center justify-between">
+                            <span class="flex items-center gap-1.5"><i class="ph-fill ph-plugs-connected text-blue-400"></i> الأجهزة المرتبطة بالمطعم (${lic.linkedDevices.length})</span>
+                        </div>
+                        <div class="space-y-1.5 max-h-40 overflow-y-auto custom-scrollbar pr-1">
+                    `;
                     lic.linkedDevices.forEach(d => {
-                        const isOnline = (Date.now() - d.lastSeen) < (60 * 60 * 1000); // يعتبر متصل إذا شوهد خلال آخر ساعة
+                        const isOnline = (Date.now() - (Number(d.lastSeen) || 0)) < (10 * 60 * 1000);
+                        const isHubDev = d.role === 'hub' || d.deviceId === lic.hubDeviceId;
+                        const safeDevId = escapeHtml(d.deviceId);
                         linkedHtml += `
-                            <div class="flex items-center justify-between bg-black/30 p-2 rounded border border-white/5">
-                                <div class="flex items-center gap-2">
-                                    <span class="relative flex h-2 w-2"><span class="${isOnline ? 'animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75' : ''}"></span><span class="relative inline-flex rounded-full h-2 w-2 ${isOnline ? 'bg-green-500' : 'bg-slate-600'}"></span></span>
-                                    <span class="text-slate-300 font-mono text-[10px] select-all" dir="ltr">${d.deviceId}</span>
+                            <div class="flex items-center justify-between bg-black/35 px-2.5 py-2 rounded-lg border border-white/5 text-xs">
+                                <div class="flex items-center gap-2 overflow-hidden">
+                                    <span class="relative flex h-2.5 w-2.5 shrink-0">
+                                        <span class="${isOnline ? 'animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75' : ''}"></span>
+                                        <span class="relative inline-flex rounded-full h-2.5 w-2.5 ${isOnline ? 'bg-emerald-500' : 'bg-slate-600'}"></span>
+                                    </span>
+                                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isHubDev ? 'bg-blue-500/20 text-blue-300' : 'bg-slate-700 text-slate-300'}">${isHubDev ? 'رئيسي Hub' : 'فرعي'}</span>
+                                    <span class="text-slate-200 font-mono text-[11px] select-all truncate" dir="ltr">${safeDevId}</span>
                                 </div>
-                                <span class="text-slate-400 text-[10px]">${d.hostname || d.ip || 'مجهول'}</span>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span class="text-slate-400 text-[10px]">${escapeHtml(d.hostname || 'جهاز')}</span>
+                                    ${!isHubDev ? `<button onclick="removeLinkedDevice('${escapeHtml(lic.id)}', '${safeDevId}')" class="text-red-400 hover:text-red-300 p-1 rounded hover:bg-red-500/10" title="إزالة وفصل الجهاز"><i class="ph-bold ph-plugs"></i></button>` : ''}
+                                </div>
                             </div>
                         `;
                     });
                     linkedHtml += '</div></div>';
                 }
 
+                const safeId = escapeHtml(lic.id);
+                const safeHubId = escapeHtml(lic.hubDeviceId || lic.id);
+                const lanEnabled = lic.services ? lic.services.lan !== false : true;
+                const cloudEnabled = lic.services ? lic.services.cloud === true : false;
+                const allowed = Number(lic.allowedClients) || 1;
+
                 html += `
-                <div class="glass-panel rounded-2xl p-5 hover:border-slate-600 transition-colors">
-                    <div class="flex justify-between items-start mb-4">
-                        <div>
-                            <h3 class="text-lg font-bold text-white flex items-center gap-2">
-                                <i class="ph-fill ph-desktop text-blue-400"></i> ${lic.restaurantName || 'جهاز مجهول'}
-                            </h3>
-                            <div class="flex gap-2 mt-2 mb-1 text-xs text-slate-400">
-                                <span class="flex items-center gap-1"><i class="ph-fill ph-user"></i> ${lic.adminUsername || 'غير مسجل'}</span>
-                                <span class="flex items-center gap-1"><i class="ph-fill ph-phone"></i> ${lic.phone || 'لا يوجد رقم'}</span>
+                <div class="glass-panel rounded-2xl p-5 hover:border-slate-600 transition-all flex flex-col justify-between">
+                    <div>
+                        <!-- رأس البطاقة -->
+                        <div class="flex justify-between items-start gap-2 mb-3">
+                            <div>
+                                <h3 class="text-lg font-black text-white flex items-center gap-2">
+                                    <i class="ph-fill ph-storefront text-blue-400 text-xl"></i>
+                                    <span>${escapeHtml(lic.restaurantName || 'مطعم غير مسمى')}</span>
+                                    ${lic.branch ? `<span class="text-xs font-semibold text-slate-400 bg-slate-800 px-2 py-0.5 rounded-md">${escapeHtml(lic.branch)}</span>` : ''}
+                                </h3>
+                                <div class="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-xs text-slate-400">
+                                    <span class="flex items-center gap-1"><i class="ph-fill ph-user text-slate-500"></i> ${escapeHtml(lic.adminFullName || lic.adminUsername || 'غير مسجل')}</span>
+                                    <span class="flex items-center gap-1"><i class="ph-fill ph-phone text-slate-500"></i> ${escapeHtml(lic.phone || 'بدون هاتف')}</span>
+                                    ${lic.tax ? `<span class="flex items-center gap-1"><i class="ph-fill ph-receipt text-slate-500"></i> ضريبي: ${escapeHtml(lic.tax)}</span>` : ''}
+                                </div>
                             </div>
-                            <code class="text-blue-300 font-mono text-xs select-all block break-all" dir="ltr">${lic.hubDeviceId}</code>
+                            <div class="flex flex-col items-end gap-1.5 shrink-0">
+                                <span class="badge ${badgeClass}">${statusAr}</span>
+                                <span class="badge badge-plan">${escapeHtml(planLabel)}</span>
+                            </div>
                         </div>
-                        <span class="badge ${badgeClass}">${statusAr}</span>
+
+                        <!-- معرف الجهاز -->
+                        <div class="bg-black/30 px-3 py-2 rounded-xl mb-3 flex items-center justify-between gap-2 border border-white/5">
+                            <div class="overflow-hidden">
+                                <span class="text-[10px] text-slate-400 block">معرف الجهاز الرئيسي (Hub Device ID)</span>
+                                <code class="text-blue-300 font-mono text-xs select-all block truncate" dir="ltr">${safeHubId}</code>
+                            </div>
+                            <button onclick="copyText('${safeHubId}', 'معرف الجهاز')" class="text-slate-400 hover:text-white p-1.5 rounded-lg bg-slate-800/80" title="نسخ المعرف">
+                                <i class="ph ph-copy"></i>
+                            </button>
+                        </div>
+
+                        <!-- شريط المدة المتبقية والتواريخ -->
+                        <div class="p-3 rounded-xl border ${remColorClass} mb-3 flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <i class="ph-fill ph-hourglass-high text-lg"></i>
+                                <span class="text-xs font-bold">المدة المتبقية:</span>
+                            </div>
+                            <strong class="text-xs font-black">${escapeHtml(rem.text)}</strong>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5 mb-3 p-3 bg-black/25 rounded-xl text-xs border border-white/5">
+                            <div>
+                                <span class="text-slate-400 block text-[11px]">بداية التفعيل / التجربة:</span>
+                                <span class="font-bold text-slate-200">${startsAtFormatted}</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block text-[11px]">تاريخ الانتهاء (الرياض):</span>
+                                <span class="font-bold ${rem.isExpired ? 'text-red-400' : 'text-white'}">${endsAtFormatted}</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block text-[11px]">الأجهزة الفرعية المسموحة:</span>
+                                <span class="font-bold text-white">${allowed} أجهزة</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 block text-[11px]">آخر اتصال بالخادم:</span>
+                                <span class="text-slate-300">${formatDate(lic.updatedAt)}</span>
+                            </div>
+                        </div>
+
+                        ${lic.notes ? `<div class="mb-3 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-200 text-xs"><i class="ph-fill ph-note"></i> ملاحظات: ${escapeHtml(lic.notes)}</div>` : ''}
+
+                        <!-- تفعيل / إيقاف الميزات والأجهزة -->
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <div class="flex gap-1.5">
+                                <button onclick="toggleLicenseService('${safeId}', 'lan', ${lanEnabled})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${lanEnabled ? 'bg-cyan-600/30 text-cyan-300 border border-cyan-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
+                                    <i class="ph-bold ph-wifi-high"></i> الشبكة المحلية LAN: ${lanEnabled ? 'مفعّل' : 'متوقف'}
+                                </button>
+                                <button onclick="toggleLicenseService('${safeId}', 'cloud', ${cloudEnabled})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${cloudEnabled ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
+                                    <i class="ph-bold ph-cloud-arrow-up"></i> السحابة: ${cloudEnabled ? 'مفعّلة' : 'متوقفة'}
+                                </button>
+                            </div>
+
+                            <!-- عداد الأجهزة السريع -->
+                            <div class="flex items-center gap-1 bg-slate-800/90 border border-slate-700 rounded-lg p-1" title="تعديل عدد الأجهزة المسموحة">
+                                <button onclick="updateClientsCount('${safeId}', ${allowed + 1})" class="w-7 h-7 flex justify-center items-center hover:bg-slate-700 rounded text-emerald-400"><i class="ph-bold ph-plus"></i></button>
+                                <span class="px-2 text-center font-bold text-xs text-white">${allowed} أجهزة</span>
+                                <button onclick="updateClientsCount('${safeId}', ${Math.max(1, allowed - 1)})" class="w-7 h-7 flex justify-center items-center hover:bg-slate-700 rounded text-red-400"><i class="ph-bold ph-minus"></i></button>
+                            </div>
+                        </div>
+
+                        <!-- أزرار التحكم الشامل بالاشتراك والفترة التجريبية والحظر -->
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-800">
+                            <button onclick="openSubscriptionModal('${safeId}')" class="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-md shadow-blue-600/15 transition-all">
+                                <i class="ph-bold ph-calendar-plus text-sm"></i> تفعيل / تجديد باقة
+                            </button>
+                            <button onclick="openExtraTrialModal('${safeId}')" class="bg-purple-600/25 hover:bg-purple-600/40 text-purple-200 border border-purple-500/35 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all">
+                                <i class="ph-bold ph-clock-clockwise text-sm"></i> + فترة تجريبية
+                            </button>
+                            ${lic.status === 'blocked' ? `
+                                <button onclick="changeLicenseStatus('${safeId}', 'active')" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all">
+                                    <i class="ph-bold ph-lock-open text-sm"></i> فك الحظر فوراً
+                                </button>
+                            ` : `
+                                <button onclick="changeLicenseStatus('${safeId}', 'blocked')" class="bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/30 px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all">
+                                    <i class="ph-bold ph-prohibit text-sm"></i> حظر وإيقاف فوري
+                                </button>
+                            `}
+                        </div>
+
+                        <div class="flex items-center justify-between gap-2 mt-2">
+                            <button onclick="openEditModal('${safeId}')" class="flex-1 bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors">
+                                <i class="ph-bold ph-pencil-simple"></i> تعديل بيانات المطعم والملاحظات
+                            </button>
+                            ${lic.status !== 'expired' ? `
+                                <button onclick="changeLicenseStatus('${safeId}', 'expired')" class="bg-amber-500/10 hover:bg-amber-500/25 text-amber-300 border border-amber-500/25 py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-colors" title="إنهاء الصلاحية فوراً">
+                                    إنهاء المدة
+                                </button>
+                            ` : ''}
+                            <button onclick="deleteLicenseById('${safeId}')" class="bg-red-500/10 hover:bg-red-600 hover:text-white text-red-400 border border-red-500/20 py-1.5 px-2.5 rounded-lg text-xs transition-colors" title="حذف الترخيص نهائياً">
+                                <i class="ph-bold ph-trash"></i>
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-y-3 gap-x-4 mb-5 p-3 bg-black/20 rounded-lg text-sm">
-                        <div><span class="text-slate-400 block text-xs">الأجهزة المسموحة:</span><span class="font-bold text-white">${lic.allowedClients || 1}</span></div>
-                        <div><span class="text-slate-400 block text-xs">تاريخ آخر تزامن:</span><span class="text-slate-200 text-xs">${formatDate(lic.updatedAt)}</span></div>
-                    </div>
-
-                    <div class="flex flex-wrap gap-2">
-                        <!-- أزرار التحكم بالحالة -->
-                        <div class="flex-1 flex gap-2">
-                            <button onclick="changeLicenseStatus('${lic.id}', 'active')" class="${lic.status === 'active' ? 'bg-green-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} px-3 py-2 rounded-lg text-sm font-semibold flex-1 transition-colors">تفعيل دائم</button>
-                            <button onclick="changeLicenseStatus('${lic.id}', 'blocked')" class="${lic.status === 'blocked' ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} px-3 py-2 rounded-lg text-sm font-semibold flex-1 transition-colors">حظر الجهاز</button>
-                            <button onclick="changeLicenseStatus('${lic.id}', 'trial')" class="${lic.status === 'trial' ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} px-3 py-2 rounded-lg text-sm font-semibold flex-1 transition-colors">تحويل لتجربة</button>
-                        </div>
-                        <!-- زيادة ونقصان الأجهزة -->
-                        <div class="flex items-center gap-1 bg-slate-800 rounded-lg p-1">
-                            <button onclick="updateClientsCount('${lic.id}', ${(lic.allowedClients || 1) + 1})" class="w-8 h-8 flex justify-center items-center hover:bg-slate-700 rounded text-green-400"><i class="ph-bold ph-plus"></i></button>
-                            <span class="w-6 text-center font-bold text-sm" title="عدد الأجهزة المسموحة">${lic.allowedClients || 1}</span>
-                            <button onclick="updateClientsCount('${lic.id}', Math.max(1, ${(lic.allowedClients || 1) - 1}))" class="w-8 h-8 flex justify-center items-center hover:bg-slate-700 rounded text-red-400"><i class="ph-bold ph-minus"></i></button>
-                        </div>
-                        <button onclick="deleteDocById('Licenses', '${lic.id}', 'هل أنت متأكد من حذف الترخيص بالكامل؟ لن يتمكن العميل من الدخول!')" class="bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 px-3 rounded-lg transition-colors"><i class="ph-bold ph-trash"></i></button>
-                    </div>
-                    
                     ${linkedHtml}
                 </div>
                 `;
@@ -265,198 +703,929 @@
             container.innerHTML = html;
         };
 
-        // الموافقة على طلب التفعيل
-        window.activateDevice = async (requestId, deviceId, resName) => {
-            if(!confirm(`تأكيد تفعيل النسخة الدائمة لجهاز المطعم (${resName})؟`)) return;
-            try {
-                // 1. تحديث الطلب إلى approved
-                await updateDoc(doc(db, "Activation_Requests", requestId), { status: 'approved', updatedAt: serverTimestamp() });
-                
-                // 2. البحث عن الترخيص في مجموعة Licenses وإنشاؤه أو تحديثه
-                const q = query(collection(db, "Licenses"), where("hubDeviceId", "==", deviceId));
-                const snap = await getDocs(q);
-                
-                if(!snap.empty) {
-                    // موجود مسبقاً، حدث حالته إلى active
-                    await updateDoc(doc(db, "Licenses", snap.docs[0].id), {
-                        status: 'active',
-                        updatedAt: serverTimestamp()
-                    });
+        // ==========================================
+        // 1. نافذة تفعيل / تجديد الباقة (شهر، 3 أشهر، 6 أشهر، سنة، دائم، مخصص)
+        // ==========================================
+        let selectedSubPlan = '1y';
+        window.selectPlanCard = function (plan) {
+            selectedSubPlan = plan;
+            document.querySelectorAll('#sub-modal .plan-option').forEach(el => {
+                el.classList.toggle('selected', el.dataset.plan === plan);
+            });
+            const customBox = document.getElementById('sub-custom-box');
+            if (customBox) {
+                customBox.style.display = plan === 'custom' ? 'block' : 'none';
+            }
+        };
+
+        window.openSubscriptionModal = function (licenseId) {
+            const lic = allLicenses.find(x => x.id === licenseId);
+            if (!lic) return;
+            document.getElementById('sub-license-id').value = lic.id;
+            document.getElementById('sub-restaurant-title').textContent = lic.restaurantName || lic.hubDeviceId || lic.id;
+            document.getElementById('sub-allowed-clients').value = Number(lic.allowedClients) || 1;
+            document.getElementById('sub-cloud-enabled').checked = lic.services ? lic.services.cloud !== false : true;
+            document.getElementById('sub-extend-current').checked = true;
+            document.getElementById('sub-custom-days').value = 30;
+            document.getElementById('sub-custom-date').value = '';
+            selectPlanCard(lic.plan && PLAN_NAMES[lic.plan] && lic.plan !== 'trial' ? lic.plan : '1y');
+            document.getElementById('sub-modal').style.display = 'flex';
+        };
+
+        window.closeSubscriptionModal = function () {
+            document.getElementById('sub-modal').style.display = 'none';
+        };
+
+        window.submitSubscriptionModal = async function (e) {
+            if (e) e.preventDefault();
+            const licenseId = document.getElementById('sub-license-id').value;
+            const allowedClients = Math.max(1, parseInt(document.getElementById('sub-allowed-clients').value, 10) || 1);
+            const cloudEnabled = document.getElementById('sub-cloud-enabled').checked;
+            const extendFromCurrent = document.getElementById('sub-extend-current').checked;
+            const lic = allLicenses.find(x => x.id === licenseId);
+            const services = { lan: true, ...(lic?.services || {}), cloud: cloudEnabled };
+
+            const payload = {
+                status: selectedSubPlan === 'trial' ? 'trial' : 'active',
+                plan: selectedSubPlan,
+                deviceLimit: allowedClients,
+                extendFromCurrent,
+                services
+            };
+
+            if (selectedSubPlan === 'custom') {
+                const dateVal = document.getElementById('sub-custom-date').value;
+                const daysVal = parseInt(document.getElementById('sub-custom-days').value, 10);
+                if (dateVal) {
+                    payload.licenseEndsAt = new Date(dateVal + 'T23:59:59+03:00').getTime();
+                } else if (daysVal > 0) {
+                    payload.durationDays = daysVal;
                 } else {
-                    // إنشاء ترخيص جديد
-                    await setDoc(doc(collection(db, "Licenses")), {
-                        hubDeviceId: deviceId,
-                        status: 'active',
-                        allowedClients: 1,
-                        restaurantName: resName || 'مطعم غير معروف',
-                        createdAt: serverTimestamp(),
-                        updatedAt: serverTimestamp()
-                    });
+                    alert('يرجى تحديد عدد الأيام أو تاريخ الانتهاء للباقة المخصصة');
+                    return;
                 }
-                alert('تم التفعيل بنجاح! بمجرد أن يضغط العميل على "التحقق" في جهازه سيتم فتح النظام فوراً.');
-            } catch(e) {
-                alert('حدث خطأ أثناء التفعيل: ' + e.message);
+            }
+
+            try {
+                await apiCall('/admin/restaurants/' + encodeURIComponent(licenseId), 'PATCH', payload);
+                closeSubscriptionModal();
+                await refreshOverview(false);
+                showToast('تم تفعيل وتحديث باقة الاشتراك بنجاح (وتم إشعار أجهزة المطعم فوراً)');
+            } catch (err) {
+                alert('خطأ أثناء تحديث الاشتراك: ' + err.message);
+            }
+        };
+
+        // ==========================================
+        // 2. نافذة إضافة فترة تجريبية إضافية (+ أيام تجريبية)
+        // ==========================================
+        window.openExtraTrialModal = function (licenseId) {
+            const lic = allLicenses.find(x => x.id === licenseId);
+            if (!lic) return;
+            document.getElementById('trial-license-id').value = lic.id;
+            document.getElementById('trial-restaurant-title').textContent = lic.restaurantName || lic.hubDeviceId || lic.id;
+            document.getElementById('trial-extra-days').value = 7;
+            document.getElementById('trial-modal').style.display = 'flex';
+        };
+
+        window.closeExtraTrialModal = function () {
+            document.getElementById('trial-modal').style.display = 'none';
+        };
+
+        window.setQuickTrialDays = function (days) {
+            document.getElementById('trial-extra-days').value = days;
+        };
+
+        window.submitExtraTrialModal = async function (e) {
+            if (e) e.preventDefault();
+            const licenseId = document.getElementById('trial-license-id').value;
+            const extraDays = Math.max(1, parseInt(document.getElementById('trial-extra-days').value, 10) || 7);
+            try {
+                await apiCall('/admin/restaurants/' + encodeURIComponent(licenseId), 'PATCH', {
+                    extraTrialDays: extraDays
+                });
+                closeExtraTrialModal();
+                await refreshOverview(false);
+                showToast('تمت إضافة ' + extraDays + ' يوم فترة تجريبية إضافية بنجاح!');
+            } catch (err) {
+                alert('خطأ أثناء تمديد الفترة التجريبية: ' + err.message);
+            }
+        };
+
+        // ==========================================
+        // 3. نافذة الموافقة على طلب تفعيل جديد مع اختيار الباقة
+        // ==========================================
+        let selectedReqPlan = 'permanent';
+        window.selectReqPlanCard = function (plan) {
+            selectedReqPlan = plan;
+            document.querySelectorAll('#approve-req-modal .plan-option').forEach(el => {
+                el.classList.toggle('selected', el.dataset.plan === plan);
+            });
+            const box = document.getElementById('req-custom-days-box');
+            if (box) box.style.display = plan === 'custom' ? 'block' : 'none';
+        };
+
+        window.openApproveRequestModal = function (requestId, resName) {
+            document.getElementById('approve-req-id').value = requestId;
+            document.getElementById('approve-req-title').textContent = resName || requestId;
+            document.getElementById('approve-req-devices').value = 1;
+            document.getElementById('approve-req-custom-days').value = 30;
+            selectReqPlanCard('permanent');
+            document.getElementById('approve-req-modal').style.display = 'flex';
+        };
+
+        window.closeApproveRequestModal = function () {
+            document.getElementById('approve-req-modal').style.display = 'none';
+        };
+
+        window.submitApproveRequestModal = async function (e) {
+            if (e) e.preventDefault();
+            const requestId = document.getElementById('approve-req-id').value;
+            const allowedClients = Math.max(1, parseInt(document.getElementById('approve-req-devices').value, 10) || 1);
+            const payload = {
+                plan: selectedReqPlan,
+                allowedClients
+            };
+            if (selectedReqPlan === 'custom') {
+                payload.durationDays = Math.max(1, parseInt(document.getElementById('approve-req-custom-days').value, 10) || 30);
+            }
+            try {
+                await apiCall('/admin/requests/' + encodeURIComponent(requestId) + '/approve', 'POST', payload);
+                closeApproveRequestModal();
+                await refreshOverview(false);
+                showToast('تمت الموافقة وتفعيل الترخيص بنجاح!');
+            } catch (err) {
+                alert('حدث خطأ أثناء التفعيل: ' + err.message);
+            }
+        };
+
+        // ==========================================
+        // 4. نافذة تعديل بيانات المطعم أو إنشاء ترخيص جديد يدوياً
+        // ==========================================
+        window.openEditModal = function (licenseId) {
+            const lic = allLicenses.find(x => x.id === licenseId);
+            if (!lic) return;
+            document.getElementById('edit-mode').value = 'edit';
+            document.getElementById('edit-license-id').value = lic.id;
+            document.getElementById('edit-modal-title').textContent = 'تعديل بيانات المطعم والترخيص';
+            document.getElementById('edit-hub-device-id').value = lic.hubDeviceId || lic.id;
+            document.getElementById('edit-hub-device-id').disabled = true;
+            document.getElementById('edit-restaurant-name').value = lic.restaurantName || '';
+            document.getElementById('edit-branch').value = lic.branch || '';
+            document.getElementById('edit-phone').value = lic.phone || '';
+            document.getElementById('edit-tax').value = lic.tax || '';
+            document.getElementById('edit-admin-username').value = lic.adminUsername || '';
+            document.getElementById('edit-admin-fullname').value = lic.adminFullName || '';
+            document.getElementById('edit-allowed-clients').value = Number(lic.allowedClients) || 1;
+            document.getElementById('edit-notes').value = lic.notes || '';
+            document.getElementById('edit-plan-row').style.display = 'none';
+            document.getElementById('edit-modal').style.display = 'flex';
+        };
+
+        window.openCreateLicenseModal = function () {
+            document.getElementById('edit-mode').value = 'create';
+            document.getElementById('edit-license-id').value = '';
+            document.getElementById('edit-modal-title').textContent = 'إضافة مطعم / ترخيص جديد يدوياً';
+            document.getElementById('edit-hub-device-id').value = '';
+            document.getElementById('edit-hub-device-id').disabled = false;
+            document.getElementById('edit-restaurant-name').value = '';
+            document.getElementById('edit-branch').value = '';
+            document.getElementById('edit-phone').value = '';
+            document.getElementById('edit-tax').value = '';
+            document.getElementById('edit-admin-username').value = '';
+            document.getElementById('edit-admin-fullname').value = '';
+            document.getElementById('edit-allowed-clients').value = 1;
+            document.getElementById('edit-notes').value = '';
+            document.getElementById('edit-initial-plan').value = '1y';
+            document.getElementById('edit-plan-row').style.display = 'block';
+            document.getElementById('edit-modal').style.display = 'flex';
+        };
+
+        window.closeEditModal = function () {
+            document.getElementById('edit-modal').style.display = 'none';
+        };
+
+        window.submitEditModal = async function (e) {
+            if (e) e.preventDefault();
+            const mode = document.getElementById('edit-mode').value;
+            const licenseId = document.getElementById('edit-license-id').value;
+            const hubDeviceId = (document.getElementById('edit-hub-device-id').value || '').trim();
+            const body = {
+                restaurantName: document.getElementById('edit-restaurant-name').value.trim(),
+                branch: document.getElementById('edit-branch').value.trim(),
+                phone: document.getElementById('edit-phone').value.trim(),
+                tax: document.getElementById('edit-tax').value.trim(),
+                adminUsername: document.getElementById('edit-admin-username').value.trim(),
+                adminFullName: document.getElementById('edit-admin-fullname').value.trim(),
+                deviceLimit: Math.max(1, parseInt(document.getElementById('edit-allowed-clients').value, 10) || 1),
+                notes: document.getElementById('edit-notes').value.trim()
+            };
+
+            try {
+                if (mode === 'create') {
+                    if (!hubDeviceId) {
+                        alert('يرجى إدخال معرف الجهاز الرئيسي (Device ID)');
+                        return;
+                    }
+                    const plan = document.getElementById('edit-initial-plan').value;
+                    body.id = hubDeviceId;
+                    body.hubDeviceId = hubDeviceId;
+                    body.plan = plan;
+                    body.status = plan === 'trial' ? 'trial' : 'active';
+                    body.services = { lan: true, cloud: true };
+                    await apiCall('/admin/restaurants', 'POST', body);
+                    showToast('تم إنشاء الترخيص الجديد بنجاح!');
+                } else {
+                    await apiCall('/admin/restaurants/' + encodeURIComponent(licenseId), 'PATCH', body);
+                    showToast('تم حفظ بيانات المطعم بنجاح!');
+                }
+                closeEditModal();
+                await refreshOverview(false);
+            } catch (err) {
+                alert('حدث خطأ أثناء الحفظ: ' + err.message);
             }
         };
 
         // الموافقة على زيادة عدد الأجهزة
-        window.approveExtraDevices = async (requestId, deviceId, currentAllowed, requestedExtra) => {
-            const newTotal = parseInt(currentAllowed) + parseInt(requestedExtra);
-            if(!confirm(`تأكيد زيادة عدد الأجهزة إلى ${newTotal} جهاز؟`)) return;
+        window.approveExtraDevices = async (requestId, currentAllowed, requestedExtra) => {
+            const newTotal = parseInt(currentAllowed, 10) + parseInt(requestedExtra, 10);
+            if (!confirm(`تأكيد زيادة عدد الأجهزة المسموحة إلى ${newTotal} أجهزة؟`)) return;
             try {
-                // 1. البحث عن الترخيص وتحديث عدد الأجهزة
-                const q = query(collection(db, "Licenses"), where("hubDeviceId", "==", deviceId));
-                const snap = await getDocs(q);
-                
-                if(!snap.empty) {
-                    await updateDoc(doc(db, "Licenses", snap.docs[0].id), {
-                        allowedClients: newTotal,
-                        updatedAt: serverTimestamp()
-                    });
-                } else {
-                    alert('لم يتم العثور على الترخيص الدائم المرتبط بهذا الطلب!');
-                    return;
-                }
-                
-                // 2. تحديث الطلب إلى approved
-                await updateDoc(doc(db, "Activation_Requests", requestId), { status: 'approved', updatedAt: serverTimestamp() });
-                
-                alert('تمت الموافقة على زيادة الأجهزة بنجاح!');
-            } catch(e) {
+                await apiCall(`/admin/requests/${encodeURIComponent(requestId)}/approve`, 'POST', { allowedClients: newTotal });
+                await refreshOverview(false);
+                showToast('تمت الموافقة على زيادة الأجهزة بنجاح!');
+            } catch (e) {
                 alert('حدث خطأ أثناء الموافقة: ' + e.message);
             }
         };
 
-        // تغيير حالة الترخيص (حظر، تفعيل، إلخ)
+        // تغيير حالة الترخيص (حظر، تفعيل، إنهاء صلاحية)
         window.changeLicenseStatus = async (licenseId, newStatus) => {
+            const confirmLabels = {
+                blocked: 'هل أنت متأكد من حظر وإيقاف هذا المطعم فوراً؟ سيتم قفل النظام على جميع أجهزته في نفس اللحظة.',
+                expired: 'هل تريد إنهاء صلاحية هذا الترخيص فوراً وقفل النظام لدى المطعم؟',
+                active: 'هل تريد فك الحظر واستعادة تفعيل هذا المطعم فوراً؟'
+            };
+            if (confirmLabels[newStatus] && !confirm(confirmLabels[newStatus])) return;
             try {
-                await updateDoc(doc(db, "Licenses", licenseId), {
-                    status: newStatus,
-                    updatedAt: serverTimestamp()
-                });
-                // سيتم التحديث تلقائياً بسبب onSnapshot
-            } catch(e) { alert('خطأ: ' + e.message); }
+                await apiCall(`/admin/restaurants/${encodeURIComponent(licenseId)}`, 'PATCH', { status: newStatus });
+                await refreshOverview(false);
+                showToast('تم تحديث حالة الترخيص وإشعار أجهزة المطعم فوراً');
+            } catch (e) {
+                alert('خطأ: ' + e.message);
+            }
         };
 
         // تغيير عدد الأجهزة المسموحة
         window.updateClientsCount = async (licenseId, newCount) => {
             try {
-                await updateDoc(doc(db, "Licenses", licenseId), {
-                    allowedClients: newCount,
-                    updatedAt: serverTimestamp()
-                });
-            } catch(e) { alert('خطأ: ' + e.message); }
+                await apiCall(`/admin/restaurants/${encodeURIComponent(licenseId)}`, 'PATCH', { deviceLimit: newCount });
+                await refreshOverview(false);
+                showToast('تم تحديث الحد الأقصى للأجهزة إلى ' + newCount);
+            } catch (e) {
+                alert('خطأ: ' + e.message);
+            }
         };
 
-        // دالة حذف عامة
-        window.deleteDocById = async (colName, docId, confirmMsg = 'هل أنت متأكد من الحذف؟') => {
-            if(!confirm(confirmMsg)) return;
+        window.toggleLicenseService = async (licenseId, service, currentlyEnabled) => {
+            if (!['lan', 'cloud'].includes(service)) return;
             try {
-                await deleteDoc(doc(db, colName, docId));
-            } catch(e) { alert('خطأ أثناء الحذف: ' + e.message); }
+                const license = allLicenses.find(item => item.id === licenseId);
+                const services = { lan: true, cloud: false, ...(license?.services || {}) };
+                services[service] = !currentlyEnabled;
+                await apiCall(`/admin/restaurants/${encodeURIComponent(licenseId)}`, 'PATCH', { services });
+                await refreshOverview(false);
+                showToast('تم تحديث خدمات المزامنة للمطعم');
+            } catch (e) {
+                alert('تعذر تحديث ميزات الترخيص: ' + e.message);
+            }
         };
 
-        // منطق تبديل التبويبات
-        window.switchTab = function(tabId) {
+        window.removeLinkedDevice = async (licenseId, deviceId) => {
+            if (!confirm('هل تريد فصل وإزالة هذا الجهاز الفرعي من قائمة الأجهزة المرتبطة بالمطعم؟')) return;
+            try {
+                await apiCall(`/admin/restaurants/${encodeURIComponent(licenseId)}/devices/${encodeURIComponent(deviceId)}`, 'DELETE');
+                await refreshOverview(false);
+                showToast('تم إزالة الجهاز الفرعي بنجاح');
+            } catch (e) {
+                alert('خطأ أثناء إزالة الجهاز: ' + e.message);
+            }
+        };
+
+        window.deleteRequestById = async (reqId) => {
+            if (!confirm('هل أنت متأكد من حذف هذا الطلب؟')) return;
+            try {
+                await apiCall(`/admin/requests/${encodeURIComponent(reqId)}`, 'DELETE');
+                await refreshOverview(false);
+                showToast('تم حذف الطلب');
+            } catch (e) {
+                alert('خطأ أثناء الحذف: ' + e.message);
+            }
+        };
+
+        window.deleteLicenseById = async (licenseId) => {
+            if (!confirm('تحذير: هل أنت متأكد من حذف هذا المطعم وترخيصه بالكامل؟ سيتم قفل جميع أجهزته فوراً!')) return;
+            try {
+                await apiCall(`/admin/restaurants/${encodeURIComponent(licenseId)}`, 'DELETE');
+                await refreshOverview(false);
+                showToast('تم حذف الترخيص بالكامل');
+            } catch (e) {
+                alert('خطأ أثناء الحذف: ' + e.message);
+            }
+        };
+
+        window.switchTab = function (tabId) {
             document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
             document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
-            
             document.getElementById('btn-' + tabId).classList.add('active');
             document.getElementById('tab-' + tabId).classList.add('active');
         };
+
+        function updateRiyadhClock() {
+            const el = document.getElementById('riyadh-clock');
+            if (!el) return;
+            el.textContent = new Date().toLocaleString('ar-SA', {
+                timeZone: 'Asia/Riyadh',
+                weekday: 'short',
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            updateRiyadhClock();
+            riyadhClockTimer = setInterval(updateRiyadhClock, 1000);
+
+            document.getElementById('search-input').addEventListener('input', (e) => {
+                currentSearchQuery = e.target.value.toLowerCase().trim();
+                renderRequests();
+                renderLicenses();
+            });
+            if (!getAdminKey()) {
+                openAuthModal();
+            } else {
+                refreshOverview(true);
+            }
+            pollTimer = setInterval(() => {
+                if (getAdminKey()) refreshOverview(false);
+            }, 5000);
+        });
     </script>
 </head>
-<body class="custom-scrollbar min-h-screen pb-10">
-    
-    <!-- الهيدر الثابت العُلوي -->
-    <header class="glass-header sticky top-0 z-50 p-4 mb-8">
-        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
-            <div class="flex items-center gap-3">
-                <div class="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex justify-center items-center shadow-lg shadow-blue-500/30">
-                    <i class="ph-bold ph-shield-check text-2xl text-white"></i>
-                </div>
-                <div>
-                    <h1 class="text-xl font-black text-white">إدارة تراخيص <span class="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-emerald-400">Mister Casher</span></h1>
-                    <div id="connection-status" class="text-xs mt-1 flex items-center gap-1 font-semibold text-slate-400">
-                        <i class="ph ph-spinner animate-spin"></i> جاري الاتصال...
+
+<body class="custom-scrollbar min-h-screen pb-14">
+
+    <div id="toast-box" style="display:none;"></div>
+
+    <!-- الهيدر العلوي -->
+    <header class="glass-header sticky top-0 z-40 p-4 mb-6">
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3.5 w-full lg:w-auto justify-between lg:justify-start">
+                <div class="flex items-center gap-3">
+                    <div
+                        class="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl flex justify-center items-center shadow-lg shadow-blue-500/30">
+                        <i class="ph-bold ph-shield-check text-2xl text-white"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-black text-white">مركز التحكم بالتراخيص والاشتراكات <span
+                                class="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-emerald-400">Mister
+                                Smart</span></h1>
+                        <div class="flex flex-wrap items-center gap-3 mt-1 text-xs">
+                            <div id="connection-status" class="flex items-center gap-1 font-semibold text-slate-400">
+                                <i class="ph ph-spinner animate-spin"></i> جاري الاتصال...
+                            </div>
+                            <span class="text-slate-600">|</span>
+                            <div class="text-slate-400 flex items-center gap-1">
+                                <i class="ph-fill ph-clock text-blue-400"></i>
+                                <span>توقيت الرياض:</span>
+                                <strong id="riyadh-clock" class="text-slate-200" dir="ltr">—</strong>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <!-- مربع البحث -->
-            <div class="relative w-full md:w-96">
-                <i class="ph ph-magnifying-glass absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg"></i>
-                <input type="text" id="search-input" placeholder="ابحث باسم المطعم، الجهاز أو الهاتف..." 
-                    class="w-full bg-slate-800/50 border border-slate-700 text-white rounded-xl py-2.5 pr-10 pl-4 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all placeholder:text-slate-500">
+            <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+                <div class="relative flex-1 sm:w-72">
+                    <i
+                        class="ph ph-magnifying-glass absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg"></i>
+                    <input type="text" id="search-input" placeholder="ابحث باسم المطعم، الفرع، الهاتف، أو المعرف..."
+                        class="w-full bg-slate-900/80 border border-slate-700 text-white rounded-xl py-2.5 pr-10 pl-4 text-sm focus:outline-none focus:border-blue-500 transition-all placeholder:text-slate-500">
+                </div>
+                <button onclick="openCreateLicenseModal()"
+                    class="bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-bold py-2.5 px-4 rounded-xl flex items-center gap-1.5 text-xs shadow-lg shadow-emerald-600/20 transition-all">
+                    <i class="ph-bold ph-plus-circle text-base"></i>
+                    <span>ترخيص جديد</span>
+                </button>
+                <button onclick="refreshOverview(true)" title="تحديث الآن"
+                    class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 p-2.5 rounded-xl flex items-center justify-center transition-colors">
+                    <i class="ph-bold ph-arrows-clockwise text-lg"></i>
+                </button>
+                <button onclick="openAuthModal()" title="إعدادات اتصال الخادم ومفتاح الإدارة"
+                    class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-blue-400 p-2.5 rounded-xl flex items-center gap-1.5 text-xs font-bold transition-colors">
+                    <i class="ph-bold ph-key text-lg"></i>
+                    <span class="hidden sm:inline">مفتاح الخادم</span>
+                </button>
             </div>
         </div>
     </header>
 
-    <div class="max-w-7xl mx-auto px-4 grid grid-cols-1 lg:grid-cols-4 gap-6">
-        
-        <!-- الشريط الجانبي -->
-        <aside class="space-y-6">
-            <!-- أزرار التبويبات -->
-            <div class="glass-panel p-2 rounded-2xl flex flex-col gap-1">
-                <button id="btn-requests" onclick="switchTab('requests')" class="tab-btn active flex items-center justify-between p-3 rounded-xl transition-all font-bold text-slate-300 hover:bg-slate-800/80">
-                    <span class="flex items-center gap-2"><i class="ph-fill ph-bell-ringing text-xl"></i> الطلبات الواردة</span>
-                    <span id="stat-pending" class="bg-blue-500 text-white text-xs py-0.5 px-2.5 rounded-full shadow-sm">0</span>
+    <div class="max-w-7xl mx-auto px-4 space-y-6">
+
+        <!-- شريط الإحصائيات الشامل -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+            <div onclick="switchTab('licenses'); setStatusFilter('all');"
+                class="cursor-pointer glass-panel p-4 rounded-2xl border-r-4 border-r-blue-500 hover:bg-slate-800/60 transition-all">
+                <div class="text-xs text-slate-400 font-bold mb-1 flex items-center justify-between">
+                    <span>إجمالي المطاعم</span>
+                    <i class="ph-fill ph-Buildings text-blue-400 text-lg"></i>
+                </div>
+                <div id="stat-total" class="text-2xl font-black text-white">0</div>
+            </div>
+            <div onclick="switchTab('licenses'); setStatusFilter('active');"
+                class="cursor-pointer glass-panel p-4 rounded-2xl border-r-4 border-r-emerald-500 hover:bg-slate-800/60 transition-all">
+                <div class="text-xs text-slate-400 font-bold mb-1 flex items-center justify-between">
+                    <span>تراخيص نشطة</span>
+                    <i class="ph-fill ph-check-circle text-emerald-400 text-lg"></i>
+                </div>
+                <div id="stat-active" class="text-2xl font-black text-emerald-400">0</div>
+            </div>
+            <div onclick="switchTab('licenses'); setStatusFilter('trial');"
+                class="cursor-pointer glass-panel p-4 rounded-2xl border-r-4 border-r-purple-500 hover:bg-slate-800/60 transition-all">
+                <div class="text-xs text-slate-400 font-bold mb-1 flex items-center justify-between">
+                    <span>نسخ تجريبية</span>
+                    <i class="ph-fill ph-clock-countdown text-purple-400 text-lg"></i>
+                </div>
+                <div id="stat-trial" class="text-2xl font-black text-purple-400">0</div>
+            </div>
+            <div onclick="switchTab('licenses'); setStatusFilter('expiring');"
+                class="cursor-pointer glass-panel p-4 rounded-2xl border-r-4 border-r-amber-500 hover:bg-slate-800/60 transition-all">
+                <div class="text-xs text-slate-400 font-bold mb-1 flex items-center justify-between">
+                    <span>تنتهي قريباً (≤7 أيام)</span>
+                    <i class="ph-fill ph-warning text-amber-400 text-lg"></i>
+                </div>
+                <div id="stat-expiring" class="text-2xl font-black text-amber-400">0</div>
+            </div>
+            <div onclick="switchTab('licenses'); setStatusFilter('blocked');"
+                class="cursor-pointer glass-panel p-4 rounded-2xl border-r-4 border-r-red-500 hover:bg-slate-800/60 transition-all">
+                <div class="text-xs text-slate-400 font-bold mb-1 flex items-center justify-between">
+                    <span>منتهية أو محظورة</span>
+                    <i class="ph-fill ph-prohibit text-red-400 text-lg"></i>
+                </div>
+                <div id="stat-blocked" class="text-2xl font-black text-red-400">0</div>
+            </div>
+            <div onclick="switchTab('requests');"
+                class="cursor-pointer glass-panel p-4 rounded-2xl border-r-4 border-r-yellow-400 hover:bg-slate-800/60 transition-all">
+                <div class="text-xs text-slate-400 font-bold mb-1 flex items-center justify-between">
+                    <span>طلبات معلقة</span>
+                    <i class="ph-fill ph-bell-ringing text-yellow-400 text-lg"></i>
+                </div>
+                <div id="stat-pending" class="text-2xl font-black text-yellow-300">0</div>
+            </div>
+        </div>
+
+        <!-- أزرار التبويبات الرئيسية -->
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-3">
+            <div class="flex gap-2">
+                <button id="btn-licenses" onclick="switchTab('licenses')"
+                    class="tab-btn active px-5 py-2.5 rounded-xl font-bold text-sm text-slate-300 flex items-center gap-2 transition-all">
+                    <i class="ph-fill ph-hard-drives text-lg"></i>
+                    <span>إدارة التراخيص والاشتراكات</span>
+                    <span id="tab-badge-licenses"
+                        class="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs py-0.5 px-2 rounded-full">0</span>
                 </button>
-                <button id="btn-licenses" onclick="switchTab('licenses')" class="tab-btn flex items-center justify-between p-3 rounded-xl transition-all font-bold text-slate-300 hover:bg-slate-800/80">
-                    <span class="flex items-center gap-2"><i class="ph-fill ph-hard-drives text-xl"></i> سجل التراخيص والأجهزة</span>
-                    <span id="stat-active" class="bg-green-500 text-white text-xs py-0.5 px-2.5 rounded-full shadow-sm">0</span>
+                <button id="btn-requests" onclick="switchTab('requests')"
+                    class="tab-btn px-5 py-2.5 rounded-xl font-bold text-sm text-slate-300 flex items-center gap-2 transition-all">
+                    <i class="ph-fill ph-bell-ringing text-lg"></i>
+                    <span>الطلبات الواردة</span>
+                    <span id="tab-badge-pending"
+                        class="bg-blue-500 text-white text-xs py-0.5 px-2 rounded-full">0</span>
                 </button>
             </div>
+        </div>
 
-            <!-- إحصائيات سريعة -->
-            <div class="glass-panel p-5 rounded-2xl">
-                <h3 class="text-sm font-bold text-slate-400 mb-4 uppercase tracking-wider">نظرة عامة</h3>
-                <div class="space-y-3">
-                    <div class="flex justify-between items-center p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400">
-                        <span class="flex items-center gap-2 text-sm"><i class="ph-fill ph-prohibit text-lg"></i> أجهزة محظورة</span>
-                        <strong id="stat-blocked">0</strong>
-                    </div>
-                    <div class="flex justify-between items-center p-2 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-400">
-                        <span class="flex items-center gap-2 text-sm"><i class="ph-fill ph-clock-countdown text-lg"></i> فترة تجريبية</span>
-                        <strong id="stat-trial">0</strong>
-                    </div>
-                </div>
-            </div>
-        </aside>
-
-        <!-- منطقة المحتوى الرئيسية -->
-        <main class="lg:col-span-3">
-            
-            <!-- تبويب: الطلبات -->
-            <div id="tab-requests" class="tab-content active">
-                <div class="flex items-center gap-2 mb-6">
-                    <i class="ph-fill ph-tray text-2xl text-blue-400"></i>
-                    <h2 class="text-2xl font-black text-white">طلبات التفعيل الجديدة</h2>
-                </div>
-                <div id="requests-container" class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    <!-- Loading State -->
-                    <div class="col-span-full flex flex-col items-center justify-center p-12 text-blue-400">
-                        <i class="ph ph-spinner-gap animate-spin text-4xl mb-2"></i>
-                        <span>جاري جلب البيانات...</span>
-                    </div>
-                </div>
+        <!-- تبويب: التراخيص والأجهزة -->
+        <div id="tab-licenses" class="tab-content active">
+            <!-- فلاتر الحالات -->
+            <div class="flex flex-wrap items-center gap-2 mb-5">
+                <button data-filter="all" onclick="setStatusFilter('all')"
+                    class="filter-pill active px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/70 text-slate-300 transition-all">الكل</button>
+                <button data-filter="active" onclick="setStatusFilter('active')"
+                    class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/70 text-slate-300 transition-all">نشط
+                    (دائم / باقات)</button>
+                <button data-filter="trial" onclick="setStatusFilter('trial')"
+                    class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/70 text-slate-300 transition-all">فترة
+                    تجريبية</button>
+                <button data-filter="expiring" onclick="setStatusFilter('expiring')"
+                    class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/70 text-amber-300 transition-all">قارب
+                    على الانتهاء</button>
+                <button data-filter="expired" onclick="setStatusFilter('expired')"
+                    class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/70 text-orange-300 transition-all">منتهي
+                    الصلاحية</button>
+                <button data-filter="blocked" onclick="setStatusFilter('blocked')"
+                    class="filter-pill px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-700 bg-slate-800/70 text-red-300 transition-all">محظور</button>
             </div>
 
-            <!-- تبويب: التراخيص والأجهزة -->
-            <div id="tab-licenses" class="tab-content">
-                <div class="flex items-center justify-between mb-6">
-                    <div class="flex items-center gap-2">
-                        <i class="ph-fill ph-database text-2xl text-emerald-400"></i>
-                        <h2 class="text-2xl font-black text-white">إدارة الأجهزة والتراخيص</h2>
-                    </div>
-                </div>
-                
-                <div id="licenses-container" class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    <!-- Loading State -->
+            <div id="licenses-container" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="col-span-full flex flex-col items-center justify-center p-12 text-blue-400">
+                    <i class="ph ph-spinner-gap animate-spin text-4xl mb-2"></i>
+                    <span>جاري جلب التراخيص...</span>
                 </div>
             </div>
+        </div>
 
-        </main>
+        <!-- تبويب: الطلبات -->
+        <div id="tab-requests" class="tab-content">
+            <div id="requests-container" class="grid grid-cols-1 lg:grid-cols-2 gap-5"></div>
+        </div>
+
     </div>
+
+    <!-- ===================================================== -->
+    <!-- نافذة تفعيل / تجديد باقة الاشتراك للمطعم -->
+    <!-- ===================================================== -->
+    <div id="sub-modal" style="display:none;"
+        class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <form onsubmit="submitSubscriptionModal(event)"
+            class="glass-panel rounded-2xl p-6 w-full max-w-xl border border-slate-700 shadow-2xl my-8">
+            <input type="hidden" id="sub-license-id">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-700">
+                <div>
+                    <h3 class="text-lg font-black text-white flex items-center gap-2">
+                        <i class="ph-fill ph-calendar-check text-blue-400 text-2xl"></i> تفعيل أو تجديد باقة الترخيص
+                    </h3>
+                    <p id="sub-restaurant-title" class="text-xs text-blue-300 font-bold mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeSubscriptionModal()" class="text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <label class="block text-xs font-bold text-slate-300 mb-2">اختر نوع الباقة / المدة:</label>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-4">
+                <div data-plan="1m" onclick="selectPlanCard('1m')"
+                    class="plan-option p-3 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-sm font-black text-white">شهر واحد</div>
+                    <div class="text-[11px] text-slate-400">30 يوم</div>
+                </div>
+                <div data-plan="3m" onclick="selectPlanCard('3m')"
+                    class="plan-option p-3 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-sm font-black text-white">3 أشهر</div>
+                    <div class="text-[11px] text-slate-400">90 يوم</div>
+                </div>
+                <div data-plan="6m" onclick="selectPlanCard('6m')"
+                    class="plan-option p-3 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-sm font-black text-white">6 أشهر</div>
+                    <div class="text-[11px] text-slate-400">180 يوم</div>
+                </div>
+                <div data-plan="1y" onclick="selectPlanCard('1y')"
+                    class="plan-option selected p-3 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-sm font-black text-emerald-400">سنة كاملة ⭐</div>
+                    <div class="text-[11px] text-slate-400">365 يوم</div>
+                </div>
+                <div data-plan="permanent" onclick="selectPlanCard('permanent')"
+                    class="plan-option p-3 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-sm font-black text-blue-400">دائم مدى الحياة ♾️</div>
+                    <div class="text-[11px] text-slate-400">بدون تاريخ انتهاء</div>
+                </div>
+                <div data-plan="custom" onclick="selectPlanCard('custom')"
+                    class="plan-option p-3 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-sm font-black text-amber-300">مدة مخصصة</div>
+                    <div class="text-[11px] text-slate-400">بالأيام أو بالتاريخ</div>
+                </div>
+            </div>
+
+            <!-- إعدادات الباقة المخصصة -->
+            <div id="sub-custom-box" style="display:none;"
+                class="mb-4 p-3.5 rounded-xl bg-slate-900/90 border border-amber-500/30 space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">عدد الأيام المخصصة:</label>
+                        <input type="number" id="sub-custom-days" min="1" max="3650" value="30"
+                            class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg py-2 px-3 text-sm font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">أو حدد تاريخ انتهاء محدد:</label>
+                        <input type="date" id="sub-custom-date"
+                            class="w-full bg-slate-800 border border-slate-700 text-white rounded-lg py-2 px-3 text-sm">
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 mb-1">عدد الأجهزة المسموحة للمطعم:</label>
+                    <input type="number" id="sub-allowed-clients" min="1" max="100" value="1"
+                        class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm font-bold">
+                </div>
+                <div class="flex flex-col justify-end gap-2">
+                    <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                        <input type="checkbox" id="sub-extend-current" checked class="rounded text-blue-500">
+                        <span>إضافة المدة فوق الرصيد المتبقي الحالي (إن وجد)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                        <input type="checkbox" id="sub-cloud-enabled" checked class="rounded text-blue-500">
+                        <span>تفعيل المزامنة السحابية (Cloud Sync)</span>
+                    </label>
+                </div>
+            </div>
+
+            <div
+                class="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-[11px] text-blue-200 mb-4 leading-relaxed">
+                <i class="ph-fill ph-shield-check text-blue-400"></i>
+                عند انتهاء المدة المحددة، سيُقفل النظام تلقائياً لدى المطعم حتى لو كان مفصولاً عن الإنترنت ويعمل على
+                الشبكة المحلية فقط أو كان مغلقاً طوال الفترة.
+            </div>
+
+            <div class="flex gap-2">
+                <button type="submit"
+                    class="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-2.5 px-4 rounded-xl transition-all">
+                    حفظ وتفعيل الباقة فوراً
+                </button>
+                <button type="button" onclick="closeSubscriptionModal()"
+                    class="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 px-4 rounded-xl transition-all">
+                    إلغاء
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- نافذة إضافة فترة تجريبية إضافية -->
+    <!-- ===================================================== -->
+    <div id="trial-modal" style="display:none;"
+        class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <form onsubmit="submitExtraTrialModal(event)"
+            class="glass-panel rounded-2xl p-6 w-full max-w-md border border-slate-700 shadow-2xl">
+            <input type="hidden" id="trial-license-id">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-700">
+                <div>
+                    <h3 class="text-lg font-black text-white flex items-center gap-2">
+                        <i class="ph-fill ph-clock-clockwise text-purple-400 text-2xl"></i> منح فترة تجريبية إضافية
+                    </h3>
+                    <p id="trial-restaurant-title" class="text-xs text-purple-300 font-bold mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeExtraTrialModal()" class="text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-300 mb-3 leading-relaxed">
+                اختر عدد الأيام التجريبية الإضافية لمنحها للمطعم (تُضاف تلقائياً فوق المدة التجريبية المتبقية أو تبدأ من
+                اللحظة الحالية إذا كانت منتهية):
+            </p>
+
+            <div class="grid grid-cols-4 gap-2 mb-4">
+                <button type="button" onclick="setQuickTrialDays(3)"
+                    class="bg-purple-500/15 hover:bg-purple-500/30 border border-purple-500/30 text-purple-200 font-bold py-2 rounded-xl text-xs">+3
+                    أيام</button>
+                <button type="button" onclick="setQuickTrialDays(7)"
+                    class="bg-purple-500/15 hover:bg-purple-500/30 border border-purple-500/30 text-purple-200 font-bold py-2 rounded-xl text-xs">+7
+                    أيام</button>
+                <button type="button" onclick="setQuickTrialDays(14)"
+                    class="bg-purple-500/15 hover:bg-purple-500/30 border border-purple-500/30 text-purple-200 font-bold py-2 rounded-xl text-xs">+14
+                    يوم</button>
+                <button type="button" onclick="setQuickTrialDays(30)"
+                    class="bg-purple-500/15 hover:bg-purple-500/30 border border-purple-500/30 text-purple-200 font-bold py-2 rounded-xl text-xs">+30
+                    يوم</button>
+            </div>
+
+            <div class="mb-5">
+                <label class="block text-xs font-bold text-slate-300 mb-1.5">عدد الأيام الإضافية:</label>
+                <input type="number" id="trial-extra-days" min="1" max="365" value="7" required
+                    class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2.5 px-3 text-center text-base font-black">
+            </div>
+
+            <div class="flex gap-2">
+                <button type="submit"
+                    class="flex-1 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold py-2.5 px-4 rounded-xl transition-all">
+                    تفعيل الفترة التجريبية الإضافية
+                </button>
+                <button type="button" onclick="closeExtraTrialModal()"
+                    class="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 px-4 rounded-xl transition-all">
+                    إلغاء
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- نافذة الموافقة على طلب تفعيل جديد -->
+    <!-- ===================================================== -->
+    <div id="approve-req-modal" style="display:none;"
+        class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <form onsubmit="submitApproveRequestModal(event)"
+            class="glass-panel rounded-2xl p-6 w-full max-w-lg border border-slate-700 shadow-2xl">
+            <input type="hidden" id="approve-req-id">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-700">
+                <div>
+                    <h3 class="text-lg font-black text-white flex items-center gap-2">
+                        <i class="ph-fill ph-key text-emerald-400 text-2xl"></i> الموافقة وتفعيل الترخيص
+                    </h3>
+                    <p id="approve-req-title" class="text-xs text-emerald-300 font-bold mt-0.5"></p>
+                </div>
+                <button type="button" onclick="closeApproveRequestModal()" class="text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <label class="block text-xs font-bold text-slate-300 mb-2">اختر مدة التفعيل المطلوبة للمطعم:</label>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-4">
+                <div data-plan="1m" onclick="selectReqPlanCard('1m')"
+                    class="plan-option p-2.5 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-xs font-black text-white">شهر (30 يوم)</div>
+                </div>
+                <div data-plan="3m" onclick="selectReqPlanCard('3m')"
+                    class="plan-option p-2.5 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-xs font-black text-white">3 أشهر (90 يوم)</div>
+                </div>
+                <div data-plan="6m" onclick="selectReqPlanCard('6m')"
+                    class="plan-option p-2.5 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-xs font-black text-white">6 أشهر (180 يوم)</div>
+                </div>
+                <div data-plan="1y" onclick="selectReqPlanCard('1y')"
+                    class="plan-option p-2.5 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-xs font-black text-emerald-400">سنة (365 يوم)</div>
+                </div>
+                <div data-plan="permanent" onclick="selectReqPlanCard('permanent')"
+                    class="plan-option selected p-2.5 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-xs font-black text-blue-400">دائم مدى الحياة ♾️</div>
+                </div>
+                <div data-plan="custom" onclick="selectReqPlanCard('custom')"
+                    class="plan-option p-2.5 rounded-xl border border-slate-700 bg-slate-900/70 text-center">
+                    <div class="text-xs font-black text-amber-300">أيام مخصصة</div>
+                </div>
+            </div>
+
+            <div id="req-custom-days-box" style="display:none;" class="mb-4">
+                <label class="block text-xs font-bold text-slate-300 mb-1">عدد الأيام المخصصة:</label>
+                <input type="number" id="approve-req-custom-days" min="1" max="3650" value="30"
+                    class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm font-bold">
+            </div>
+
+            <div class="mb-5">
+                <label class="block text-xs font-bold text-slate-300 mb-1">عدد الأجهزة المسموحة:</label>
+                <input type="number" id="approve-req-devices" min="1" max="100" value="1"
+                    class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm font-bold">
+            </div>
+
+            <div class="flex gap-2">
+                <button type="submit"
+                    class="flex-1 bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-bold py-2.5 px-4 rounded-xl transition-all">
+                    تأكيد التفعيل الآن
+                </button>
+                <button type="button" onclick="closeApproveRequestModal()"
+                    class="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 px-4 rounded-xl transition-all">
+                    إلغاء
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- نافذة تعديل بيانات المطعم أو إنشاء ترخيص جديد -->
+    <!-- ===================================================== -->
+    <div id="edit-modal" style="display:none;"
+        class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <form onsubmit="submitEditModal(event)"
+            class="glass-panel rounded-2xl p-6 w-full max-w-lg border border-slate-700 shadow-2xl my-8">
+            <input type="hidden" id="edit-mode" value="edit">
+            <input type="hidden" id="edit-license-id">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-700">
+                <h3 id="edit-modal-title" class="text-lg font-black text-white">تعديل بيانات المطعم</h3>
+                <button type="button" onclick="closeEditModal()" class="text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3 mb-5">
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 mb-1">معرف الجهاز الرئيسي (Hub Device
+                        ID)</label>
+                    <input type="text" id="edit-hub-device-id" dir="ltr" required placeholder="أدخل Device ID..."
+                        class="w-full bg-slate-900 border border-slate-700 text-blue-300 rounded-xl py-2 px-3 text-xs font-mono disabled:opacity-60">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">اسم المطعم / المنشأة</label>
+                        <input type="text" id="edit-restaurant-name" required placeholder="مثال: مطعم الشرق"
+                            class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">الفرع</label>
+                        <input type="text" id="edit-branch" placeholder="الفرع الرئيسي"
+                            class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">رقم الهاتف</label>
+                        <input type="text" id="edit-phone" placeholder="05xxxxxxxx"
+                            class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">الرقم الضريبي</label>
+                        <input type="text" id="edit-tax" placeholder="اختياري"
+                            class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">اسم مستخدم المدير</label>
+                        <input type="text" id="edit-admin-username" placeholder="admin"
+                            class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">اسم المدير الكامل</label>
+                        <input type="text" id="edit-admin-fullname" placeholder="المدير العام"
+                            class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">الأجهزة المسموحة</label>
+                        <input type="number" id="edit-allowed-clients" min="1" max="100" value="1"
+                            class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm font-bold">
+                    </div>
+                </div>
+                <div id="edit-plan-row" style="display:none;">
+                    <label class="block text-xs font-bold text-slate-300 mb-1">باقة الاشتراك الأولية</label>
+                    <select id="edit-initial-plan"
+                        class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm font-bold">
+                        <option value="1m">شهر واحد (30 يوم)</option>
+                        <option value="3m">3 أشهر (90 يوم)</option>
+                        <option value="6m">6 أشهر (180 يوم)</option>
+                        <option value="1y" selected>سنة كاملة (365 يوم)</option>
+                        <option value="permanent">دائم مدى الحياة ♾️</option>
+                        <option value="trial">فترة تجريبية (7 أيام)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 mb-1">ملاحظات إدارية</label>
+                    <textarea id="edit-notes" rows="2" placeholder="أي ملاحظات حول الاشتراك أو الدفعات..."
+                        class="w-full bg-slate-900 border border-slate-700 text-white rounded-xl py-2 px-3 text-sm"></textarea>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <button type="submit"
+                    class="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-2.5 px-4 rounded-xl transition-all">
+                    حفظ البيانات
+                </button>
+                <button type="button" onclick="closeEditModal()"
+                    class="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 px-4 rounded-xl transition-all">
+                    إلغاء
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- نافذة إعداد مفتاح الإدارة والاتصال بالخادم -->
+    <div id="auth-modal" style="display:none;"
+        class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <form onsubmit="saveAuthConfig(event)"
+            class="glass-panel rounded-2xl p-6 w-full max-w-md border border-slate-700 shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-black text-white flex items-center gap-2">
+                    <i class="ph-fill ph-lock-key text-blue-400 text-2xl"></i> توثيق الاتصال بخادم التراخيص
+                </h3>
+                <button type="button" onclick="closeAuthModal()" class="text-slate-400 hover:text-white">
+                    <i class="ph-bold ph-x text-lg"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-400 mb-4 leading-relaxed">
+                أدخل عنوان الخادم السحابي ومفتاح الإدارة السري (<code class="text-blue-300"
+                    dir="ltr">CLOUD_ADMIN_KEY</code>) لإدارة جميع التراخيص والاشتراكات مباشرة من الخادم.
+            </p>
+            <div id="auth-error" style="display:none;"
+                class="mb-4 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs font-bold"></div>
+            <div class="mb-4">
+                <label class="block text-xs font-bold text-slate-300 mb-1.5">عنوان الخادم السحابي (HTTPS)</label>
+                <input type="url" id="auth-server-url" dir="ltr" required
+                    placeholder="https://mr-smart.basmasoft.com:8443"
+                    class="w-full bg-slate-900/90 border border-slate-700 text-white rounded-xl py-2.5 px-3 text-sm font-mono focus:outline-none focus:border-blue-500">
+            </div>
+            <div class="mb-5">
+                <label class="block text-xs font-bold text-slate-300 mb-1.5">مفتاح الإدارة السري
+                    (CLOUD_ADMIN_KEY)</label>
+                <input type="password" id="auth-admin-key" dir="ltr" required placeholder="أدخل مفتاح الإدارة السري..."
+                    class="w-full bg-slate-900/90 border border-slate-700 text-white rounded-xl py-2.5 px-3 text-sm font-mono focus:outline-none focus:border-blue-500">
+            </div>
+            <div class="flex gap-2">
+                <button type="submit"
+                    class="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-2.5 px-4 rounded-xl transition-all">
+                    حفظ والاتصال بالخادم
+                </button>
+                <button type="button" onclick="closeAuthModal()"
+                    class="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold py-2.5 px-4 rounded-xl transition-all">
+                    إغلاق
+                </button>
+            </div>
+        </form>
+    </div>
+
 </body>
+
 </html>

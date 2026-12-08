@@ -2,7 +2,7 @@ $appData = $env:APPDATA
 $folder = Join-Path $appData "baraaq"
 
 # Kill processes
-Get-Process -Name "electron","Mister Casher","baraaq" -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -Name "electron","Mister Smart","Mister Casher","baraaq" -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
 
 # Delete everything

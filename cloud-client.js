@@ -1,0 +1,472 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const http = require('http');
+const crypto = require('crypto');
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const LONG_TRANSFER_TIMEOUT_MS = 360_000; // 6 minutes — tolerates 5+ min slow uploads/downloads
+const SSE_HEARTBEAT_TIMEOUT_MS = 65_000;  // Server heartbeats every 20s
+
+function normalizeEndpoint(value) {
+  const url = new URL(String(value || '').trim());
+  if (url.hostname.toLowerCase() === 'mr-smart.basmasoft.com' && !url.port) url.port = '8443';
+  return url.toString().replace(/\/+$/, '');
+}
+
+class CloudClient {
+  constructor(app, safeStorage) {
+    this.file = path.join(app.getPath('userData'), 'cloud-link.json');
+    this.safeStorage = safeStorage;
+    this._mutationQueue = Promise.resolve();
+    this._activeRequests = new Set();
+  }
+  load() {
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const secret = saved.secret ? Buffer.from(saved.secret, 'base64') : Buffer.alloc(0);
+      const value = secret.length && this.safeStorage.isEncryptionAvailable()
+        ? this.safeStorage.decryptString(secret) : '';
+      return {
+        endpoint: saved.endpoint ? normalizeEndpoint(saved.endpoint) : '',
+        restaurantId: saved.restaurantId || '',
+        revision: Number(saved.revision) || 0,
+        needsPull: Boolean(saved.needsPull),
+        accessToken: value
+      };
+    } catch (_) { return { endpoint: '', restaurantId: '', revision: 0, needsPull: false, accessToken: '' }; }
+  }
+  save(state) {
+    const secret = state.accessToken && this.safeStorage.isEncryptionAvailable()
+      ? this.safeStorage.encryptString(state.accessToken).toString('base64') : '';
+    if (state.accessToken && !secret) throw new Error('تعذر تشفير رمز الاتصال على هذا الجهاز');
+    const safe = {
+      endpoint: normalizeEndpoint(state.endpoint),
+      restaurantId: state.restaurantId,
+      revision: state.revision || 0,
+      needsPull: Boolean(state.needsPull),
+      secret
+    };
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const temp = this.file + '.tmp';
+    const json = JSON.stringify(safe);
+    // Windows may reject rename (EPERM/EBUSY/EACCES) while antivirus or another
+    // reader holds the file. Never let that abort a mutation whose server
+    // response was already received, otherwise the outbox entry stays pending
+    // forever and blocks every pull.
+    let lastErr = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        fs.writeFileSync(temp, json, { mode: 0o600 });
+        fs.renameSync(temp, this.file);
+        return;
+      } catch (e) {
+        lastErr = e;
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(e && e.code)) throw e;
+        const until = Date.now() + 20 * (attempt + 1);
+        while (Date.now() < until) { /* short synchronous backoff */ }
+      }
+    }
+    try { fs.writeFileSync(this.file, json, { mode: 0o600 }); }
+    catch (_) { throw lastErr; }
+    try { fs.unlinkSync(temp); } catch (_) {}
+  }
+  clearLink() {
+    try { fs.unlinkSync(this.file); } catch (_) {}
+  }
+  markNeedsPull() {
+    const s = this.load();
+    if (!s.accessToken) return;
+    if (!s.needsPull) {
+      s.needsPull = true;
+      this.save(s);
+    }
+  }
+  abortAllRequests(reason) {
+    const err = Object.assign(new Error(reason || 'تم إلغاء الطلب المتوقف بواسطة حارس المزامنة'), { code: 'EWATCHDOGABORT' });
+    for (const req of [...this._activeRequests]) {
+      try { req.destroy(err); } catch (_) {}
+    }
+    this._activeRequests.clear();
+  }
+  resetQueue() {
+    this._mutationQueue = Promise.resolve();
+  }
+  request(endpoint, route, method, accessToken, payload, timeoutMs) {
+    const url = new URL(route, endpoint);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
+      return Promise.reject(new Error('يجب استخدام HTTPS لخادم الإنترنت'));
+    }
+    const raw = payload === undefined ? null : Buffer.from(JSON.stringify(payload));
+    const transport = url.protocol === 'https:' ? https : http;
+    const deadlineMs = Math.max(1000, Number(timeoutMs) || DEFAULT_REQUEST_TIMEOUT_MS);
+    const socketIdleMs = Math.min(deadlineMs, 120_000);
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let hardTimer = null;
+      let req = null;
+
+      const finish = (err, val) => {
+        if (settled) return;
+        settled = true;
+        if (hardTimer) { clearTimeout(hardTimer); hardTimer = null; }
+        if (req) this._activeRequests.delete(req);
+        if (err) reject(err);
+        else resolve(val);
+      };
+
+      req = transport.request(url, {
+        method,
+        headers: {
+          accept: 'application/json',
+          ...(raw ? { 'content-type': 'application/json', 'content-length': raw.length } : {}),
+          ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {})
+        },
+        timeout: socketIdleMs
+      }, (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on('data', (c) => {
+          size += c.length;
+          if (size > 160 * 1024 * 1024) {
+            const err = Object.assign(new Error('استجابة الخادم كبيرة جداً'), { code: 'ERESPONSETOOLARGE' });
+            try { req.destroy(err); } catch (_) {}
+            finish(err);
+          } else {
+            chunks.push(c);
+          }
+        });
+        res.on('aborted', () => {
+          finish(Object.assign(new Error('انقطع الاتصال بالخادم أثناء استلام البيانات'), { code: 'ECONNABORTED' }));
+        });
+        res.on('error', (err) => finish(err));
+        res.on('end', () => {
+          if (res.complete === false) {
+            return finish(Object.assign(new Error('استجابة الخادم غير مكتملة'), { code: 'ECONNRESET' }));
+          }
+          const rawText = Buffer.concat(chunks).toString('utf8');
+          let result = {};
+          if (rawText.trim().length > 0) {
+            try {
+              result = JSON.parse(rawText);
+            } catch (_) {
+              if (res.statusCode >= 200 && res.statusCode < 300) {
+                return finish(Object.assign(new Error('استجابة JSON غير صالحة من الخادم'), { code: 'EINVALIDJSON' }));
+              }
+            }
+          }
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            return finish(Object.assign(new Error((result && result.error) || `HTTP ${res.statusCode}`), { statusCode: res.statusCode, details: result }));
+          }
+          finish(null, result);
+        });
+        res.on('close', () => {
+          if (!settled) {
+            finish(Object.assign(new Error('أُغلق الاتصال قبل اكتمال الاستجابة'), { code: 'ECONNRESET' }));
+          }
+        });
+      });
+
+      this._activeRequests.add(req);
+      hardTimer = setTimeout(() => {
+        const err = Object.assign(new Error('انتهت مهلة الاتصال بالخادم'), { code: 'ETIMEDOUT' });
+        try { req.destroy(err); } catch (_) {}
+        finish(err);
+      }, deadlineMs);
+      if (hardTimer.unref) hardTimer.unref();
+
+      req.on('timeout', () => {
+        const err = Object.assign(new Error('انتهت مهلة انتظار استجابة الخادم'), { code: 'ETIMEDOUT' });
+        try { req.destroy(err); } catch (_) {}
+        finish(err);
+      });
+      req.on('error', (err) => finish(err));
+      req.on('close', () => {
+        if (!settled) {
+          finish(Object.assign(new Error('أُغلق طلب الاتصال بالخادم'), { code: 'ECONNRESET' }));
+        }
+      });
+      if (raw) req.write(raw);
+      req.end();
+    });
+  }
+  async enroll(endpoint, licenseKey, deviceId) {
+    endpoint = normalizeEndpoint(endpoint);
+    const result = await this.request(endpoint, '/v1/devices/enroll', 'POST', '', { licenseKey, deviceId });
+    const state = { endpoint, restaurantId: result.restaurantId, revision: 0, accessToken: result.accessToken };
+    this.save(state);
+    return { restaurantId: result.restaurantId, restaurantName: result.restaurantName, deviceLimit: result.deviceLimit, services: result.services };
+  }
+  async enrollFirebaseHub(endpoint, deviceId) {
+    endpoint = normalizeEndpoint(endpoint);
+    const prev = this.load();
+    const result = await this.request(endpoint, '/v1/devices/enroll-firebase-hub', 'POST', prev.accessToken || '', { deviceId, hubDeviceId: deviceId });
+    const serverRevision = Number(result.revision) || 0;
+    const localRevision = (prev.restaurantId === result.restaurantId && prev.revision > 0)
+      ? prev.revision
+      : 0;
+    const needsPull = Boolean(prev.needsPull) || (serverRevision > localRevision);
+    const state = { endpoint, restaurantId: result.restaurantId, revision: localRevision, needsPull, accessToken: result.accessToken };
+    this.save(state);
+    return { restaurantId: result.restaurantId, restaurantName: result.restaurantName, revision: serverRevision,
+      localRevision, deviceLimit: result.deviceLimit, services: result.services };
+  }
+  async createEmployeeInvitation(employeeId) {
+    const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
+    return this.request(s.endpoint, '/v1/devices/invitations', 'POST', s.accessToken, { employeeId: String(employeeId || '') });
+  }
+  async claimEmployee(endpoint, code, deviceId, username, password) {
+    endpoint = normalizeEndpoint(endpoint);
+    const result = await this.request(endpoint, '/v1/devices/claim-employee', 'POST', '', { code, deviceId, username, password });
+    // Start at revision 0 so the first pull after claiming always downloads the
+    // tenant snapshot, even if the invitation response itself was interrupted.
+    const state = { endpoint, restaurantId: result.restaurantId, revision: 0, accessToken: result.accessToken };
+    this.save(state);
+    return { restaurantId: result.restaurantId, restaurantName: result.restaurantName, revision: state.revision,
+      deviceLimit: result.deviceLimit, licenseGrant: result.licenseGrant };
+  }
+  watchChanges(onRevision, onUnauthorized) {
+    let stopped = false; let activeRequest = null; let reconnectTimer = null; let heartbeatTimer = null; let retryMs = 1000;
+    let lastRevision = Number(this.load().revision) || 0;
+    const clearHeartbeat = () => {
+      if (heartbeatTimer) { clearTimeout(heartbeatTimer); heartbeatTimer = null; }
+    };
+    const schedule = () => {
+      clearHeartbeat();
+      if (stopped || reconnectTimer) return;
+      reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, retryMs);
+      if (reconnectTimer.unref) reconnectTimer.unref();
+      retryMs = Math.min(15_000, retryMs * 2);
+    };
+    const resetHeartbeat = (req) => {
+      clearHeartbeat();
+      heartbeatTimer = setTimeout(() => {
+        try { req.destroy(new Error('sse_heartbeat_timeout')); } catch (_) {}
+        schedule();
+      }, SSE_HEARTBEAT_TIMEOUT_MS);
+      if (heartbeatTimer.unref) heartbeatTimer.unref();
+    };
+    const connect = () => {
+      if (stopped) return;
+      const state = this.load();
+      if (!state.endpoint || !state.accessToken) { schedule(); return; }
+      lastRevision = Math.max(lastRevision, Number(state.revision) || 0);
+      const url = new URL('/v1/events', state.endpoint); url.searchParams.set('after', String(lastRevision));
+      const transport = url.protocol === 'https:' ? https : http;
+      let buffer = '';
+      const req = transport.request(url, { method: 'GET', headers: { accept: 'text/event-stream', authorization: `Bearer ${state.accessToken}` } }, (res) => {
+        if (res.statusCode === 401 || res.statusCode === 403) {
+          res.resume(); if (typeof onUnauthorized === 'function') onUnauthorized(res.statusCode); schedule(); return;
+        }
+        if (res.statusCode !== 200) { res.resume(); schedule(); return; }
+        retryMs = 1000; res.setEncoding('utf8');
+        resetHeartbeat(req);
+        res.on('data', (chunk) => {
+          resetHeartbeat(req);
+          buffer += chunk;
+          if (buffer.length > 128 * 1024) buffer = buffer.slice(-64 * 1024);
+          const events = buffer.split(/\r?\n\r?\n/); buffer = events.pop() || '';
+          for (const raw of events) {
+            const lines = raw.split(/\r?\n/); const eventName = lines.find((line) => line.startsWith('event:'))?.slice(6).trim();
+            const dataLine = lines.find((line) => line.startsWith('data:'));
+            if (!dataLine) continue;
+            if (eventName === 'license') {
+              if (typeof onUnauthorized === 'function') onUnauthorized('license_changed');
+              continue;
+            }
+            if (eventName !== 'revision') continue;
+            try {
+              const message = JSON.parse(dataLine.slice(5).trim());
+              const revision = Number(message.revision) || 0;
+              const current = this.load();
+              if (revision > lastRevision || revision > Number(current.revision || 0) || current.needsPull) {
+                lastRevision = Math.max(lastRevision, revision);
+                if (typeof onRevision === 'function') onRevision(revision);
+              }
+            } catch (_) {}
+          }
+        });
+        res.on('end', schedule); res.on('error', schedule); res.on('close', schedule);
+      });
+      activeRequest = req;
+      resetHeartbeat(req);
+      req.on('error', schedule); req.end();
+    };
+    connect();
+    return {
+      stop: () => {
+        stopped = true;
+        clearHeartbeat();
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        if (activeRequest) { try { activeRequest.destroy(); } catch (_) {} }
+        activeRequest = null;
+      }
+    };
+  }
+  async status() {
+    const s = this.load();
+    if (!s.endpoint || !s.accessToken) return { configured: false };
+    const data = await this.request(s.endpoint, '/v1/revision', 'GET', s.accessToken);
+    return { configured: true, restaurantId: s.restaurantId, revision: data.revision, localRevision: s.revision, needsPull: Boolean(s.needsPull), hasSnapshot: data.revision > 0 };
+  }
+  async checkHeadRevision() {
+    const s = this.load();
+    if (!s.endpoint || !s.accessToken) return null;
+    const head = await this.request(s.endpoint, '/v1/revision', 'GET', s.accessToken);
+    return { revision: Number(head.revision) || 0, localRevision: Number(s.revision) || 0, needsPull: Boolean(s.needsPull) };
+  }
+  async push(payload) {
+    return this.enqueueMutation(async () => {
+      const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
+      if (s.revision !== 0) throw new Error('الخادم يحتوي بيانات مسبقًا؛ اترك المزامنة تدمج التغييرات');
+      const data = await this.request(s.endpoint, '/v1/database/bootstrap', 'PUT', s.accessToken, { payload }, LONG_TRANSFER_TIMEOUT_MS);
+      s.revision = data.revision; s.needsPull = false; this.save(s); return data;
+    });
+  }
+  async pull() {
+    return this.enqueueMutation(() => this.pullNow());
+  }
+  async fetchDatabase() {
+    return this.enqueueMutation(async () => {
+      const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
+      return this.request(s.endpoint, '/v1/database', 'GET', s.accessToken, undefined, LONG_TRANSFER_TIMEOUT_MS);
+    });
+  }
+  commitPulledRevision(revision) {
+    const s = this.load();
+    if (!s.accessToken) return false;
+    s.revision = Math.max(Number(s.revision) || 0, Number(revision) || 0);
+    s.needsPull = false;
+    this.save(s);
+    return true;
+  }
+  async pullNow() {
+    const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
+    const data = await this.request(s.endpoint, '/v1/database', 'GET', s.accessToken, undefined, LONG_TRANSFER_TIMEOUT_MS);
+    s.revision = data.revision; s.needsPull = false; this.save(s); return data;
+  }
+  async mutate(operation, args, operationId, before) {
+    return this.enqueueMutation(async () => {
+      const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
+      const prevRevision = Number(s.revision) || 0;
+      let data;
+      try {
+        data = await this.request(s.endpoint, '/v1/operations', 'POST', s.accessToken, { baseRevision: prevRevision, operationId: operationId || crypto.randomUUID(), operation, args, before }, LONG_TRANSFER_TIMEOUT_MS);
+      } catch (e) {
+        if (e.statusCode === 409 && e.details && Number.isInteger(e.details.revision)) {
+          s.revision = Math.max(prevRevision, e.details.revision);
+          s.needsPull = true;
+          this.save(s);
+        }
+        throw e;
+      }
+      const opRevision = Number(data.revision) || 0;
+      const currentRevision = Number(data.currentRevision) || opRevision;
+      if (opRevision > prevRevision + 1 || currentRevision > opRevision || data.duplicate || (data.result && data.result.reassigned)) {
+        s.needsPull = true;
+      }
+      s.revision = Math.max(prevRevision, opRevision);
+      this.save(s);
+      return data;
+    });
+  }
+  // Ask the server whether an outbox operation was already applied. A slow
+  // upload can time out client-side after the server committed it; resending a
+  // large payload forever would block the whole outbox and every pull.
+  async operationStatus(operationId) {
+    const s = this.load(); if (!s.accessToken) return null;
+    const data = await this.request(s.endpoint, '/v1/operations/status?operationId=' + encodeURIComponent(operationId), 'GET', s.accessToken, undefined, 30_000);
+    if (data && data.applied) {
+      const cur = Number(s.revision) || 0;
+      if (Number(data.currentRevision) > Number(data.revision) || Number(data.revision) > cur + 1) s.needsPull = true;
+      s.revision = Math.max(cur, Number(data.revision) || 0);
+      this.save(s);
+    }
+    return data;
+  }
+  async operationStatusBatch(operationIds) {
+    const s = this.load(); if (!s.accessToken) return null;
+    const ids = [...new Set((operationIds || []).map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 500);
+    if (!ids.length) return { currentRevision: s.revision, statuses: {} };
+    try {
+      return await this.request(s.endpoint, '/v1/operations/status-batch', 'POST', s.accessToken, { operationIds: ids }, 45_000);
+    } catch (e) {
+      // Graceful fallback for an older server without /status-batch
+      if (e && e.statusCode === 404) {
+        const statuses = {};
+        let currentRevision = s.revision;
+        for (const id of ids.slice(0, 20)) {
+          const single = await this.operationStatus(id);
+          if (single) {
+            currentRevision = Math.max(currentRevision, Number(single.currentRevision) || 0);
+            statuses[id] = single.applied ? { applied: true, revision: single.revision, result: single.result } : { applied: false };
+          }
+        }
+        return { currentRevision, statuses };
+      }
+      throw e;
+    }
+  }
+  async verifySyncState(localReport) {
+    const s = this.load(); if (!s.accessToken) return null;
+    return this.request(s.endpoint, '/v1/sync/verify', 'POST', s.accessToken, localReport, 60_000);
+  }
+  async mutateSetting(data) {
+    return this.enqueueMutation(async () => {
+      const s = this.load(); if (!s.accessToken) return null;
+      const prevRevision = Number(s.revision) || 0;
+      let response;
+      try {
+        response = await this.request(s.endpoint, '/v1/settings', 'POST', s.accessToken, { ...data, baseRevision: prevRevision, operationId: data.operationId || crypto.randomUUID() }, 60_000);
+      } catch (e) {
+        if (e.statusCode !== 409) throw e;
+        const head = await this.request(s.endpoint, '/v1/revision', 'GET', s.accessToken);
+        s.revision = head.revision;
+        s.needsPull = true;
+        this.save(s);
+        response = await this.request(s.endpoint, '/v1/settings', 'POST', s.accessToken, { ...data, baseRevision: s.revision, operationId: data.operationId || crypto.randomUUID() }, 60_000);
+      }
+      const nextRevision = Number(response.revision) || 0;
+      const currentRevision = Number(response.currentRevision) || nextRevision;
+      if (nextRevision > prevRevision + 1 || currentRevision > nextRevision || response.duplicate) {
+        s.needsPull = true;
+      }
+      s.revision = Math.max(prevRevision, nextRevision);
+      this.save(s);
+      return response;
+    });
+  }
+  enqueueMutation(task) {
+    const next = this._mutationQueue.then(task, task);
+    this._mutationQueue = next.catch(() => {});
+    return next;
+  }
+  async syncLanPresence(deviceIds) {
+    const s = this.load(); if (!s.accessToken) return null;
+    return this.request(s.endpoint, '/v1/lan-presence', 'POST', s.accessToken, { deviceIds });
+  }
+  async getConflicts() {
+    const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
+    const result = await this.request(s.endpoint, '/v1/conflicts', 'GET', s.accessToken);
+    return result.conflicts || [];
+  }
+  async resolveConflict(conflictId, choice) {
+    const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
+    const result = await this.request(s.endpoint, `/v1/conflicts/${encodeURIComponent(conflictId)}/resolve`, 'POST', s.accessToken, { choice });
+    s.revision = Math.max(s.revision, Number(result.revision) || 0); this.save(s); return result;
+  }
+  async pullIfNewer() {
+    return this.enqueueMutation(async () => {
+      const s = this.load(); if (!s.accessToken) return null;
+      const head = await this.request(s.endpoint, '/v1/revision', 'GET', s.accessToken);
+      if (!s.needsPull && head.revision <= s.revision) return null;
+      return this.pullNow();
+    });
+  }
+}
+
+module.exports = { CloudClient };

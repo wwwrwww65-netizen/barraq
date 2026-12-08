@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let cart = [];
     let currentOrderType = 'محلي';
     let discountAmount = 0;
+    let promotionDiscountAmount = 0;
     let currentFinalTotal = 0;
     let isEditingOrder = false;
     let editingOrderId = '';
@@ -29,7 +30,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
             const rate = parseFloat(s.taxRate);
             return isNaN(rate) ? 0.15 : rate / 100;
-        } catch(e) { return 0.15; }
+        } catch (e) { return 0.15; }
     }
 
     // Update the tax label in the cart UI to reflect current rate
@@ -54,8 +55,22 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     const { ipcRenderer } = require('electron');
-    const crypto = require('crypto');
-    let zatcaMeta = { icv: 1, uuid: crypto.randomUUID(), pih: 'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==' };
+    // Renderer runs with nodeIntegration disabled; use the browser Web Crypto API.
+    function createUuid() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0'));
+        return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`;
+    }
+    async function createInvoiceHash(value) {
+        const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value)));
+        const binary = Array.from(new Uint8Array(digest), b => String.fromCharCode(b)).join('');
+        return btoa(binary);
+    }
+    let zatcaMeta = { icv: 1, uuid: createUuid(), pih: 'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==' };
 
     async function generateOrderId() {
         try {
@@ -72,12 +87,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 zatcaMeta.pih = lastMeta.invoiceHash;
             }
 
-            zatcaMeta.uuid = crypto.randomUUID();
+            zatcaMeta.uuid = createUuid();
             return "#INV-" + String(zatcaMeta.icv).padStart(5, "0");
-        } catch(e) {
+        } catch (e) {
             console.error(e);
             zatcaMeta.icv++;
-            zatcaMeta.uuid = crypto.randomUUID();
+            zatcaMeta.uuid = createUuid();
             return "#INV-" + String(zatcaMeta.icv).padStart(5, "0");
         }
     }
@@ -102,10 +117,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // ⚡ تشغيل generateOrderId و dbReadSlice بالتوازي (بدلاً من الانتظار التسلسلي)
     // يقلص وقت تحميل الصفحة إلى النصف تقريباً
-    const [orderId_init, _db] = await Promise.all([
+    const [orderId_init, _db, _promotions] = await Promise.all([
         generateOrderId(),
-        window.dbReadSlice(['categories', 'deliveryCompanies', 'products'])
+        window.dbReadSlice(['categories', 'deliveryCompanies', 'products']),
+        ipcRenderer.invoke('db-get-promotions').catch(() => [])
     ]);
+    let posPromotions = Array.isArray(_promotions) ? _promotions : [];
     let orderId = orderId_init;
     document.getElementById('display-order-id').innerText = orderId;
 
@@ -143,7 +160,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     _cachedLogoBase64 = `data:image/png;base64,${buf.toString('base64')}`;
                 }
             }
-        } catch(e) { console.warn('[POS] Logo preload failed:', e.message); }
+        } catch (e) { console.warn('[POS] Logo preload failed:', e.message); }
     })();
 
     /* ===============================
@@ -151,15 +168,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     =============================== */
 
     let catData = _db.categories || JSON.parse(localStorage.getItem('pos_categories') || '[]');
-    
+
     // Render dynamic delivery companies in POS payment modal (Pills UI)
     if (document.getElementById('dynamic-delivery-companies-pills')) {
         let companies = _db.deliveryCompanies || [];
         const activeCompanies = companies.filter(c => c.isActive !== false);
-        
+
         const deliveryPayRadio = document.querySelector('input[name="pay_method"][value="توصيل"]');
         const deliveryPayLabel = deliveryPayRadio ? deliveryPayRadio.closest('.payment-method') : null;
-        
+
         if (activeCompanies.length === 0) {
             // Hide the delivery payment option completely
             if (deliveryPayLabel) {
@@ -168,9 +185,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         } else {
             // Ensure it's visible
             if (deliveryPayLabel) {
-                deliveryPayLabel.style.display = ''; 
+                deliveryPayLabel.style.display = '';
             }
-            
+
             let html = '';
             activeCompanies.forEach((c, index) => {
                 const isSelected = index === 0 ? 'selected' : '';
@@ -182,47 +199,47 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
             document.getElementById('dynamic-delivery-companies-pills').innerHTML = html;
         }
-        
+
         // Add click events for pills via event delegation
         document.getElementById('dynamic-delivery-companies-pills').addEventListener('click', (e) => {
             const pill = e.target.closest('.delivery-pill');
             if (!pill) return;
-            
+
             const allPills = document.querySelectorAll('.delivery-pill');
             allPills.forEach(p => {
                 p.classList.remove('selected');
                 p.style.background = 'transparent';
                 p.style.setProperty('color', '#8b5cf6', 'important');
             });
-            
+
             pill.classList.add('selected');
             pill.style.background = '#8b5cf6';
             pill.style.setProperty('color', '#ffffff', 'important');
-            
+
             const radio = pill.querySelector('input[type="radio"]');
             if (radio) radio.checked = true;
         });
-        
+
         bindPaymentMethodToggles();
     } else {
         // Fallback
         bindPaymentMethodToggles();
     }
-    
+
     let prodData = _db.products || JSON.parse(localStorage.getItem('pos_products') || '[]');
 
     // Render Categories
-    if(categoriesScroll) {
+    if (categoriesScroll) {
         categoriesScroll.innerHTML = `
             <button class="category-btn active" data-category="الكل">
                 <div class="cat-icon"><i class="ph ph-squares-four"></i></div>
                 <span>الكل</span>
             </button>
         `;
-        catData.sort((a,b) => (a.order||0) - (b.order||0)).forEach(c => {
+        catData.sort((a, b) => (a.order || 0) - (b.order || 0)).forEach(c => {
             const html = `
                 <button class="category-btn" data-category="${c.id}">
-                    <div class="cat-icon" style="color: var(--accent-${c.color||'blue'});"><i class="ph ${c.icon||'ph-folder'}"></i></div>
+                    <div class="cat-icon" style="color: var(--accent-${c.color || 'blue'});"><i class="ph ${c.icon || 'ph-folder'}"></i></div>
                     <span>${c.nameAr}</span>
                 </button>
             `;
@@ -235,10 +252,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const POS_PROD_MORE = 20;
     let _posFiltered = [];
     let _posRendered = 0;
-    let _posLoading  = false;
+    let _posLoading = false;
 
     // We only filter active products to sell
-    const activeProducts = prodData.filter(p => p.isActive !== false);
+    let activeProducts = prodData.filter(p => p.isActive !== false);
 
     function renderPosProducts(category = 'الكل', query = '') {
         if (!productsGrid) return;
@@ -270,7 +287,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             div.className = 'product-card';
             div.dataset.category = p.categoryId;
             div.dataset.name = p.nameAr;
-            div.dataset.price = p.price;
+            const pricing = window.PromotionEngine ? PromotionEngine.calculate(p, posPromotions, new Date()) : { originalPrice: Number(p.price) || 0, price: Number(p.price) || 0, discountAmount: 0 };
+            div.dataset.price = pricing.price;
+            div.dataset.originalPrice = pricing.originalPrice;
+            div.dataset.promotionId = pricing.promotionId || '';
+            div.dataset.promotionName = pricing.promotionName || '';
             div.dataset.id = p.id;
             div.innerHTML = `
                 <div class="product-img-wrapper">
@@ -279,7 +300,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <div class="product-details">
                     <h4>${p.nameAr}</h4>
                     <div class="price-row">
-                        <span class="product-price">${formatCurrency(p.price)}</span>
+                        <div class="product-price-wrap">
+                            <span class="product-price ${pricing.discountAmount > 0 ? 'discounted' : ''}">${formatCurrency(pricing.price)}</span>
+                            ${pricing.discountAmount > 0 ? `<span class="product-old-price">${formatCurrency(pricing.originalPrice)}</span>` : ''}
+                        </div>
                         <button class="add-btn"><i class="ph ph-plus"></i></button>
                     </div>
                 </div>
@@ -299,7 +323,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             fragment.appendChild(div);
         }
-        
+
         productsGrid.appendChild(fragment);
         _posRendered = end;
     }
@@ -317,7 +341,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }, { threshold: 0.1 });
 
     const _origRenderPos = renderPosProducts;
-    renderPosProducts = function(cat, query) {
+    renderPosProducts = function (cat, query) {
         _posObserver.unobserve(_posSentinel);
         _origRenderPos(cat, query);
         if (_posFiltered.length > POS_PROD_INIT) {
@@ -360,6 +384,36 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderPosProducts('الكل', '');
     bindPosCatalogInteraction();
 
+    // Refresh catalog and campaign rules when another page/device changes the shared database.
+    ipcRenderer.on('db-file-updated', async () => {
+        try {
+            if (!isEditingOrder) {
+                generateOrderId().then(newId => {
+                    orderId = newId;
+                    const disp = document.getElementById('display-order-id');
+                    if (disp) disp.innerText = orderId;
+                }).catch(() => { });
+            }
+            if (typeof reloadPosCatalogFromNetwork === 'function') {
+                await reloadPosCatalogFromNetwork();
+            } else {
+                const freshPromotions = await ipcRenderer.invoke('db-get-promotions').catch(() => null);
+                if (Array.isArray(freshPromotions)) posPromotions = freshPromotions;
+                const freshDb = await window.dbReadSlice(['categories', 'products']);
+                if (freshDb && Array.isArray(freshDb.products)) {
+                    prodData = freshDb.products;
+                    activeProducts = prodData.filter(p => p.isActive !== false);
+                }
+                if (freshDb && Array.isArray(freshDb.categories)) {
+                    catData = freshDb.categories;
+                }
+                refreshCartPromotionPrices();
+                const activeBtn = document.querySelector('.category-btn.active');
+                renderPosProducts(activeBtn ? activeBtn.dataset.category : 'الكل', searchInput.value.toLowerCase().trim());
+            }
+        } catch (e) { console.warn('[POS] Catalog refresh skipped:', e.message); }
+    });
+
     /* ===============================
        Cart Functionality
     =============================== */
@@ -367,17 +421,59 @@ document.addEventListener('DOMContentLoaded', async () => {
     function addProductToCart(productCard) {
         const id = productCard.dataset.id;
         const name = productCard.dataset.name;
-        const price = parseFloat(productCard.dataset.price);
+        const sourceProduct = prodData.find(p => String(p.id) === String(id));
+        const pricing = sourceProduct && window.PromotionEngine ? PromotionEngine.calculate(sourceProduct, posPromotions, new Date()) : null;
+        const price = pricing ? pricing.price : parseFloat(productCard.dataset.price);
+        const originalPrice = pricing ? pricing.originalPrice : parseFloat(productCard.dataset.originalPrice || productCard.dataset.price);
+        const promotionId = pricing ? (pricing.promotionId || null) : (productCard.dataset.promotionId || null);
+        const promotionName = pricing ? (pricing.promotionName || '') : (productCard.dataset.promotionName || '');
         const imgSrc = productCard.querySelector('img').src;
 
         // Check if exists
         const existingItem = cart.find(item => String(item.id).trim() === String(id).trim());
         if (existingItem) {
             existingItem.qty++;
+            existingItem.price = price;
+            existingItem.originalPrice = originalPrice;
+            existingItem.promotionId = promotionId;
+            existingItem.promotionName = promotionName;
         } else {
-            cart.push({ id, name, price, imgSrc, qty: 1 });
+            cart.push({ id, name, price, originalPrice, promotionId, promotionName, imgSrc, qty: 1 });
         }
         renderCart();
+    }
+
+    function refreshCartPromotionPrices() {
+        if (!Array.isArray(cart) || !cart.length) return;
+        let changed = false;
+        cart = cart.map(item => {
+            const product = prodData.find(p => String(p.id) === String(item.id));
+            if (!product) return item;
+            const nextName = product.nameAr || item.name;
+            const nextImg = product.image || 'placeholder.svg';
+            const pricing = window.PromotionEngine
+                ? PromotionEngine.calculate(product, posPromotions, new Date())
+                : { originalPrice: Number(product.price) || 0, price: Number(product.price) || 0, promotionId: null, promotionName: '' };
+            if (
+                Number(item.price) !== pricing.price ||
+                Number(item.originalPrice != null ? item.originalPrice : item.price) !== pricing.originalPrice ||
+                String(item.promotionId || '') !== String(pricing.promotionId || '') ||
+                item.name !== nextName ||
+                item.imgSrc !== nextImg
+            ) {
+                changed = true;
+            }
+            return {
+                ...item,
+                name: nextName,
+                imgSrc: nextImg,
+                price: pricing.price,
+                originalPrice: pricing.originalPrice,
+                promotionId: pricing.promotionId || null,
+                promotionName: pricing.promotionName || ''
+            };
+        });
+        if (changed) renderCart();
     }
 
     // ── Discount Permission Check ──────────────────────────────────────────
@@ -407,7 +503,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 discountAmount = 0;
                 discountInput.disabled = true;
             }
-        } catch(e) {
+        } catch (e) {
             console.error('Discount permission check failed', e);
         }
     })();
@@ -421,7 +517,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     function toggleSectionAndTableVisibility(orderType) {
         const sectionRow = document.getElementById('section-type-row');
         const tableSelector = document.querySelector('.table-selector');
-        
+
         if (orderType === 'محلي') {
             if (sectionRow) sectionRow.style.display = 'flex';
             if (tableSelector) tableSelector.style.display = 'block';
@@ -442,11 +538,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             toggleSectionAndTableVisibility(currentOrderType);
         });
     });
-    
+
     // Initialize visibility based on default state
     toggleSectionAndTableVisibility(currentOrderType);
 
-    window.updateItemQty = function(id, delta) {
+    window.updateItemQty = function (id, delta) {
         const item = cart.find(i => i.id === id.toString());
         if (item) {
             item.qty += delta;
@@ -457,7 +553,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
-    window.removeItem = function(id) {
+    window.removeItem = function (id) {
         cart = cart.filter(i => i.id !== id.toString());
         renderCart();
     };
@@ -472,22 +568,27 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <p>السلة فارغة، قم بإضافة منتجات</p>
                 </div>
             `;
-            updateTotals(0);
+            updateTotals(0, 0);
             return;
         }
 
         let subtotal = 0;
+        let linePromotionDiscount = 0;
 
         cart.forEach(item => {
+            const originalUnitPrice = Number(item.originalPrice != null ? item.originalPrice : item.price) || 0;
+            const itemPromotionDiscount = Math.max(0, originalUnitPrice - (Number(item.price) || 0));
             const itemTotal = item.price * item.qty;
-            subtotal += itemTotal;
+            subtotal += originalUnitPrice * item.qty;
+            linePromotionDiscount += itemPromotionDiscount * item.qty;
 
             const itemHTML = `
                 <div class="cart-item">
                     <img src="${item.imgSrc}" alt="${item.name}" class="cart-item-img">
                     <div class="item-info">
                         <h4>${item.name}</h4>
-                        <span class="item-price">${formatCurrency(item.price)}</span>
+                        <span class="item-price ${itemPromotionDiscount > 0 ? 'discounted' : ''}">${formatCurrency(item.price)}</span>
+                        ${itemPromotionDiscount > 0 ? `<span class="cart-old-price">${formatCurrency(originalUnitPrice)}</span>` : ''}
                     </div>
                     <div class="item-qty">
                         <button class="qty-btn" onclick="updateItemQty('${item.id}', -1)"><i class="ph ph-minus"></i></button>
@@ -495,7 +596,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <button class="qty-btn" onclick="updateItemQty('${item.id}', 1)"><i class="ph ph-plus"></i></button>
                     </div>
                     <div class="item-total">
-                        ${formatCurrency(itemTotal)}
+                        ${itemPromotionDiscount > 0 ? `<span class="cart-old-price">${formatCurrency(originalUnitPrice * item.qty)}</span>` : ''}
+                        <span class="${itemPromotionDiscount > 0 ? 'discounted' : ''}">${formatCurrency(itemTotal)}</span>
                     </div>
                     <button class="remove-btn" onclick="removeItem('${item.id}')"><i class="ph ph-trash"></i></button>
                 </div>
@@ -506,18 +608,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Ensure scrolling to bottom if many items (optional UX improvement)
         cartContainer.scrollTop = cartContainer.scrollHeight;
 
-        updateTotals(subtotal);
+        updateTotals(subtotal, linePromotionDiscount);
     }
 
-    function updateTotals(subtotal) {
+    function updateTotals(subtotal, linePromotionDiscount) {
         // Reverse calculation for tax: if the item price *Includes* 15% VAT
         // Total = sum of items (Subtotal matches total without discount)
         // Let's assume the POS items prices ARE final prices including VAT.
         // So Subtotal = Total before discount. Tax = Total / 1.15 * 0.15
-        
-        let grossAmount = subtotal;
-        let finalTotal = grossAmount - discountAmount;
+
+        let grossAmount = Math.max(0, Number(subtotal) || 0);
+        promotionDiscountAmount = Math.min(grossAmount, Math.max(0, Number(linePromotionDiscount) || 0));
+        const manualDiscount = Math.min(Math.max(0, Number(discountAmount) || 0), Math.max(0, grossAmount - promotionDiscountAmount));
+        discountAmount = manualDiscount;
+        if (discountInput && Number(discountInput.value || 0) !== manualDiscount) discountInput.value = manualDiscount > 0 ? String(manualDiscount) : '';
+        const totalDiscount = promotionDiscountAmount + manualDiscount;
+        let finalTotal = grossAmount - totalDiscount;
         if (finalTotal < 0) finalTotal = 0;
+        const promotionRow = document.getElementById('cart-promotion-row');
+        const promotionValue = document.getElementById('cart-promotion-discount');
+        if (promotionRow) promotionRow.style.display = promotionDiscountAmount > 0 ? 'flex' : 'none';
+        if (promotionValue) promotionValue.innerText = formatCurrency(promotionDiscountAmount);
 
         const TAX_RATE = getTaxRate();
         let taxAmount = finalTotal - (finalTotal / (1 + TAX_RATE));
@@ -525,13 +636,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('cart-subtotal').innerText = formatCurrency(grossAmount);
         document.getElementById('cart-tax').innerText = formatCurrency(taxAmount);
         document.getElementById('cart-total').innerText = formatCurrency(finalTotal);
-        document.getElementById('btn-checkout-total').innerText = Number(finalTotal).toFixed(0); 
-        
+        document.getElementById('btn-checkout-total').innerText = Number(finalTotal).toFixed(0);
+
         currentFinalTotal = finalTotal; // Keep track for calculations
 
         // Sync with checkout modal
         document.getElementById('checkout-total-display').innerText = formatCurrency(finalTotal);
-        
+
         calculateChange();
     }
 
@@ -563,6 +674,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 id: String(it.id),
                 name: it.name,
                 price: Number(it.price) || 0,
+                originalPrice: Number(it.originalPrice != null ? it.originalPrice : it.price) || 0,
+                promotionId: it.promotionId || null,
+                promotionName: it.promotionName || '',
                 imgSrc: it.imgSrc || it.image || 'placeholder.svg',
                 qty: Number(it.qty) > 0 ? Number(it.qty) : 1,
             }));
@@ -576,7 +690,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const displayIdEl = document.getElementById('display-order-id');
                 if (displayIdEl) displayIdEl.innerText = editingOrderId;
             }
-            
+
             editDraftMeta = {
                 timestamp: draft.timestamp,
                 date: draft.date,
@@ -585,7 +699,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 pih: draft.pih,
                 invoiceHash: draft.invoiceHash
             };
-            
+
             setEditModeBadge(true, editingOrderId);
             renderCart();
             localStorage.removeItem('pos_order_edit_draft');
@@ -606,12 +720,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnCheckout = document.getElementById('btn-checkout');
     const modalCheckout = document.getElementById('checkout-modal');
     const btnCloseCheckout = document.getElementById('btn-close-checkout');
+    let checkoutPreparing = false;
 
-    btnCheckout.addEventListener('click', () => {
+    btnCheckout.addEventListener('click', async () => {
+        if (checkoutPreparing) return;
         if (cart.length === 0) {
             alert('السلة فارغة! يجب إضافة منتجات أولاً.');
             return;
         }
+        checkoutPreparing = true;
+        try {
+            const [freshPromotions, freshDb] = await Promise.all([
+                ipcRenderer.invoke('db-get-promotions'),
+                window.dbReadSlice(['products'])
+            ]);
+            if (Array.isArray(freshPromotions)) posPromotions = freshPromotions;
+            if (freshDb && Array.isArray(freshDb.products)) {
+                prodData = freshDb.products;
+                activeProducts = prodData.filter(p => p.isActive !== false);
+            }
+            refreshCartPromotionPrices();
+        } catch (e) { console.warn('[POS] Using current promotion snapshot at checkout:', e.message); }
+        finally { checkoutPreparing = false; }
         window.openModalLayer(modalCheckout);
         calculateChange();
     });
@@ -627,7 +757,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Remove old listeners to prevent duplicates if called multiple times
             const newLabel = label.cloneNode(true);
             label.parentNode.replaceChild(newLabel, label);
-            
+
             newLabel.addEventListener('click', () => {
                 const allMethods = document.querySelectorAll('.payment-method');
                 allMethods.forEach(l => {
@@ -636,43 +766,43 @@ document.addEventListener('DOMContentLoaded', async () => {
                     l.style.background = 'rgba(15, 23, 42, 0.4)';
                     const icon = l.querySelector('i');
                     const text = l.querySelector('strong');
-                    if(icon) icon.style.color = 'var(--text-muted)';
-                    if(text) text.style.color = 'var(--text-muted)';
+                    if (icon) icon.style.color = 'var(--text-muted)';
+                    if (text) text.style.color = 'var(--text-muted)';
                 });
                 newLabel.classList.add('selected');
                 newLabel.style.borderColor = 'var(--accent-blue)';
                 newLabel.style.background = 'rgba(59, 130, 246, 0.1)';
                 const sIcon = newLabel.querySelector('i');
                 const sText = newLabel.querySelector('strong');
-                if(sIcon) sIcon.style.color = 'var(--accent-blue)';
-                if(sText) sText.style.color = 'white';
-                
+                if (sIcon) sIcon.style.color = 'var(--accent-blue)';
+                if (sText) sText.style.color = 'white';
+
                 // Toggle Display
                 const inputEl = newLabel.querySelector('input');
                 const pt = inputEl ? inputEl.value : 'كاش';
                 const isDelivery = pt === 'توصيل' || (pt !== 'كاش' && pt !== 'شبكة / بطاقة' && pt !== 'مجزأ');
-                
+
                 const cashCalc = document.getElementById('cash-calculator');
                 const splitCalc = document.getElementById('split-calculator');
-                
+
                 if (cashCalc) cashCalc.style.display = pt === 'كاش' ? 'flex' : 'none';
                 if (splitCalc) splitCalc.style.display = pt === 'مجزأ' ? 'flex' : 'none';
-                
+
                 const deliverySelector = document.getElementById('delivery-company-selector-container');
                 if (deliverySelector) {
                     deliverySelector.style.display = pt === 'توصيل' ? 'flex' : 'none';
                 }
-                
+
                 // Show notes field for all payment methods
                 const orderNotes = document.getElementById('order-notes-field');
                 if (orderNotes) orderNotes.style.display = 'flex';
-                
+
                 // Delivery doesn't need calculator
                 if (isDelivery) {
                     if (cashCalc) cashCalc.style.display = 'none';
                     if (splitCalc) splitCalc.style.display = 'none';
                 }
-                
+
                 // Re-calculate to show full amount in split if needed
                 calculateChange();
             });
@@ -685,12 +815,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function calculateChange() {
         const total = Number(currentFinalTotal) || 0;
-        
+
         // 1. Handling normal cash (Cash Change)
         const received = parseFloat(cashReceivedInput.value) || 0;
         let change = received - total;
-        
-        if(cashChangeDisplay) {
+
+        if (cashChangeDisplay) {
             if (change < 0) {
                 // Show as "Remaining to pay" if negative
                 const label = document.querySelector('span[style*="المتبقي للعميل"]');
@@ -708,19 +838,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         // 2. Handling split (Split Payment)
         const splitCashVal = document.getElementById('split-cash-amount').value;
         const splitCash = parseFloat(splitCashVal) || 0;
-        
+
         let splitNet = total - splitCash;
         const splitNetEl = document.getElementById('split-network-amount');
-        
-        if(splitNet < 0) {
+
+        if (splitNet < 0) {
             splitNet = 0;
-            if(splitNetEl) {
+            if (splitNetEl) {
                 splitNetEl.innerText = '0.00';
                 splitNetEl.style.color = 'var(--accent-red)';
                 splitNetEl.title = 'المبلغ الكاش أكبر من الإجمالي!';
             }
         } else {
-            if(splitNetEl) {
+            if (splitNetEl) {
                 splitNetEl.innerText = formatCurrency(splitNet);
                 splitNetEl.style.color = 'var(--accent-blue)';
                 splitNetEl.title = '';
@@ -743,7 +873,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (btnConfirmPay.disabled) return; // Already processing
         btnConfirmPay.disabled = true;
         btnConfirmPay.innerHTML = '<i class="ph ph-spinner ph-spin"></i> جاري توليد الفواتير...';
-        
+
         await preparePrintTemplates();
 
         try {
@@ -761,7 +891,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const isDelivery = selectedPay !== 'كاش' && selectedPay !== 'شبكة / بطاقة' && selectedPay !== 'مجزأ';
             const _ct = document.getElementById('cart-total').innerText;
             let totalOrder = 0;
-            
+
             // Use MisterCasherCurrency.parseLoose if available, otherwise parse manually
             if (window.MisterCasherCurrency && MisterCasherCurrency.parseLoose) {
                 totalOrder = MisterCasherCurrency.parseLoose(_ct);
@@ -776,7 +906,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (selectedPay === 'كاش') {
                 const cashInputStr = document.getElementById('cash-received').value.trim();
                 let received = parseFloat(cashInputStr);
-                
+
                 // If the user didn't write an amount, assume exact amount was received
                 if (cashInputStr === '' || isNaN(received)) {
                     received = totalOrder;
@@ -790,14 +920,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             }
             // -----------------------------------
-            
+
             // Debug: Log the parsed value
             console.log('[POS] Cart total text:', _ct);
             console.log('[POS] Parsed totalOrder:', totalOrder);
-            
+
             let finalSplitCash = 0, finalSplitNet = 0;
 
-            if(selectedPay === 'مجزأ') {
+            if (selectedPay === 'مجزأ') {
                 finalSplitCash = parseFloat(document.getElementById('split-cash-amount').value) || 0;
                 // Validate: cash amount should not exceed total
                 if (finalSplitCash > totalOrder) {
@@ -822,20 +952,29 @@ document.addEventListener('DOMContentLoaded', async () => {
             try {
                 const u = JSON.parse(currentUserConf || '{}');
                 cashierName = u.username || u.name || 'كاشير';
-            } catch(e){}
+            } catch (e) { }
+
+            const invoiceSubtotal = cart.reduce((sum, item) => sum + (Number(item.originalPrice != null ? item.originalPrice : item.price) || 0) * (Number(item.qty) || 1), 0);
+            const invoicePromotionDiscount = Math.max(0, Number(promotionDiscountAmount) || 0);
+            const invoiceTotalDiscount = Math.min(invoiceSubtotal, invoicePromotionDiscount + Math.max(0, Number(discountAmount) || 0));
+            const invoiceManualDiscount = Math.max(0, invoiceTotalDiscount - invoicePromotionDiscount);
 
             const orderData = {
                 orderId: orderId,
                 uuid: (isEditingOrder && editDraftMeta && editDraftMeta.uuid) ? editDraftMeta.uuid : zatcaMeta.uuid,
                 icv: (isEditingOrder && editDraftMeta && editDraftMeta.icv) ? editDraftMeta.icv : zatcaMeta.icv,
                 pih: (isEditingOrder && editDraftMeta && editDraftMeta.pih) ? editDraftMeta.pih : zatcaMeta.pih,
-                invoiceHash: (isEditingOrder && editDraftMeta && editDraftMeta.invoiceHash) ? editDraftMeta.invoiceHash : crypto.createHash('sha256').update(zatcaMeta.uuid + orderId + totalOrder + now.getTime()).digest('base64'),
+                invoiceHash: (isEditingOrder && editDraftMeta && editDraftMeta.invoiceHash) ? editDraftMeta.invoiceHash : await createInvoiceHash(zatcaMeta.uuid + orderId + totalOrder + now.getTime()),
                 cashier: cashierName,
                 date: (isEditingOrder && editDraftMeta && editDraftMeta.date) ? editDraftMeta.date : now.toLocaleDateString('ar-u-nu-latn') + " " + now.toLocaleTimeString('ar-u-nu-latn'),
                 timestamp: (isEditingOrder && editDraftMeta && editDraftMeta.timestamp) ? editDraftMeta.timestamp : now.getTime(),
                 type: currentOrderType,
                 orderType: currentOrderType,
                 paymentMethod: selectedPay,
+                subtotal: invoiceSubtotal,
+                discount: invoiceTotalDiscount,
+                promotionDiscount: invoicePromotionDiscount,
+                manualDiscount: invoiceManualDiscount,
                 total: totalOrder,
                 splitCash: finalSplitCash,
                 splitNetwork: finalSplitNet,
@@ -859,7 +998,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         orderData.inventoryDeductWarehouse = wh;
                     }
                 }
-            } catch (e) {}
+            } catch (e) { }
 
             // Save mode:
             // - normal: append as new order via db-save-order
@@ -890,17 +1029,25 @@ document.addEventListener('DOMContentLoaded', async () => {
             } else {
                 // Securely save via IPC to backend SQLite (Atomic Transaction)
                 const saveResult = await ipcRenderer.invoke('db-save-order', orderData);
-                
+
                 // Check if duplicate was prevented
-                if (saveResult && saveResult.duplicate) {
+                if (saveResult && saveResult.duplicate && !saveResult.idempotent) {
                     console.error(`[POS] Duplicate order detected: ${orderData.orderId}`);
                     alert('هذا الطلب تم حفظه بالفعل!');
                     btnConfirmPay.innerHTML = '<i class="ph ph-check-circle"></i> تأكيد الدفع وطباعة الفواتير';
                     btnConfirmPay.disabled = false;
                     return; // Stop execution
                 }
+                if (saveResult && saveResult.orderId && saveResult.orderId !== orderId) {
+                    orderId = saveResult.orderId;
+                    orderData.orderId = saveResult.orderId;
+                    const rOrderIdEl = document.getElementById('r-order-id');
+                    if (rOrderIdEl) rOrderIdEl.innerText = orderId;
+                    const kOrderIdEl = document.getElementById('k-order-id');
+                    if (kOrderIdEl) kOrderIdEl.innerText = orderId;
+                }
             }
-            
+
             // Fatora Integration Hook
             try {
                 const dbData = await window.dbReadSlice(['fatora_settings']);
@@ -929,7 +1076,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         setTimeout(() => zNotif.remove(), 4000);
                     }, 2000);
                 }
-            } catch(e) {
+            } catch (e) {
                 console.error('Fatora Sync Error:', e);
             }
 
@@ -951,7 +1098,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     return q && q.src ? q.src : '';
                 })(),
             };
-            
+
             // Reset cart UI before printing
             cart = [];
             discountAmount = 0;
@@ -972,7 +1119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 document.getElementById('display-order-id').innerText = orderId;
             }).catch(() => {
                 zatcaMeta.icv++;
-                zatcaMeta.uuid = crypto.randomUUID();
+                zatcaMeta.uuid = createUuid();
                 orderId = '#INV-' + String(zatcaMeta.icv).padStart(5, '0');
                 document.getElementById('display-order-id').innerText = orderId;
             });
@@ -991,17 +1138,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             // 1. Open drawer and show notification (Immediate)
             openCashDrawer();
 
-            // 2. Print Customer Receipt Ticket (Next priority) — نمرر الشعار المخزّن بدلاً من إعادة قراءة القرص
-            try {
-                await printCustomerReceipt(thermalReceiptSnap, _cachedLogoBase64);
-            } catch(e) { console.error('Customer receipt printing failed', e); }
+            // 2. Print Customer Receipt Ticket asynchronously so slow/offline printer drivers never freeze the POS UI
+            printCustomerReceipt(thermalReceiptSnap, _cachedLogoBase64).catch(e =>
+                console.error('Customer receipt printing failed', e)
+            );
 
             // 3. Silent print to category-specific printers (Kitchen) — فير اند فورغت: لا تحتاج انتظار الكاشير
             printToCategoryPrinters(orderData).catch(e =>
                 console.error('Category printing failed', e)
             );
 
-        } catch(e) {
+        } catch (e) {
             console.error("Save or Print Failed", e);
             alert("حدث خطأ أثناء حفظ الفاتورة");
         } finally {
@@ -1013,7 +1160,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Print Receipt directly without checkout
     const btnPrintReceipt = document.getElementById('btn-print-receipt');
     btnPrintReceipt.addEventListener('click', async () => {
-        if(cart.length === 0) return alert('السلة فارغة!');
+        if (cart.length === 0) return alert('السلة فارغة!');
         // DISABLE BUTTON to prevent double-clicks
         if (btnPrintReceipt.disabled) return;
         btnPrintReceipt.disabled = true;
@@ -1029,7 +1176,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Date
         const now = new Date();
         const dateStr = now.toLocaleDateString('en-GB') + " " + now.toLocaleTimeString('en-GB', { hour12: true });
-        
+
         // Common
         document.getElementById('r-date').innerText = dateStr;
         document.getElementById('k-date').innerText = dateStr;
@@ -1044,7 +1191,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         document.getElementById('k-table').innerText = tableLabel ? 'طاولة: ' + tableLabel : '';
         document.getElementById('k-table').style.display = tableLabel ? 'block' : 'none';
-        
+
         if (document.getElementById('r-table')) {
             document.getElementById('r-table').innerText = tableLabel ? 'لـ: ' + tableLabel : '';
             document.getElementById('r-table').style.display = tableLabel ? 'block' : 'none';
@@ -1052,7 +1199,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Payment Method from selected modal option
         let selectedPay = document.querySelector('.payment-method.selected input').value;
-        
+
         // إذا تم اختيار "توصيل"، نبحث عن الشركة المحددة من الـ Pills
         if (selectedPay === 'توصيل') {
             const selectedPill = document.querySelector('.delivery-pill.selected input');
@@ -1061,7 +1208,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
-        if(document.getElementById('r-payment-method')) document.getElementById('r-payment-method').innerText = selectedPay;
+        if (document.getElementById('r-payment-method')) document.getElementById('r-payment-method').innerText = selectedPay;
 
         // Order notes
         const orderNotes = document.getElementById('checkout-order-notes').value || '';
@@ -1094,7 +1241,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <tr style="border-bottom: 1px dashed #ccc;">
                     <td class="item-name" style="padding: 5px 0;">${item.name}</td>
                     <td class="item-qty" style="text-align: center;">${item.qty}</td>
-                    <td class="item-price" style="text-align: left;">${formatCurrency(item.price * item.qty)}</td>
+                    <td class="item-price" style="text-align: left;">${Number(item.originalPrice != null ? item.originalPrice : item.price) > Number(item.price) ? `<span style="color:#dc2626;font-weight:700;">${formatCurrency(item.price * item.qty)}</span><br><s style="color:#888;font-size:10px;">${formatCurrency(Number(item.originalPrice) * item.qty)}</s>` : formatCurrency(item.price * item.qty)}</td>
                 </tr>
             `);
             kitchenRows.push(`
@@ -1111,8 +1258,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const rSub = document.getElementById('r-subtotal');
         if (rSub) rSub.innerText = document.getElementById('cart-subtotal').innerText;
         document.getElementById('r-total').innerText = document.getElementById('cart-total').innerText;
-        document.getElementById('r-discount').innerText =
-            discountAmount > 0 ? formatCurrency(discountAmount) : formatCurrency(0);
+        document.getElementById('r-discount').innerText = formatCurrency(promotionDiscountAmount + Math.max(0, Number(discountAmount) || 0));
         document.getElementById('r-tax').innerText = document.getElementById('cart-tax').innerText;
 
         // Update tax rate label in receipt
@@ -1137,17 +1283,17 @@ document.addEventListener('DOMContentLoaded', async () => {
                     tlv(5, vat)
                 ]);
                 return tlvs.toString('base64');
-            } catch(e) { return ''; }
+            } catch (e) { return ''; }
         }
 
         const storeNameEl = document.getElementById('r-store-name');
-        const storeName = storeNameEl ? storeNameEl.innerText.trim() : 'Mister Casher';
+        const storeName = storeNameEl ? storeNameEl.innerText.trim() : 'Mister Smart';
         const rawStoreTaxEl = document.getElementById('r-store-tax');
         const storeTax = rawStoreTaxEl ? rawStoreTaxEl.innerText.replace(/[^\d]/g, '') : '310000000000003';
-        
+
         console.log('   📋 Receipt element tax:', rawStoreTaxEl ? rawStoreTaxEl.innerText : 'N/A');
         console.log('   📊 Extracted tax number:', storeTax);
-        
+
         const timestampIso = now.toISOString();
         const totalStr = document.getElementById('cart-total').innerText.replace(/[^\d.]/g, '');
         const taxStr = document.getElementById('cart-tax').innerText.replace(/[^\d.]/g, '');
@@ -1165,22 +1311,25 @@ document.addEventListener('DOMContentLoaded', async () => {
             const QRCode = require('qrcode');
             const url = await QRCode.toDataURL(base64TLV, { errorCorrectionLevel: 'M', margin: 1, width: 140 });
             const qrImg = document.getElementById('r-qr-code');
-            if(qrImg) {
+            if (qrImg) {
                 qrImg.src = url;
                 console.log('✅ QR Code generated successfully');
                 console.log('   Image src length:', url.length);
             } else {
                 console.error('❌ QR image element not found (#r-qr-code)');
             }
-        } catch(e) {
+        } catch (e) {
             console.error('❌ Failed to generate ZATCA QR Code:', e.message);
             console.error('   Stack:', e.stack);
         }
         // --- End ZATCA QR ---
     }
 
-    // Load updated thermal receipt printer (80mm international standard)
-    const thermalReceipt = require('./thermal-receipt-updated.js');
+    // Load the thermal receipt module exposed by its script tag (renderer has nodeIntegration disabled).
+    const thermalReceipt = window.MisterCasherReceipt;
+    if (!thermalReceipt || typeof thermalReceipt.printCustomerReceipt !== 'function') {
+        throw new Error('Thermal receipt module failed to load');
+    }
     const printCustomerReceipt = thermalReceipt.printCustomerReceipt;
 
     function openCashDrawer() {
@@ -1202,13 +1351,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         notif.style.fontWeight = 'bold';
         notif.innerHTML = '<i class="ph ph-safe"></i> تم إرسال أمر فتح صندوق الكاشير!';
         document.body.appendChild(notif);
-        
+
         // Play notification sound if available
         try {
             const path = require('path');
             const audioPath = path.join(__dirname, 'cash-register.mp3');
             const fs = require('fs');
-            
+
             if (fs.existsSync(audioPath)) {
                 const audio = new Audio('file://' + audioPath);
                 audio.play().catch(e => console.log('Audio play skipped:', e.message));
@@ -1226,50 +1375,30 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function printToCategoryPrinters(order) {
         const { ipcRenderer } = require('electron');
-        const path = require('path');
-        const fs = require('fs');
-        let printerMap = {}; 
-        
+        let printerMap = {};
+
         order.items.forEach(itm => {
-            const prod = prodData.find(p => p.id === itm.id);
-            if(!prod) return;
-            const cat = catData.find(c => c.id === prod.categoryId);
-            if(!cat || !cat.printers || cat.printers.length === 0) return; 
-            
+            const prod = prodData.find(p => String(p.id) === String(itm.id));
+            if (!prod) return;
+            const cat = catData.find(c => String(c.id) === String(prod.categoryId));
+            if (!cat || !Array.isArray(cat.printers) || cat.printers.length === 0) return;
+
             cat.printers.forEach(pName => {
-                if(!printerMap[pName]) printerMap[pName] = [];
+                if (!printerMap[pName]) printerMap[pName] = [];
                 // Prevent duplicate item in same printer
-                if(!printerMap[pName].find(i => i.id === itm.id)) {
+                if (!printerMap[pName].find(i => String(i.id) === String(itm.id))) {
                     printerMap[pName].push(itm);
                 }
             });
         });
 
-        // ── Get restaurant name and logo for kitchen tickets ──
-        let kitchenRestName = 'Mister Casher';
-        let kitchenLogoBase64 = '';
+        // ── Restaurant name and logo for kitchen tickets (no fs/path: renderer is sandboxed) ──
+        let kitchenRestName = 'Mister Smart';
+        const kitchenLogoBase64 = _cachedLogoBase64 || '';
         try {
             const ss = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-            if (ss.name) kitchenRestName = ss.name;
-            
-            // Convert kitchen logo to base64
-            if (ss.logo && ss.logo.startsWith('data:')) {
-                kitchenLogoBase64 = ss.logo;
-            } else if (ss.logo) {
-                try {
-                    const logoPath = path.join(__dirname, ss.logo);
-                    if (fs.existsSync(logoPath)) {
-                        const logoBuffer = fs.readFileSync(logoPath);
-                        const ext = path.extname(ss.logo).toLowerCase();
-                        const mimeType = ext === '.png' ? 'image/png' : 
-                                       ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png';
-                        kitchenLogoBase64 = `data:${mimeType};base64,${logoBuffer.toString('base64')}`;
-                    }
-                } catch(e) {
-                    console.error('Kitchen logo conversion error:', e);
-                }
-            }
-        } catch(e){}
+            if (ss.name && ss.name !== 'Mister Casher' && ss.name !== 'مطابخ ومحائذ Mister Casher') kitchenRestName = ss.name;
+        } catch (e) { }
 
         for (const [pName, items] of Object.entries(printerMap)) {
             let itemsHtml = items.map(i => `
@@ -1512,14 +1641,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     </div>
 </body>
 </html>`;
-            
+
             try {
                 console.log(`🍳 Printing kitchen ticket to: ${pName} (${items.length} items)`);
                 const pr = await ipcRenderer.invoke('print-to-device', { html, printerName: pName });
                 if (pr && pr.debug) console.log('[طباعة مطبخ — تشخيص]', pr.debug);
                 if (!pr || !pr.success) console.warn('[طباعة مطبخ]', pr);
-            } catch(e) { 
-                console.error('❌ Silent print failed for', pName, e); 
+            } catch (e) {
+                console.error('❌ Silent print failed for', pName, e);
             }
         }
     }
@@ -1565,7 +1694,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
                 return parsed;
             }
-        } catch(e) {}
+        } catch (e) { }
         return [...defaultTables];
     }
 
@@ -1577,7 +1706,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const stored = localStorage.getItem('pos_tables_status');
             if (stored) return JSON.parse(stored);
-        } catch(e) {}
+        } catch (e) { }
         return {};
     }
 
@@ -1614,7 +1743,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Helper to get display label for receipt (section + name)
-    window.getSelectedTableLabel = function() {
+    window.getSelectedTableLabel = function () {
         const val = cartTableSelect.value;
         if (!val || val === 'customize') return '';
         const tables = getTables();
@@ -1721,7 +1850,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    window.deleteTable = async function(key) {
+    window.deleteTable = async function (key) {
         const tables = getTables();
         const found = tables.find(t => getTableKey(t) === key);
         if (!found) return;
@@ -1736,7 +1865,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         populateTablesDropdown();
     };
 
-    window.toggleTableStatus = function(key) {
+    window.toggleTableStatus = function (key) {
         const statusObj = getTableStatus();
         statusObj[key] = statusObj[key] === 'busy' ? 'empty' : 'busy';
         saveTableStatus(statusObj);
@@ -1795,7 +1924,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         tab.addEventListener('click', () => {
             tableTabs.forEach(t => t.classList.remove('active'));
             tableTabContents.forEach(c => c.style.display = 'none');
-            
+
             tab.classList.add('active');
             document.getElementById(tab.dataset.target).style.display = 'block';
         });
@@ -1810,24 +1939,37 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
     async function reloadPosCatalogFromNetwork() {
-        if (cart.length > 0) return;
-        const d = await window.dbReadSlice(['categories', 'products']);
+        const prevCatBtn = document.querySelector('.category-btn.active');
+        const prevCategory = prevCatBtn ? prevCatBtn.dataset.category : 'الكل';
+
+        const [d, freshPromotions] = await Promise.all([
+            window.dbReadSlice(['categories', 'products', 'deliveryCompanies']),
+            ipcRenderer.invoke('db-get-promotions').catch(() => null)
+        ]);
+        if (Array.isArray(freshPromotions)) {
+            posPromotions = freshPromotions;
+        }
         catData = d.categories || JSON.parse(localStorage.getItem('pos_categories') || '[]');
         prodData = d.products || JSON.parse(localStorage.getItem('pos_products') || '[]');
+        activeProducts = prodData.filter(p => p.isActive !== false);
         try {
-            localStorage.setItem('pos_categories', JSON.stringify(catData));
-            localStorage.setItem('pos_products', JSON.stringify(prodData));
-        } catch (e) {}
+            const rawStorage = Object.getPrototypeOf(localStorage);
+            rawStorage.setItem.call(localStorage, 'pos_categories', JSON.stringify(catData));
+            rawStorage.setItem.call(localStorage, 'pos_products', JSON.stringify(prodData));
+        } catch (e) { }
+        const stillHasCategory = prevCategory !== 'الكل' && catData.some(c => String(c.id) === String(prevCategory));
+        const activeCategory = stillHasCategory ? prevCategory : 'الكل';
         if (categoriesScroll) {
             categoriesScroll.innerHTML = `
-            <button class="category-btn active" data-category="الكل">
+            <button class="category-btn ${activeCategory === 'الكل' ? 'active' : ''}" data-category="الكل">
                 <div class="cat-icon"><i class="ph ph-squares-four"></i></div>
                 <span>الكل</span>
             </button>
         `;
             catData.sort((a, b) => (a.order || 0) - (b.order || 0)).forEach((c) => {
+                const isAct = String(c.id) === String(activeCategory) ? 'active' : '';
                 const html = `
-                <button class="category-btn" data-category="${c.id}">
+                <button class="category-btn ${isAct}" data-category="${c.id}">
                     <div class="cat-icon" style="color: var(--accent-${c.color || 'blue'});"><i class="ph ${c.icon || 'ph-folder'}"></i></div>
                     <span>${c.nameAr}</span>
                 </button>
@@ -1835,12 +1977,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 categoriesScroll.insertAdjacentHTML('beforeend', html);
             });
         }
-        // Use renderPosProducts so cards get proper click listeners attached
-        const activeCatBtn = document.querySelector('.category-btn.active');
-        const activeCategory = activeCatBtn ? activeCatBtn.dataset.category : 'الكل';
         const activeQuery = searchInput ? searchInput.value.toLowerCase().trim() : '';
         renderPosProducts(activeCategory, activeQuery);
         bindPosCatalogInteraction();
+        refreshCartPromotionPrices();
     }
 
     if (typeof window.registerPosDatabaseRefresh === 'function') {

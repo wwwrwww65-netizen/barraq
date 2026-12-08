@@ -12,12 +12,12 @@ async function saveDB(db) {
     if (window._invalidateDbSliceCache) window._invalidateDbSliceCache();
     await window.dbWrite(db);
     try { ipcRenderer.send('notify-db-changed'); } catch (e) { }
-    // امنع الـ refresh التلقائي من الكاش القديم لمدة 10 ثوانٍ (أطول من TTL الكاش البالغ 5 ثوانٍ بأمان)
+    // امنع الـ refresh التلقائي من الكاش القديم لمدة 1.2 ثانية فقط بعد الحفظ المحلي
     _localSaveTimer = setTimeout(() => {
         _localSaveInProgress = false;
         // امسح الكاش مرة أخيرة عند رفع الحماية لضمان قراءة بيانات حديثة في أي refresh لاحق
         if (window._invalidateDbSliceCache) window._invalidateDbSliceCache();
-    }, 10000);
+    }, 1200);
 }
 
 // قراءة المخزون من قاعدة البيانات وتحديث erpItems محلياً (بعد كل حفظ)
@@ -1080,7 +1080,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             // Stagger staggered refresh to avoid file lock contention among windows
-            const staggerDelay = Math.floor(Math.random() * 800) + 100;
+            const staggerDelay = Math.floor(Math.random() * 200) + 50;
             console.log(`[Inventory] 🔄 Database update notification received. Refreshing in ${staggerDelay}ms...`);
 
             setTimeout(async () => {
@@ -1091,8 +1091,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
                 // امسح الكاش لضمان قراءة البيانات الأحدث من القاعدة
                 if (window._invalidateDbSliceCache) window._invalidateDbSliceCache();
-                const newDb = await window.dbReadSlice(['inventory', 'inventoryTx', 'purchases', 'suppliers', 'deliveryCompanies']);
-                if (newDb && newDb.inventory && newDb.inventory.length > 0) {
+                const newDb = await window.dbReadSlice(['inventory', 'inventoryTx', 'purchases', 'suppliers', 'deliveryCompanies', 'issueOrders']);
+                if (newDb && Array.isArray(newDb.inventory)) {
                     db = newDb;
                     erpItems = db.inventory || [];
                     erpTx = db.inventoryTx || [];
@@ -1100,8 +1100,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                     renderKPIs();
                     renderPendingReceipts();
                     console.log('[Inventory] ✅ UI Refreshed with', erpItems.length, 'items');
-                } else {
-                    console.warn('[Inventory] ⚠️ Received empty database on refresh, ignoring to prevent UI clear.');
                 }
             }, staggerDelay);
         });

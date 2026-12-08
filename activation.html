@@ -14,7 +14,7 @@
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تفعيل النظام - Mister Casher</title>
+    <title>تفعيل النظام - Mister Smart</title>
     <!-- Preload Fonts to prevent FOUC -->
     <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -29,7 +29,7 @@
     <div class="act-wrap">
         <header class="act-header">
             <img src="2222.png" alt="Logo" width="56" height="56" style="border-radius:14px;">
-            <h1>تفعيل Mister Casher</h1>
+            <h1>تفعيل Mister Smart</h1>
             <p id="act-subtitle">فعّل نسختك أو ابدأ التجربة المجانية لمدة 7 أيام</p>
         </header>
         <div id="act-lock-banner" class="act-lock" style="display:none;"></div>
@@ -42,13 +42,14 @@
             <p class="act-hint">أرسل هذا المعرف للدعم عند طلب التفعيل الدائم.</p>
         </section>
         <section class="act-card act-status" id="act-status-box">
-            <div class="act-status-row"><span>الحالة</span><strong id="act-status-text">—</strong></div>
+            <div class="act-status-row"><span>الحالة / الباقة</span><strong id="act-status-text">—</strong></div>
             <div class="act-status-row"><span>الأجهزة المسموحة</span><strong id="act-allowed-text">—</strong></div>
-            <div class="act-status-row"><span>تنتهي التجربة</span><strong id="act-trial-end">—</strong></div>
+            <div class="act-status-row"><span id="act-ends-label">ينتهي الترخيص / التجربة</span><strong id="act-trial-end">—</strong></div>
+            <div class="act-status-row"><span>المدة المتبقية</span><strong id="act-remaining-text">—</strong></div>
         </section>
         <div class="act-actions">
             <button type="button" class="act-btn act-btn-primary" id="btn-start-trial"><i class="ph-fill ph-clock-countdown"></i> بدء التجربة المجانية (7 أيام)</button>
-            <button type="button" class="act-btn act-btn-secondary" id="btn-permanent"><i class="ph-fill ph-key"></i> تفعيل النسخة الدائمة</button>
+            <button type="button" class="act-btn act-btn-secondary" id="btn-permanent"><i class="ph-fill ph-key"></i> طلب تفعيل الترخيص</button>
             <button type="button" class="act-btn act-btn-ghost" id="btn-check-status"><i class="ph ph-arrows-clockwise"></i> التحقق من حالة التفعيل</button>
             <button type="button" class="act-btn act-btn-success" id="btn-go-login" style="display:none;"><i class="ph ph-sign-in"></i> الدخول إلى النظام</button>
         </div>

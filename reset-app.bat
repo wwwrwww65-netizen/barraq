@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title إعادة ضبط شاملة - Mister Casher
+title إعادة ضبط شاملة - Mister Smart
 
 echo.
 echo  ██████╗ ███████╗███████╗███████╗████████╗
@@ -10,7 +10,7 @@ echo  ██╔══██╗██╔══╝  ╚════██║██
 echo  ██║  ██║███████╗███████║███████╗   ██║
 echo  ╚═╝  ╚═╝╚══════╝╚══════╝╚══════╝   ╚═╝
 echo.
-echo  Mister Casher - إعادة ضبط شاملة
+echo  Mister Smart - إعادة ضبط شاملة
 echo  ==========================================
 echo.
 echo  ⚠  تحذير: سيتم حذف كل شيء تماماً
@@ -22,6 +22,7 @@ pause >nul
 :: ---- إغلاق البرنامج بالقوة ----
 echo.
 echo  ◆ إغلاق البرنامج...
+taskkill /f /im "Mister Smart.exe"  >nul 2>&1
 taskkill /f /im "Mister Casher.exe" >nul 2>&1
 taskkill /f /im "electron.exe"      >nul 2>&1
 taskkill /f /im "baraaq.exe"        >nul 2>&1

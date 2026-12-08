@@ -5,6 +5,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const elStatus = document.getElementById('act-status-text');
     const elAllowed = document.getElementById('act-allowed-text');
     const elTrialEnd = document.getElementById('act-trial-end');
+    const elEndsLabel = document.getElementById('act-ends-label');
+    const elRemaining = document.getElementById('act-remaining-text');
     const elMessage = document.getElementById('act-message');
     const elLock = document.getElementById('act-lock-banner');
     const btnTrial = document.getElementById('btn-start-trial');
@@ -75,9 +77,26 @@ document.addEventListener('DOMContentLoaded', async () => {
             elDeviceId.textContent = info.deviceId || '—';
             elStatus.textContent = info.statusLabel || info.status || '—';
             elAllowed.textContent = String(info.allowedClients ?? '—');
-            elTrialEnd.textContent = info.trialEndsAtLabel || '—';
+            if (elEndsLabel) {
+                elEndsLabel.textContent = info.status === 'trial' ? 'تنتهي التجربة' : 'تاريخ انتهاء الترخيص';
+            }
+            elTrialEnd.textContent = info.endsAtLabel || info.trialEndsAtLabel || '—';
+            if (elRemaining) {
+                elRemaining.textContent = info.remainingText || '—';
+                if (info.status === 'active' && info.isPermanent) {
+                    elRemaining.style.color = '#10b981';
+                } else if (info.remainingDays !== null && info.remainingDays <= 3) {
+                    elRemaining.style.color = '#ef4444';
+                } else if (info.status === 'active' || info.status === 'trial') {
+                    elRemaining.style.color = '#3b82f6';
+                } else {
+                    elRemaining.style.color = '';
+                }
+            }
             if (info.canLogin) {
                 btnLogin.style.display = 'flex';
+            } else {
+                btnLogin.style.display = 'none';
             }
         } catch (e) {
             setMsg(e.message, 'err');
@@ -144,15 +163,25 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const r = await ipcRenderer.invoke('license-check-status');
             if (r.success) {
+                await refreshUi();
                 if (r.found && r.status === 'active') {
                     hideLockBanner();
-                    showLockBanner('✅ تم تفعيل الترخيص بنجاح! يمكنك الآن الدخول إلى النظام.', 'active');
+                    showLockBanner('✅ تم تفعيل الترخيص بنجاح! جاري الدخول إلى النظام...', 'active');
                     setMsg('تم تحديث حالة الترخيص — النظام مفعّل.', 'ok');
                     btnLogin.style.display = 'flex';
+                    const access = await ipcRenderer.invoke('license-evaluate-access');
+                    if (access.ok) {
+                        setTimeout(() => { window.location.href = 'login.html'; }, 500);
+                    }
                 } else if (r.found && r.status === 'trial') {
-                    showLockBanner('🟡 الجهاز في فترة التجربة المجانية.', 'trial');
+                    hideLockBanner();
+                    showLockBanner('🟡 الجهاز في فترة التجربة المجانية. جاري الدخول إلى النظام...', 'trial');
                     setMsg('تم تحديث بيانات التجربة.', 'ok');
                     btnLogin.style.display = 'flex';
+                    const access = await ipcRenderer.invoke('license-evaluate-access');
+                    if (access.ok) {
+                        setTimeout(() => { window.location.href = 'login.html'; }, 500);
+                    }
                 } else if (!r.found) {
                     setMsg('لم يُعثر على ترخيص بعد. ابدأ التجربة أو انتظر التفعيل.', '');
                 } else {
@@ -160,9 +189,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                         blocked: '🔴 الترخيص موقوف من الإدارة',
                         expired: '🔴 انتهت صلاحية الترخيص',
                     };
+                    showLockBanner(statusLabels[r.status] || ('الحالة: ' + r.status), 'locked');
                     setMsg(statusLabels[r.status] || ('الحالة: ' + r.status), 'err');
                 }
-                await refreshUi();
             } else {
                 setMsg(r.error || 'فشل الاتصال بالخادم', 'err');
             }
@@ -201,8 +230,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         upgradeModal.style.display = 'flex';
     });
 
-    ipcRenderer.on('license-killed', (e, data) => {
-        const reason = data.reason || 'blocked';
+    ipcRenderer.on('license-killed', async (e, data) => {
+        if (data && data.restored) {
+            hideLockBanner();
+            showLockBanner(
+                data.reason === 'active'
+                    ? '✅ تم تفعيل الترخيص بنجاح! يمكنك الآن الدخول إلى النظام.'
+                    : '🟡 تم استعادة الفترة التجريبية بنجاح.',
+                data.reason === 'active' ? 'active' : 'trial'
+            );
+            setMsg('تم تحديث حالة الترخيص تلقائياً من الإدارة.', 'ok');
+            await refreshUi();
+            return;
+        }
+        const reason = (data && data.reason) || 'blocked';
+        btnLogin.style.display = 'none';
         // إذا كنا بالفعل على صفحة التفعيل — لا نُعيد التحميل، نكتفي بإظهار البنر
         const isOnActivationPage = window.location.href.includes('activation');
         if (isOnActivationPage) {
@@ -214,6 +256,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 trial_tamper: 'بيانات التجربة غير متطابقة.',
             };
             showLockBanner(lockMessages[reason] || 'النظام مقفل. تحقق من الاتصال أو التفعيل.', 'locked');
+            await refreshUi();
         } else {
             window.location.href = 'activation.html?lock=' + encodeURIComponent(reason);
         }

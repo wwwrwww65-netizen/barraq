@@ -226,4 +226,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Initialize
     await loadCustomers();
+
+    if (typeof window.registerPosDatabaseRefresh === 'function') {
+        window.registerPosDatabaseRefresh(async () => {
+            const db = await window.dbReadSlice(['customers']);
+            allCustomers = db.customers || [];
+            renderCustomers();
+            updateKPIs();
+        });
+    }
 });

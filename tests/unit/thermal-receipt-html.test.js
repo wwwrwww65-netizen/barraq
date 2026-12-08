@@ -26,15 +26,18 @@ function mockReceiptDom() {
 }
 
 describe('getReceiptFooterLine', () => {
-  it('بدون تخصيص: اسم البرنامج', () => {
+  it('بدون تخصيص: اسم البرنامج (مع التوافق الخلفي مع Mister Casher)', () => {
     const { getReceiptFooterLine } = require('../../thermal-receipt-updated.js');
-    expect(getReceiptFooterLine(null, 'أي اسم', null)).toContain('Mister Casher');
+    expect(getReceiptFooterLine(null, 'أي اسم', null)).toContain('Mister Smart');
+    expect(
+      getReceiptFooterLine(JSON.stringify({ name: 'Mister Smart', logo: '2222.png' }), 'Mister Smart', null)
+    ).toContain('Mister Smart');
     expect(
       getReceiptFooterLine(JSON.stringify({ name: 'Mister Casher', logo: '2222.png' }), 'Mister Casher', null)
-    ).toContain('Mister Casher');
+    ).toContain('Mister Smart');
   });
 
-  it('مع اسم منشأة مخصص: بدون Hash POS في الإيصال العادي', () => {
+  it('مع اسم منشأة مخصص: بدون اسم البرنامج في الإيصال العادي', () => {
     const { getReceiptFooterLine } = require('../../thermal-receipt-updated.js');
     const line = getReceiptFooterLine(
       JSON.stringify({ name: 'مطعم الأصالة', logo: '1111.png' }),
@@ -42,6 +45,7 @@ describe('getReceiptFooterLine', () => {
       null
     );
     expect(line).toBe('مطعم الأصالة');
+    expect(line).not.toContain('Mister Smart');
     expect(line).not.toContain('Mister Casher');
   });
 
@@ -54,6 +58,7 @@ describe('getReceiptFooterLine', () => {
     );
     expect(line).toContain('هش HASH');
     expect(line).toContain('تقرير وردية');
+    expect(line).not.toContain('Mister Smart');
     expect(line).not.toContain('Mister Casher');
   });
 });
@@ -75,7 +80,7 @@ describe('buildThermalReceiptHTML', () => {
     expect(html).toContain('80mm');
     expect(html).toContain('dir="rtl"');
     expect(html).toContain('#INV-TEST');
-    expect(html).toContain('Mister Casher');
+    expect(html).toContain('Mister Smart');
     expect(html).toContain('مجموع الأصناف');
   });
 

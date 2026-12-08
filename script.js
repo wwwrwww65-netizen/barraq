@@ -9,23 +9,6 @@ function loadLocalRendererHelper(fileName) {
 }
 loadLocalRendererHelper('perf-profile.js');
 loadLocalRendererHelper('page-lifecycle.js');
-
-try {
-    const { ipcRenderer } = require('electron');
-    ipcRenderer.on('db-file-updated', async () => {
-        try {
-            const cloudSettings = await ipcRenderer.invoke('db-read-restaurant-settings');
-            if (!cloudSettings || typeof cloudSettings !== 'object') return;
-            const nextValue = JSON.stringify(cloudSettings);
-            if (localStorage.getItem('restaurant_settings') === nextValue) return;
-            window._networkSyncing = true;
-            try { localStorage.setItem('restaurant_settings', nextValue); }
-            finally { window._networkSyncing = false; }
-            if (typeof window.syncGlobalSettings === 'function') window.syncGlobalSettings();
-        } catch (_) {}
-    });
-} catch (_) {}
-
 // تعطيل التنقّل السريع — كان يفتح الصفحات بدون CSS/تنسيقات مضمّنة
 try {
     localStorage.setItem('mc_fast_nav', 'off');
@@ -75,25 +58,23 @@ const _isPublicAuthPage =
     window.location.pathname.includes('setup.html') ||
     window.location.pathname.includes('activation.html');
 if (!_isPublicAuthPage) {
-    const cUserRaw = localStorage.getItem('currentUser');
-    if (!cUserRaw) {
-        window.location.href = 'login.html';
-    } else {
-        (async () => {
-            try {
-                const { ipcRenderer } = require('electron');
-                const access = await ipcRenderer.invoke('license-evaluate-access');
-                if (access.ok) return;
-                const cloud = await ipcRenderer.invoke('firebase-auth-status');
-                if (!(cloud && cloud.signedIn && localStorage.getItem('cloudEmployeeSession') === '1')) {
-                    localStorage.removeItem('currentUser');
-                    localStorage.removeItem('cloudEmployeeSession');
-                    window.location.href = 'login.html';
-                }
-            } catch (_) {
-                window.location.href = 'login.html';
+    (async () => {
+        try {
+            const { ipcRenderer } = require('electron');
+            const access = await ipcRenderer.invoke('license-evaluate-access');
+            if (!access.ok) {
+                const lock = access.lock ? '?lock=' + encodeURIComponent(access.lock) : '';
+                window.location.href = 'activation.html' + lock;
+                return;
             }
-        })();
+        } catch (_) {}
+        const cUserRawCheck = localStorage.getItem('currentUser');
+        if (!cUserRawCheck) {
+            window.location.href = 'login.html';
+        }
+    })();
+    const cUserRaw = localStorage.getItem('currentUser');
+    if (cUserRaw) {
         try {
             (function migrateFatoraPerm() {
                 try {
@@ -269,13 +250,16 @@ if (!_isPublicAuthPage) {
             window.MC_PERF && typeof window.MC_PERF.getDbRefreshDebounceMs === 'function'
                 ? window.MC_PERF.getDbRefreshDebounceMs()
                 : window.MC_PERF && window.MC_PERF.isWeak
-                  ? 900
-                  : 200;
+                  ? 450
+                  : 120;
         debounceTimer = setTimeout(() => {
             debounceTimer = null;
             if (document.hidden) {
                 refreshPendingWhileHidden = true;
                 return;
+            }
+            if (typeof window._invalidateDbSliceCache === 'function') {
+                window._invalidateDbSliceCache();
             }
             runRefreshHandlers();
         }, debounceMs);
@@ -314,6 +298,30 @@ let _lsSyncFlushScheduled = false;
 
 try {
     const { ipcRenderer } = require('electron');
+
+    const _localOnlyStorageKeys = new Set([
+        'currentUser', 'admin_username', 'admin_pwd', 'admin_fullname', 'setup_admin', 'setup_complete',
+        'employees_data', '_cloud_sync_keys', 'pos_database',
+        'pos_products', 'pos_categories', 'pos_orders',
+        'erp_inventory_items', 'erp_inventory_tx', 'erp_purchases', 'erp_expenses', 'erp_suppliers',
+        'hr_expenses', 'day_history', 'shift_history', 'day_closures_migrated_v1',
+        '_dashboard_kpi_snap', 'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror',
+        'last_lan_sync_hub_ip', 'wa_connected', 'alerted_inv_items', 'mc_perf_override', 'mc_fast_nav'
+    ]);
+
+    ipcRenderer.on('apply-cloud-settings', (_event, settings) => {
+        if (!settings || typeof settings !== 'object') return;
+        const previous = (() => { try { return JSON.parse(localStorage.getItem('_cloud_sync_keys') || '[]'); } catch (_) { return []; } })();
+        window._networkSyncing = true;
+        const rawStorage = Object.getPrototypeOf(localStorage);
+        previous.forEach((key) => { if (typeof key === 'string' && !_localOnlyStorageKeys.has(key)) rawStorage.removeItem.call(localStorage, key); });
+        const keys = Object.keys(settings).filter((key) => key && !_localOnlyStorageKeys.has(key));
+        keys.forEach((key) => rawStorage.setItem.call(localStorage, key, String(settings[key])));
+        rawStorage.setItem.call(localStorage, '_cloud_sync_keys', JSON.stringify(keys));
+        window._networkSyncing = false;
+        window.dispatchEvent(new Event('storage'));
+        if (Object.prototype.hasOwnProperty.call(settings, 'restaurant_settings') && typeof window.syncGlobalSettings === 'function') window.syncGlobalSettings();
+    });
 
     function flushLsSyncPending() {
         _lsSyncFlushScheduled = false;
@@ -406,15 +414,10 @@ try {
         }
     });
 
-    ipcRenderer.on('license-killed', async () => {
-        if (window.location.pathname.includes('login.html')) return;
-        try {
-            const cloud = await ipcRenderer.invoke('firebase-auth-status');
-            if (cloud && cloud.signedIn && localStorage.getItem('cloudEmployeeSession') === '1') return;
-        } catch (_) {}
-        localStorage.removeItem('currentUser');
-        localStorage.removeItem('cloudEmployeeSession');
-        window.location.href = 'activation.html?lock=blocked';
+    ipcRenderer.on('license-killed', (event, data) => {
+        if (data && data.restored) return;
+        const reason = (data && data.reason) || 'blocked';
+        window.location.href = 'activation.html?lock=' + encodeURIComponent(reason);
     });
 
     // تصفير شبكي: بعد سحب قاعدة فارغة من المركز — مسح localStorage مع الإبقاء على بيانات دخول المدير
@@ -520,6 +523,9 @@ try {
             // Use prototype to bypass our send-to-network override
             Object.getPrototypeOf(localStorage).setItem.call(localStorage, key, data.payload[key]);
         });
+        ipcRenderer.invoke('cloud-import-local-settings', data.payload).catch((error) => {
+            console.warn('[Cloud Sync] LAN settings import could not be queued:', error.message);
+        });
         if (data._lanSourceIp && data._waHubCapable) {
             recordLanSyncHubIp(data._lanSourceIp, { mergeIntoWaSettings: true });
         }
@@ -532,6 +538,9 @@ try {
     // ── pos_database.json updated by a peer — notify current page ─────────
     ipcRenderer.on('db-file-updated', () => {
         console.log('[Sync] 📥 pos_database.json updated from network — dispatching reload event...');
+        if (typeof window._invalidateDbSliceCache === 'function') {
+            window._invalidateDbSliceCache();
+        }
         window.dispatchEvent(new CustomEvent('pos-db-updated'));
     });
 
@@ -577,7 +586,7 @@ try {
     const _origSetItem = localStorage.setItem.bind(localStorage);
     localStorage.setItem = function(key, value) {
         _origSetItem(key, value);
-        if (!window._networkSyncing) {
+        if (!window._networkSyncing && !_localOnlyStorageKeys.has(String(key || ''))) {
             const str = String(value);
             if (str.length > MAX_UDP_PAYLOAD) {
                 scheduleChunkedLocalStorageSync(key, str);
@@ -591,7 +600,7 @@ try {
     const _origRemoveItem = localStorage.removeItem.bind(localStorage);
     localStorage.removeItem = function(key) {
         _origRemoveItem(key);
-        if (!window._networkSyncing) {
+        if (!window._networkSyncing && !_localOnlyStorageKeys.has(String(key || ''))) {
             _lsSyncPending.set(key, null);
             scheduleLsSyncFlush();
         }
@@ -1038,25 +1047,21 @@ document.addEventListener('DOMContentLoaded', () => {
 window.syncGlobalSettings = function() {
     const saved = localStorage.getItem('restaurant_settings');
 
-    // الافتراضي: شعار Mister Casher واسمه
+    // الافتراضي: شعار Mister Smart واسمه
     const DEFAULT_LOGO = '2222.png';
-    const DEFAULT_NAME = 'Mister Casher';
+    const DEFAULT_NAME = 'Mister Smart';
 
     if (saved) {
         try {
             const data = JSON.parse(saved);
-            try {
-                const { ipcRenderer } = require('electron');
-                ipcRenderer.invoke('firebase-sync-restaurant-settings', data).catch(() => {});
-            } catch (_) {}
 
             // تحديد شعار العرض: إذا كان الشعار base64 أو مسار مختلف عن الافتراضي → مطعم
             const logoSrc = (data.logo && data.logo !== '2222.png' && data.logo !== '1(1).png')
                 ? data.logo
                 : DEFAULT_LOGO;
 
-            // تحديد اسم العرض: إذا أدخل المستخدم اسم مطعم حقيقي → استخدمه
-            const isCustomName = data.name && data.name !== 'Mister Casher';
+            // تحديد اسم العرض: إذا أدخل المستخدم اسم مطعم حقيقي → استخدمه (مع التوافق الخلفي مع الاسم القديم)
+            const isCustomName = data.name && data.name !== 'Mister Smart' && data.name !== 'Mister Casher' && data.name !== 'مطابخ ومحائذ Mister Casher';
             const displayName = isCustomName ? data.name : DEFAULT_NAME;
 
             // 1. تحديث شعار واسم الشريط الجانبي (عام)
@@ -1108,7 +1113,7 @@ window.syncGlobalSettings = function() {
             console.error('Settings parse error', e);
         }
     } else {
-        // لا توجد إعدادات → استخدم شعار Mister Casher الرسمي
+        // لا توجد إعدادات → استخدم شعار Mister Smart الرسمي
         const sideLogos = document.querySelectorAll('.restaurant-logo');
         sideLogos.forEach(img => { img.src = DEFAULT_LOGO; });
 
@@ -1562,7 +1567,7 @@ function showSyncWizard(ipcRenderer) {
     overlay.innerHTML = `
         <div class="sw-logo-area">
             <img src="2222.png" alt="Logo">
-            <h1>Mister Casher POS</h1>
+            <h1>Mister Smart POS</h1>
             <p>إعداد المزامنة مع الشبكة المحلية</p>
         </div>
 
@@ -2137,3 +2142,108 @@ window.mcasherAlert = function(msg) {
         };
     });
 };
+
+// ══════════════════════════════════════════════════════════════════════
+// مؤشر حالة المزامنة السحابية الحي (يظهر في شاشة الكاشير والصفحات الرئيسية)
+// ══════════════════════════════════════════════════════════════════════
+(function initLiveCloudSyncBadge() {
+    if (typeof window === 'undefined' || typeof window.require !== 'function') return;
+    let ipcRenderer;
+    try { ipcRenderer = window.require('electron').ipcRenderer; } catch (_) { return; }
+    if (!ipcRenderer) return;
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const anchor = document.querySelector('.pos-top-actions') || document.querySelector('.header-actions');
+        if (!anchor || document.getElementById('mc-cloud-sync-pill')) return;
+
+        const pill = document.createElement('button');
+        pill.id = 'mc-cloud-sync-pill';
+        pill.type = 'button';
+        pill.style.cssText = 'display:none;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid rgba(148,163,184,.28);background:rgba(15,23,42,.15);color:var(--text-primary,#e2e8f0);font-family:Cairo,sans-serif;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .2s ease;';
+
+        const dot = document.createElement('span');
+        dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:#22c55e;flex-shrink:0;';
+        const label = document.createElement('span');
+        label.textContent = 'متزامن';
+        pill.append(dot, label);
+
+        anchor.insertBefore(pill, anchor.firstChild);
+
+        const renderState = (snap) => {
+            if (!snap || !snap.configured) {
+                pill.style.display = 'none';
+                return;
+            }
+            pill.style.display = 'inline-flex';
+            const outbox = snap.outbox || {};
+            const pending = Number(outbox.pending) || 0;
+            const failed = Number(outbox.failed) || 0;
+            const peers = Array.isArray(snap.peerDevices) ? snap.peerDevices : [];
+            const syncedPeers = peers.filter((p) => p.verifiedSynced).length;
+            const lastAt = snap.lastVerifiedAt || snap.lastSuccessfulSyncAt;
+            const lastTime = lastAt ? new Date(lastAt).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' }) : '—';
+
+            if (snap.pendingAlert || failed > 0) {
+                dot.style.background = '#ef4444';
+                pill.style.borderColor = 'rgba(239,68,68,.55)';
+                pill.style.background = 'rgba(239,68,68,.16)';
+                label.textContent = failed > 0 ? `خطأ مزامنة (${failed})` : `معلّق (${pending})`;
+            } else if (!snap.online) {
+                dot.style.background = '#f59e0b';
+                pill.style.borderColor = 'rgba(245,158,11,.5)';
+                pill.style.background = 'rgba(245,158,11,.14)';
+                label.textContent = pending > 0 ? `غير متصل (${pending})` : 'غير متصل';
+            } else if (snap.activePhase && snap.activePhase !== 'idle') {
+                dot.style.background = '#3b82f6';
+                pill.style.borderColor = 'rgba(59,130,246,.5)';
+                pill.style.background = 'rgba(59,130,246,.14)';
+                label.textContent = pending > 0 ? `جارٍ الرفع (${pending})` : 'جارٍ المزامنة…';
+            } else if (pending > 0) {
+                dot.style.background = '#f59e0b';
+                pill.style.borderColor = 'rgba(245,158,11,.45)';
+                pill.style.background = 'rgba(245,158,11,.12)';
+                label.textContent = `قيد الإرسال (${pending})`;
+            } else if (snap.verifiedInSync) {
+                dot.style.background = '#22c55e';
+                pill.style.borderColor = 'rgba(34,197,94,.45)';
+                pill.style.background = 'rgba(34,197,94,.12)';
+                label.textContent = peers.length > 1
+                    ? (snap.allDevicesSynced ? `متزامن (${syncedPeers}/${peers.length})` : `متزامن · أجهزة (${syncedPeers}/${peers.length})`)
+                    : 'متزامن';
+            } else {
+                dot.style.background = '#38bdf8';
+                pill.style.borderColor = 'rgba(56,189,248,.4)';
+                pill.style.background = 'rgba(56,189,248,.12)';
+                label.textContent = 'متصل';
+            }
+
+            const lines = [
+                `الإصدار المحلي/السحابي: ${Number(snap.localRevision) || 0} / ${Number(snap.serverRevision) || 0}`,
+                `قيد الإرسال: ${pending} · فاشلة: ${failed}`,
+                `آخر تحقق ناجح: ${lastTime}`,
+                peers.length ? `الأجهزة المتزامنة: ${syncedPeers} من ${peers.length}` : '',
+                snap.lastError ? `آخر ملاحظة: ${snap.lastError}` : '',
+                'انقر للتحقق والمزامنة الفورية'
+            ].filter(Boolean);
+            pill.title = lines.join('\n');
+        };
+
+        let syncing = false;
+        pill.addEventListener('click', async () => {
+            if (syncing) return;
+            syncing = true;
+            label.textContent = 'جارٍ التحقق…';
+            try {
+                const res = await ipcRenderer.invoke('cloud-sync-now');
+                if (res && res.verified) renderState(res.verified);
+                else if (res && res.status) renderState(res.status);
+            } catch (_) {
+            } finally {
+                syncing = false;
+            }
+        });
+
+        ipcRenderer.on('cloud-sync-state-changed', (_ev, snap) => renderState(snap));
+        ipcRenderer.invoke('cloud-sync-diagnostics').then(renderState).catch(() => {});
+    });
+})();

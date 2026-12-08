@@ -872,7 +872,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (sysSet) {
             try {
                 const s = JSON.parse(sysSet);
-                const displayName = (s.name && s.name !== 'Mister Casher' && s.name !== 'Mister Casher') ? s.name : 'Mister Casher';
+                const isDefaultName = !s.name || s.name === 'Mister Smart' || s.name === 'Mister Casher' || s.name === 'مطابخ ومحائذ Mister Casher';
+                const displayName = isDefaultName ? 'Mister Smart' : s.name;
                 const shiftNameEl = document.getElementById('shift-res-name');
                 if (shiftNameEl) shiftNameEl.innerText = displayName;
                 const shiftLogoEl = document.getElementById('shift-logo');
@@ -1120,7 +1121,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             try {
                 const s = JSON.parse(sysSet);
                 // اسم المطعم
-                const displayName = (s.name && s.name !== 'Mister Casher' && s.name !== 'Mister Casher') ? s.name : 'Mister Casher';
+                const isDefaultName = !s.name || s.name === 'Mister Smart' || s.name === 'Mister Casher' || s.name === 'مطابخ ومحائذ Mister Casher';
+                const displayName = isDefaultName ? 'Mister Smart' : s.name;
                 document.getElementById('day-res-name').innerText = displayName;
                 // شعار المطعم
                 const dayLogoEl = document.getElementById('day-logo');
@@ -1556,13 +1558,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         // Get restaurant settings
         const sysSet = localStorage.getItem('restaurant_settings');
-        let restName = 'Mister Casher';
+        let restName = 'Mister Smart';
         let logoBase64 = '';
         
         if (sysSet) {
             try {
                 const s = JSON.parse(sysSet);
-                if (s.name) restName = s.name;
+                if (s.name && s.name !== 'Mister Casher' && s.name !== 'مطابخ ومحائذ Mister Casher') restName = s.name;
                 
                 // Convert logo to base64
                 if (s.logo && s.logo.startsWith('data:')) {
@@ -1933,13 +1935,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         // Get restaurant settings
         const sysSet = localStorage.getItem('restaurant_settings');
-        let restName = 'Mister Casher';
+        let restName = 'Mister Smart';
         let logoBase64 = '';
         
         if (sysSet) {
             try {
                 const s = JSON.parse(sysSet);
-                if (s.name) restName = s.name;
+                if (s.name && s.name !== 'Mister Casher' && s.name !== 'مطابخ ومحائذ Mister Casher') restName = s.name;
                 
                 // Convert logo to base64
                 if (s.logo && s.logo.startsWith('data:')) {

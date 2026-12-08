@@ -40,6 +40,7 @@ const PAGES_AFTER_LOGIN = [
   'add-item.html',
   'add-category.html',
   'day-closures.html',
+  'promotions.html',
 ];
 
 test.describe.configure({ mode: 'serial' });

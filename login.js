@@ -7,15 +7,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Make sure we are logged out fully when visiting login page
     localStorage.removeItem('currentUser');
-    localStorage.removeItem('cloudEmployeeSession');
-    let localLicenseAccess = false;
-    let cloudEmployeeLogin = false;
-    let localFallbackUser = null;
-    try {
-        const { ipcRenderer } = require('electron');
-        const access = await ipcRenderer.invoke('license-evaluate-access');
-        localLicenseAccess = !!(access && access.ok);
-    } catch (_) {}
 
     // ── تبديل الحساب: قراءة ?switch=username من الـ URL ──────────────────
     const urlParams = new URLSearchParams(window.location.search);
@@ -69,8 +60,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         setTimeout(() => { pwdInp.focus(); }, 100);
     }
 
+    setTimeout(async () => {
+        try {
+            const { ipcRenderer } = require('electron');
+            const access = await ipcRenderer.invoke('license-evaluate-access');
+            if (!access.ok) {
+                const lock = access.lock ? '?lock=' + encodeURIComponent(access.lock) : '';
+                window.location.href = 'activation.html' + lock;
+            }
+        } catch (_) {}
+    }, 0);
+
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
+
+        const adminUser = localStorage.getItem('admin_username') || '';
+        const adminPwd  = localStorage.getItem('admin_pwd') || '';
 
         const uVal = userInp.value.trim();
         const pVal = pwdInp.value.trim();
@@ -84,84 +89,29 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         let authenticatedUser = null;
 
-        if (localLicenseAccess) {
-            const adminUser = localStorage.getItem('admin_username') || '';
-            const adminPwd  = localStorage.getItem('admin_pwd') || '';
-            if (adminUser && adminPwd && uVal === adminUser && pVal === adminPwd) {
-                authenticatedUser = { username: 'المدير العام System Admin', role: 'المدير العام', avatar: 'avatar.svg' };
-            } else {
-                // Keep the existing local SQLite/LAN employee login when this device has a valid local license.
-                try {
-                    const { ipcRenderer } = require('electron');
-                    const auth = await ipcRenderer.invoke('auth-employee-login', { username: uVal, password: pVal });
-                    if (auth && auth.success && auth.employee) {
-                        const localUser = {
-                            username: auth.employee.name,
-                            role: auth.employee.role,
-                            avatar: auth.employee.avatar || 'avatar.svg',
-                            empId: auth.employee.id
-                        };
-                        if (auth.employee.firebaseUid) localFallbackUser = localUser;
-                        else authenticatedUser = localUser;
-                    }
-                } catch (err) {
-                    console.error('Login DB Error:', err);
-                }
-            }
-        }
-
-        if (!authenticatedUser && !isSwitchMode && window.api && typeof window.api.signInFirebaseEmployee === 'function') {
+        if (adminUser && adminPwd && uVal === adminUser && pVal === adminPwd) {
+            authenticatedUser = { username: 'المدير العام System Admin', role: 'المدير العام', avatar: 'avatar.svg' };
+        } else {
+            // Ensure Database Auth for Staff
             try {
-                const cloudAuth = await window.api.signInFirebaseEmployee({ username: uVal, password: pVal });
-                if (cloudAuth && cloudAuth.success && cloudAuth.employee) {
-                    cloudEmployeeLogin = true;
+                const { ipcRenderer } = require('electron');
+                const auth = await ipcRenderer.invoke('auth-employee-login', { username: uVal, password: pVal });
+                if (auth && auth.success && auth.employee) {
                     authenticatedUser = {
-                        username: cloudAuth.employee.name || uVal,
-                        role: cloudAuth.employee.role || 'cashier',
-                        avatar: 'avatar.svg',
-                        empId: cloudAuth.employee.id || ''
+                        username: auth.employee.name,
+                        role: auth.employee.role,
+                        avatar: auth.employee.avatar || 'avatar.svg',
+                        empId: auth.employee.id
                     };
-                } else if (cloudAuth && !['invalid_credentials', 'too_many_attempts', 'network_error', 'auth_service_unavailable'].includes(cloudAuth.code)) {
-                    const messages = {
-                        device_approval_pending: 'تم إرسال طلب اعتماد هذا الجهاز إلى مدير المطعم. بعد الموافقة، سجّل الدخول مرة أخرى.',
-                        device_request_denied: 'تعذر إرسال طلب اعتماد الجهاز؛ تحقق من اتصال الإنترنت وصلاحيات Firebase.',
-                        device_request_failed: 'لم نتمكن من إرسال طلب اعتماد الجهاز. حاول مرة أخرى بعد قليل.',
-                        device_request_already_exists: 'يوجد طلب اعتماد سابق لهذا الجهاز. راجع مدير المطعم.',
-                        device_limit_reached: 'اكتمل عدد الأجهزة المسموح به لهذا المطعم. تواصل مع جهة إصدار الترخيص لزيادة العدد.',
-                        restaurant_license_inactive: 'ترخيص المطعم منتهٍ أو موقوف. لا يمكن تسجيل الدخول من جهاز جديد.',
-                        restaurant_license_missing: 'لم يتم العثور على ترخيص المطعم المرتبط بهذا الحساب.',
-                        restaurant_license_missing_or_inactive: 'ترخيص المطعم غير موجود أو غير نشط.',
-                        employee_disabled: 'تم إيقاف حساب هذا الموظف.',
-                        employee_not_provisioned: 'هذا الحساب غير مرتبط بمطعم. اطلب من مدير المطعم إنشاء الحساب من لوحة الموظفين.',
-                        employee_membership_missing: 'تعذر العثور على عضوية الموظف في المطعم.',
-                        restaurant_binding_invalid: 'ربط حساب الموظف بترخيص المطعم غير صحيح. تواصل مع الدعم.',
-                        device_enrollment_denied: 'رفضت قواعد أمان Firebase تسجيل هذا الجهاز. تحقق من نشر قواعد Firestore الصحيحة.',
-                        device_counter_missing: 'عداد أجهزة المطعم غير مهيأ. يجب تهيئته من جهاز المدير.',
-                        device_disabled: 'هذا الجهاز مسجل لكنه موقوف.',
-                        device_already_claimed: 'معرّف هذا الجهاز مرتبط بحساب آخر.',
-                        firestore_permission_denied: 'لا تسمح قواعد Firestore بالوصول. لم يتم اعتماد قواعد التسجيل التلقائي بعد.'
-                    };
-                    btnSubmit.innerHTML = origHTML;
-                    btnSubmit.style.pointerEvents = 'auto';
-                    errBox.style.display = 'block';
-                    errBox.textContent = messages[cloudAuth.code] || 'تعذر إكمال تسجيل الدخول السحابي: ' + String(cloudAuth.code || 'unknown');
-                    pwdInp.value = '';
-                    return;
-                } else if (cloudAuth && ['network_error', 'auth_service_unavailable'].includes(cloudAuth.code) && localFallbackUser && localLicenseAccess) {
-                    // Previously licensed LAN/offline devices keep their local login during an outage.
-                    authenticatedUser = localFallbackUser;
                 }
-            } catch (cloudError) {
-                console.warn('Firebase sign-in fallback unavailable:', cloudError && cloudError.message);
-                if (localFallbackUser && localLicenseAccess) authenticatedUser = localFallbackUser;
+            } catch (err) {
+                console.error('Login DB Error:', err);
             }
         }
 
         if (authenticatedUser) {
             setTimeout(() => {
                 localStorage.setItem('currentUser', JSON.stringify(authenticatedUser));
-                if (cloudEmployeeLogin) localStorage.setItem('cloudEmployeeSession', '1');
-                else localStorage.removeItem('cloudEmployeeSession');
                 // نظّف الـ URL من معامل switch عند النجاح
                 window.location.href = 'index.html';
             }, 800);

@@ -1,5 +1,4 @@
 // ✅ staff.js — HR Module fully connected to pos_database.json (Premium Full-Page Design)
-const nodePath = require('path');
 const fmt = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const curSym = () => (window.MisterCasherCurrency ? MisterCasherCurrency.getConfig().symbol : 'ر.س');
 const xfNum = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.formatNumber(n) : fmt(n));
@@ -361,6 +360,8 @@ const statusConfig = {
 const EMP_PAGE_SIZE = 24;
 let empCurrentPage = 1;
 let _empSearchTimer;
+let staffDataReady = false;
+let pendingStaffView = null;
 window.showView = function (viewId, navId) {
     // Close any active modals when switching views to prevent focus traps or blocking overlays
     document.querySelectorAll('.modal-overlay.active').forEach(m => closeHrModal(m));
@@ -374,6 +375,13 @@ window.showView = function (viewId, navId) {
     }
 
     if (navId) document.getElementById(navId)?.classList.add('active');
+
+    // Navigation is available while the employee/payroll slices are still loading.
+    // Defer only the data-dependent rendering, then render the selected view after init.
+    if (!staffDataReady) {
+        pendingStaffView = { viewId, navId };
+        return;
+    }
 
     if (viewId === 'view-employees') renderEmployees();
     if (viewId === 'view-payroll') renderPayroll();
@@ -412,6 +420,21 @@ window.showView = function (viewId, navId) {
     }
 };
 
+// Bind the sidebar before the asynchronous database reads in DOMContentLoaded.
+// Otherwise a slow HR slice leaves every sidebar link inert during initialization.
+[
+    ['nav-employees', 'view-employees'],
+    ['nav-new-emp', 'view-add-employee'],
+    ['nav-payroll', 'view-payroll'],
+    ['nav-vouchers', 'view-vouchers'],
+    ['nav-deductions', 'view-deductions'],
+].forEach(([navId, viewId]) => {
+    document.getElementById(navId)?.addEventListener('click', (event) => {
+        event.preventDefault();
+        window.showView(viewId, navId);
+    });
+});
+
 window.switchProTab = function (tabId, btn) {
     document.querySelectorAll('.ptab-content').forEach(c => c.classList.remove('active'));
     document.querySelectorAll('.ptab-btn').forEach(b => b.classList.remove('active'));
@@ -430,32 +453,9 @@ if (photoInput) {
         if (!file) return;
         const reader = new FileReader();
         reader.onload = function (evt) {
-            const image = new Image();
-            image.onload = function () {
-                const maxDimension = 256;
-                const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
-                const canvas = document.createElement('canvas');
-                canvas.width = Math.max(1, Math.round(image.width * scale));
-                canvas.height = Math.max(1, Math.round(image.height * scale));
-                const context = canvas.getContext('2d');
-                if (!context) return;
-                context.drawImage(image, 0, 0, canvas.width, canvas.height);
-                let compressed = canvas.toDataURL('image/jpeg', 0.58);
-                if (compressed.length > 180000) compressed = canvas.toDataURL('image/jpeg', 0.42);
-                if (compressed.length > 220000) {
-                    alert('الصورة كبيرة جداً بعد الضغط. اختر صورة أصغر.');
-                    photoInput.value = '';
-                    return;
-                }
-                currentAvatarBase64 = compressed;
-                photoPreview.src = currentAvatarBase64;
-                photoPreview.style.display = 'block';
-            };
-            image.onerror = function () {
-                alert('تعذر قراءة الصورة. اختر ملف صورة صالحاً.');
-                photoInput.value = '';
-            };
-            image.src = evt.target.result;
+            currentAvatarBase64 = evt.target.result;
+            photoPreview.src = currentAvatarBase64;
+            photoPreview.style.display = 'block';
         };
         reader.readAsDataURL(file);
     });
@@ -1305,6 +1305,7 @@ document.getElementById('form-new-emp')?.addEventListener('submit', async (e) =>
         submitBtn.innerHTML = '<i class="ph ph-spinner ph-spin"></i> جاري الحفظ...';
     }
 
+    let employeeSaved = false;
     try {
         const editId = e.target.dataset.editId;
         const empData = {
@@ -1326,54 +1327,10 @@ document.getElementById('form-new-emp')?.addEventListener('submit', async (e) =>
             status: 'active',
             avatar: currentAvatarBase64
         };
-
-        if (!editId && (empData.username || empData.password)) {
-            if (!empData.username || !empData.password) {
-                throw new Error('يجب إدخال اسم المستخدم وكلمة المرور معاً لإنشاء حساب سحابي.');
-            }
-            if (empData.password.length < 6) {
-                throw new Error('كلمة مرور حساب Firebase يجب ألا تقل عن 6 أحرف.');
-            }
-            if (!window.api || typeof window.api.provisionFirebaseEmployee !== 'function') {
-                throw new Error('خدمة إنشاء الحسابات السحابية غير متاحة في هذه النسخة.');
-            }
-            const jobText = String(empData.role || '').toLowerCase();
-            const cloudRole = /مطبخ|طباخ|تحضير/.test(jobText) ? 'kitchen'
-                : /مخزن|مستودع|مخزون/.test(jobText) ? 'inventory'
-                : 'cashier';
-            let roleDefinitions = [];
-            try { roleDefinitions = JSON.parse(localStorage.getItem('system_roles') || '[]'); } catch (_) {}
-            const roleDefinition = roleDefinitions.find(r => r && r.name === empData.role);
-            const rolePermissions = roleDefinition && roleDefinition.perms && typeof roleDefinition.perms === 'object'
-                ? roleDefinition.perms : {};
-            const cloudResult = await window.api.provisionFirebaseEmployee({
-                username: empData.username,
-                password: empData.password,
-                name: empData.name,
-                role: cloudRole,
-                localRoleName: empData.role,
-                permissions: rolePermissions,
-                localEmployeeId: empData.id
-            });
-            if (!cloudResult || !cloudResult.success) {
-                const messages = {
-                    system_admin_required: 'إنشاء الحسابات السحابية متاح من جلسة المدير العام فقط.',
-                    service_account_not_installed_on_manager_device: 'ملف ربط Firebase غير موجود في جهاز المدير.',
-                    username_already_exists: 'اسم المستخدم مستخدم بالفعل في Firebase.',
-                    invalid_employee_account_data: 'بيانات الحساب غير مكتملة أو كلمة المرور قصيرة.',
-                    restaurant_license_missing_or_inactive: 'ترخيص المطعم غير موجود أو منتهٍ أو موقوف. راجع جهة إصدار الترخيص.',
-                    device_limit_reached: 'اكتمل عدد الأجهزة المحدد في ترخيص المطعم. لا يمكن تهيئة جهاز المدير على هذا الترخيص.',
-                    manager_cloud_bootstrap_failed: 'تعذر تهيئة حساب المدير السحابي. تحقق من إعداد جهاز المدير واتصاله.'
-                };
-                throw new Error(messages[cloudResult && (cloudResult.code || cloudResult.detail)] || 'تعذر إنشاء حساب الموظف في Firebase. لم يتم حفظ ملف الموظف محلياً.');
-            }
-            empData.firebaseUid = cloudResult.uid;
-            empData.cloudAccountStatus = 'active';
+        const createCloudInvite = document.getElementById('ne-cloud-invite')?.checked === true;
+        if (createCloudInvite && (!empData.username || !empData.password)) {
+            throw new Error('لإنشاء دعوة سحابية، أدخل اسم المستخدم وكلمة المرور للموظف أولاً.');
         }
-
-        // Password is used only for Firebase Auth provisioning; never persist it in SQLite.
-        if (empData.password) delete empData.password;
-        if (empData.passwordHash) delete empData.passwordHash;
 
         if (editId) {
             const idx = db.employees.findIndex(e => e.id === editId);
@@ -1382,10 +1339,36 @@ document.getElementById('form-new-emp')?.addEventListener('submit', async (e) =>
             db.employees.push(empData);
         }
 
-        await persistDb();
+        const saved = await persistDb();
+        if (!saved) throw new Error('لم تؤكد قاعدة البيانات حفظ التغييرات. راجع سجل التطبيق لمعرفة سبب رفض الكتابة.');
+        employeeSaved = true;
+
+        // إنشاء دعوة سحابية اختيارياً بعد حفظ الحساب ومزامنة بيانات اعتماده أولاً.
+        // اعتماد الجهاز يبقى للمطعم؛ لا يتم ربط الجهاز بحساب الموظف.
+        let cloudInviteNotice = '';
+        if (createCloudInvite) {
+            try {
+                const { ipcRenderer } = window.require('electron');
+                const syncResult = await ipcRenderer.invoke('cloud-sync-now');
+                if (!syncResult || syncResult.success !== true) {
+                    throw new Error(syncResult && syncResult.error || 'تعذرت مزامنة حساب الموظف إلى الخادم.');
+                }
+                const invitation = await ipcRenderer.invoke('cloud-create-employee-invitation', empData.id);
+                if (!invitation || invitation.success !== true) {
+                    throw new Error(invitation && invitation.error || 'تعذر إنشاء دعوة الموظف.');
+                }
+                const expires = new Date(invitation.expiresAt).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+                cloudInviteNotice = `\n\nرمز دعوة الموظف: ${invitation.code}\nصالح لمرة واحدة حتى ${expires}.\nأرسل الرمز للموظف ليُدخله مع اسم المستخدم وكلمة المرور.`;
+            } catch (inviteError) {
+                console.error('Cloud employee invitation failed after employee save:', inviteError);
+                cloudInviteNotice = '\n\nتم حفظ حساب الموظف، لكن تعذر إنشاء الدعوة السحابية: ' + (inviteError.message || 'خطأ غير معروف') + '\nيمكنك إعادة المحاولة من إعدادات المزامنة السحابية بعد عودة الاتصال.';
+            }
+        }
+
         e.target.reset();
         currentAvatarBase64 = '';
         delete e.target.dataset.editId;
+        if (cloudInviteNotice) alert(cloudInviteNotice);
 
         // تأجيل إعادة التحميل لمنع الشاشة السوداء
         requestAnimationFrame(() => {
@@ -1401,8 +1384,9 @@ document.getElementById('form-new-emp')?.addEventListener('submit', async (e) =>
             });
         });
     } catch (error) {
-        console.error('Error saving employee:', error && error.message);
-        alert(error && error.message ? error.message : 'حدث خطأ أثناء حفظ بيانات الموظف');
+        console.error('Error saving employee:', error);
+        const message = error && error.message ? error.message : 'حدث خطأ غير معروف.';
+        alert((employeeSaved ? 'تم حفظ حساب الموظف، لكن تعذر إكمال العملية.\n' : 'تعذر حفظ بيانات الموظف.\n') + message);
     } finally {
         if (submitBtn) {
             submitBtn.disabled = false;
@@ -2021,7 +2005,7 @@ window.generateVoucher = async function (typeStr) {
                 const titleEl = document.querySelector('#voucher-template .v-right-text h2');
                 const pEls = document.querySelectorAll('#voucher-template .v-right-text p');
                 const logoEl = document.querySelector('#voucher-template .v-center-logo img');
-                if (titleEl && sysSettings.name) titleEl.innerText = sysSettings.name;
+                if (titleEl) titleEl.innerText = (!sysSettings.name || sysSettings.name === 'Mister Casher' || sysSettings.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sysSettings.name;
                 if (pEls[0] && sysSettings.branch) pEls[0].innerText = sysSettings.branch;
                 if (pEls[1] && sysSettings.phone) pEls[1].innerText = sysSettings.phone;
                 if (logoEl && sysSettings.logo && sysSettings.logo !== '2222.png') {
@@ -2287,13 +2271,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         await persistDb();
     }
 
-    // Nav Click Event Listeners
-    document.getElementById('nav-employees')?.addEventListener('click', (e) => { e.preventDefault(); showView('view-employees', 'nav-employees'); });
-    document.getElementById('nav-new-emp')?.addEventListener('click', (e) => { e.preventDefault(); showView('view-add-employee', 'nav-new-emp'); });
-    document.getElementById('nav-payroll')?.addEventListener('click', (e) => { e.preventDefault(); showView('view-payroll', 'nav-payroll'); });
-    document.getElementById('nav-vouchers')?.addEventListener('click', (e) => { e.preventDefault(); showView('view-vouchers', 'nav-vouchers'); });
-    document.getElementById('nav-deductions')?.addEventListener('click', (e) => { e.preventDefault(); showView('view-deductions', 'nav-deductions'); });
-
     document.getElementById('btn-save-cycle-start')?.addEventListener('click', async () => {
         ensurePayrollCycleConfig();
         const inputDay = document.getElementById('payroll-cycle-start-day');
@@ -2422,7 +2399,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    renderEmployees();
+    staffDataReady = true;
+    if (pendingStaffView) {
+        const selected = pendingStaffView;
+        pendingStaffView = null;
+        window.showView(selected.viewId, selected.navId);
+    } else {
+        renderEmployees();
+    }
 
     if (typeof window.registerPosDatabaseRefresh === 'function') {
         window.registerPosDatabaseRefresh(async () => {

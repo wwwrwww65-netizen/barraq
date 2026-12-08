@@ -1,11 +1,12 @@
 const { contextBridge, ipcRenderer: rawIpcRenderer } = require('electron');
 
 const allowedChannels = new Set([
-  'apply-full-sync','apply-full-sync-wizard','app-reload','auth-employee-login',
+  'apply-cloud-settings','apply-full-sync','apply-full-sync-wizard','app-reload','auth-employee-login',
   'broadcast-full-sync','broadcast-lan-factory-reset','check-should-announce',
+  'cloud-create-employee-invitation','cloud-download-snapshot','cloud-enroll-device','cloud-import-local-settings','cloud-join-employee','cloud-link-status','cloud-sync-now','cloud-sync-diagnostics','cloud-sync-state-changed','cloud-upload-snapshot','cloud-get-conflicts','cloud-resolve-conflict',
   'db-append-day-closure','db-file-updated','db-get-categories','db-get-delivery-orders',
   'db-get-inventory','db-get-last-order-meta','db-get-max-order-number','db-get-orders',
-  'db-get-orders-all','db-get-products','db-read','db-read-restaurant-settings','db-read-day-closure-detail',
+  'db-get-orders-all','db-get-products','db-get-promotions','db-save-promotion','db-delete-promotion','db-read','db-read-day-closure-detail',
   'db-read-day-closures','db-read-full','db-read-slice','db-read-ui','db-save-category',
   'db-save-inventory','db-save-order','db-save-product','db-update-order','db-write-full',
   'export-pdf','get-db-path','get-hostname','get-printers','google-drive-auth-start',
@@ -13,7 +14,7 @@ const allowedChannels = new Set([
   'google-drive-restore','google-drive-save-auto','google-drive-status','lan-broadcast-presence',
   'lan-factory-reset-clear-localstorage','lan-peer-seen','lan-sync-hub-ip','license-check-status',
   'license-evaluate-access','license-get-device-id','license-get-info','license-killed',
-  'license-mark-setup-complete','license-peer-rejected','license-refresh-manual',
+  'license-mark-setup-complete','license-peer-rejected','license-refresh-manual','lan-join-restaurant',
   'license-request-extra-devices','license-request-permanent','license-request-upgrade',
   'license-save-ls-trial-blob','license-start-trial','local-disk-auto-backup',
   'local-disk-backup-execute','local-disk-backup-get-settings','local-disk-backup-open-folder',
@@ -23,9 +24,7 @@ const allowedChannels = new Set([
   'restore-backup-execute','restore-backup-get-info','restore-local-storage','update-restaurant-info',
   'wa-authenticated','wa-check-status','wa-debug-log','wa-disconnect','wa-disconnected',
   'wa-qr','wa-ready','wa-refresh','wa-send-message','wa-send-result','wa-show-window',
-  'zatca-init','zatca-onboard','safe-app-image-read','shell-open-external',
-  'sync-outbox-status','sync-outbox-pending','sync-outbox-ack','sync-outbox-retry','sync-cloud-status','sync-cloud-now',
-  'firebase-auth-status','firebase-admin-status','firebase-admin-provision-employee','firebase-admin-list-device-requests','firebase-admin-approve-device','firebase-admin-reject-device','firebase-employee-sign-in','firebase-device-enrollment-status','firebase-device-enrollment-request','firebase-sync-restaurant-settings'
+  'zatca-init','zatca-onboard','safe-app-image-read','shell-open-external'
 ]);
 
 function assertChannel(channel) {
@@ -80,6 +79,14 @@ function safeRequire(moduleName) {
 }
 
 const api = Object.freeze({
+  enrollCloudDevice: (endpoint, licenseKey) => ipcRenderer.invoke('cloud-enroll-device', { endpoint, licenseKey }),
+  getCloudLinkStatus: () => ipcRenderer.invoke('cloud-link-status'),
+  getCloudSyncDiagnostics: () => ipcRenderer.invoke('cloud-sync-diagnostics'),
+  syncCloudNow: () => ipcRenderer.invoke('cloud-sync-now'),
+  uploadCloudSnapshot: () => ipcRenderer.invoke('cloud-upload-snapshot'),
+  downloadCloudSnapshot: () => ipcRenderer.invoke('cloud-download-snapshot'),
+  getCloudConflicts: () => ipcRenderer.invoke('cloud-get-conflicts'),
+  resolveCloudConflict: (conflictId, choice) => ipcRenderer.invoke('cloud-resolve-conflict', conflictId, choice),
   saveOrder: (data) => ipcRenderer.invoke('db-save-order', data),
   getOrders: () => ipcRenderer.invoke('db-get-orders'),
   saveProduct: (product) => ipcRenderer.invoke('db-save-product', product),
@@ -88,19 +95,7 @@ const api = Object.freeze({
   saveInventoryItem: (item) => ipcRenderer.invoke('db-save-inventory', item),
   printReceipt: (html) => ipcRenderer.invoke('print-receipt', html),
   readLocalImage: (filePath) => ipcRenderer.invoke('safe-app-image-read', String(filePath || '')),
-  getSyncOutboxStatus: () => ipcRenderer.invoke('sync-outbox-status'),
-  getPendingSyncEvents: (limit) => ipcRenderer.invoke('sync-outbox-pending', limit),
-  acknowledgeSyncEvents: (eventIds) => ipcRenderer.invoke('sync-outbox-ack', eventIds),
-  retrySyncEvent: (eventId, reason) => ipcRenderer.invoke('sync-outbox-retry', eventId, reason),
-  getCloudSyncStatus: () => ipcRenderer.invoke('sync-cloud-status'),
-  syncCloudNow: () => ipcRenderer.invoke('sync-cloud-now'),
-  getFirebaseAuthStatus: () => ipcRenderer.invoke('firebase-auth-status'),
-  getFirebaseAdminStatus: () => ipcRenderer.invoke('firebase-admin-status'),
-  provisionFirebaseEmployee: (employee) => ipcRenderer.invoke('firebase-admin-provision-employee', employee),
-  listFirebaseDeviceRequests: () => ipcRenderer.invoke('firebase-admin-list-device-requests'),
-  approveFirebaseDevice: (requestId) => ipcRenderer.invoke('firebase-admin-approve-device', requestId),
-  rejectFirebaseDevice: (requestId) => ipcRenderer.invoke('firebase-admin-reject-device', requestId),
-  signInFirebaseEmployee: (credentials) => ipcRenderer.invoke('firebase-employee-sign-in', credentials)
+  joinRestaurantOverLan: (data) => ipcRenderer.invoke('lan-join-restaurant', data)
 });
 
 contextBridge.exposeInMainWorld('require', safeRequire);

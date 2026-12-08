@@ -14,7 +14,7 @@
     </script>    <script src="demo-mock.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mister Casher - إضافة صنف جديد</title>
+    <title>Mister Smart - إضافة صنف جديد</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="add-item.css">
     <!-- Google Fonts -->
@@ -40,8 +40,8 @@
         <!-- Sidebar -->
         <aside class="sidebar">
             <div class="logo">
-                <img src="2222.png" alt="شعار Mister Casher" class="restaurant-logo">
-                <span>Mister Casher <span class="highlight">POS</span></span>
+                <img src="2222.png" alt="شعار Mister Smart" class="restaurant-logo">
+                <span>Mister Smart <span class="highlight">POS</span></span>
             </div>
             
             <nav class="nav-menu">
@@ -110,7 +110,7 @@
                                     <label>سعر البيع (شامل الضريبة) <span class="required">*</span></label>
                                     <div class="input-with-icon">
                                         <i class="ph ph-currency-circle-dollar"></i>
-                                        <input type="number" class="input-modern" placeholder="0.00" step="any">
+                                        <input type="number" id="item-sale-price" class="input-modern" placeholder="0.00" step="any">
                                         <span class="currency-tag js-cur-sym">ر.س</span>
                                     </div>
                                 </div>
@@ -118,10 +118,27 @@
                                     <label>التكلفة التقديرية <span class="tooltip"><i class="ph ph-question"></i></span></label>
                                     <div class="input-with-icon">
                                         <i class="ph ph-calculator"></i>
-                                        <input type="number" class="input-modern" placeholder="0.00" step="any">
+                                        <input type="number" id="item-cost" class="input-modern" placeholder="0.00" step="any">
                                         <span class="currency-tag js-cur-sym">ر.س</span>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <div class="form-card">
+                            <h3 class="card-title-small"><i class="ph ph-tag"></i> خصم خاص بهذا الصنف</h3>
+                            <p style="color:var(--text-muted);font-size:12px;margin-bottom:12px;">يمكن تحديد خصم دائم أو لفترة زمنية. إذا وُجد عرض عام أكبر، سيُطبّق الخصم الأعلى فقط دون جمع الخصومات.</p>
+                            <div class="toggle-setting">
+                                <div class="setting-info"><h4>تفعيل خصم الصنف</h4><p>يظهر السعر المخفّض تلقائياً في نقطة البيع.</p></div>
+                                <label class="switch"><input type="checkbox" id="product-discount-enabled"><span class="slider round"></span></label>
+                            </div>
+                            <div class="form-group-row" style="margin-top:12px;">
+                                <div class="form-group"><label for="product-discount-type">طريقة الخصم</label><select id="product-discount-type" class="input-modern"><option value="percentage">نسبة مئوية (%)</option><option value="fixed_price">سعر بيع مخفّض</option></select></div>
+                                <div class="form-group"><label for="product-discount-value">قيمة الخصم / السعر</label><input type="number" id="product-discount-value" class="input-modern" min="0.01" step="0.01" placeholder="مثال: 10"></div>
+                            </div>
+                            <div class="form-group-row">
+                                <div class="form-group"><label for="product-discount-start">بداية الخصم (اختياري)</label><input type="datetime-local" id="product-discount-start" class="input-modern"></div>
+                                <div class="form-group"><label for="product-discount-end">نهاية الخصم (اختياري)</label><input type="datetime-local" id="product-discount-end" class="input-modern"></div>
                             </div>
                         </div>
 
@@ -185,7 +202,7 @@
                                     <p>هل الصنف متاح للبيع حالياً في الكاشير والتطبيقات؟</p>
                                 </div>
                                 <label class="switch">
-                                    <input type="checkbox" checked>
+                                    <input type="checkbox" id="item-is-active-toggle" checked>
                                     <span class="slider round"></span>
                                 </label>
                             </div>

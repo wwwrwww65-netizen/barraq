@@ -1,148 +1,132 @@
 /**
- * Firestore — مجموعتا Licenses و Activation_Requests
- * يتطلب: firebase-service-account.json في userData أو جذر المشروع
+ * توثيق التراخيص وطلبات التفعيل عبر الخادم السحابي الخاص بالنظام (mr-smart.basmasoft.com:8443)
+ * تم الاستغناء عن Firebase Admin وملف firebase-service-account.json لحماية المفاتيح السرية.
  */
-const fs = require('fs');
-const path = require('path');
-const { COL_LICENSES, COL_ACTIVATION_REQUESTS } = require('./constants');
+const http = require('http');
+const https = require('https');
+const { CLOUD_LICENSE_ENDPOINT } = require('./constants');
 
-let admin = null;
-let db = null;
-let initError = null;
+function getEndpoint() {
+  const raw = process.env.MISTER_CASHER_CLOUD_ENDPOINT || CLOUD_LICENSE_ENDPOINT || 'https://mr-smart.basmasoft.com:8443';
+  const url = new URL(String(raw).trim());
+  if (url.hostname.toLowerCase() === 'mr-smart.basmasoft.com' && !url.port) url.port = '8443';
+  return url.toString().replace(/\/+$/, '');
+}
 
-function findServiceAccountPath(app) {
-  const candidates = [];
-  if (app) {
-    candidates.push(path.join(app.getPath('userData'), 'firebase-service-account.json'));
+function requestServer(route, method = 'GET', payload = undefined) {
+  let url;
+  try {
+    url = new URL(route, getEndpoint());
+  } catch (e) {
+    return Promise.reject(new Error('عنوان خادم التراخيص غير صالح'));
   }
-  candidates.push(path.join(__dirname, '..', 'firebase-service-account.json'));
-  candidates.push(path.join(process.cwd(), 'firebase-service-account.json'));
-  for (const p of candidates) {
-    if (fs.existsSync(p)) return p;
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
+    return Promise.reject(new Error('يجب استخدام HTTPS للاتصال بخادم التراخيص'));
   }
+  const raw = payload === undefined ? null : Buffer.from(JSON.stringify(payload), 'utf8');
+  const transport = url.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = transport.request(
+      url,
+      {
+        method,
+        headers: {
+          accept: 'application/json',
+          ...(raw ? { 'content-type': 'application/json', 'content-length': raw.length } : {}),
+        },
+        timeout: 15000,
+      },
+      (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on('data', (c) => {
+          size += c.length;
+          if (size > 5 * 1024 * 1024) req.destroy(new Error('استجابة خادم التراخيص كبيرة جداً'));
+          else chunks.push(c);
+        });
+        res.on('end', () => {
+          let body = {};
+          try {
+            body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          } catch (_) {}
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            return reject(
+              Object.assign(new Error(body.error || `HTTP ${res.statusCode}`), {
+                statusCode: res.statusCode,
+                details: body,
+              })
+            );
+          }
+          resolve(body);
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('انتهت مهلة الاتصال بخادم التراخيص')));
+    req.on('error', reject);
+    if (raw) req.write(raw);
+    req.end();
+  });
+}
+
+function findServiceAccountPath() {
   return null;
 }
 
-function initFirebase(app) {
-  if (db) return { ok: true, db };
-  if (initError) return { ok: false, error: initError };
+function initFirebase() {
+  return { ok: true, db: null };
+}
 
+function serializePatchDates(data) {
+  if (!data || typeof data !== 'object') return {};
+  const copy = { ...data };
+  if (copy.trialStartedAt instanceof Date) copy.trialStartedAt = copy.trialStartedAt.getTime();
+  if (copy.trialEndsAt instanceof Date) copy.trialEndsAt = copy.trialEndsAt.getTime();
+  if (copy.createdAt instanceof Date) copy.createdAt = copy.createdAt.getTime();
+  if (copy.updatedAt instanceof Date) copy.updatedAt = copy.updatedAt.getTime();
+  return copy;
+}
+
+async function createActivationRequest(_app, data) {
+  const payload = serializePatchDates(data);
+  const res = await requestServer('/v1/licenses/activation-requests', 'POST', payload);
+  return res.id || '';
+}
+
+async function getLicenseByDeviceId(_app, deviceId) {
+  const cleanId = String(deviceId || '').trim();
+  if (!cleanId) return null;
+  const res = await requestServer(`/v1/licenses/by-device?deviceId=${encodeURIComponent(cleanId)}`, 'GET');
+  if (!res || !res.found || !res.license) return null;
+  return res.license;
+}
+
+async function getLicenseByDocId(_app, docId) {
+  const cleanId = String(docId || '').trim();
+  if (!cleanId) return null;
+  const res = await requestServer(`/v1/licenses/${encodeURIComponent(cleanId)}`, 'GET');
+  if (!res || !res.found || !res.license) return null;
+  return res.license;
+}
+
+async function upsertLicenseForHub(_app, hubDeviceId, patch) {
+  const payload = { ...serializePatchDates(patch), hubDeviceId: String(hubDeviceId || '').trim() };
+  const res = await requestServer('/v1/licenses/hub-upsert', 'POST', payload);
+  return res.id || (res.license && res.license.id) || '';
+}
+
+async function syncLinkedDevicesToLicense(_app, hubDeviceId, linkedDevices) {
+  const cleanId = String(hubDeviceId || '').trim();
+  if (!cleanId) return false;
   try {
-    admin = require('firebase-admin');
+    await requestServer('/v1/licenses/linked-devices', 'POST', {
+      hubDeviceId: cleanId,
+      linkedDevices: Array.isArray(linkedDevices) ? linkedDevices : [],
+    });
+    return true;
   } catch (e) {
-    initError = 'firebase-admin غير مثبت. شغّل: npm install firebase-admin';
-    return { ok: false, error: initError };
+    if (e.statusCode === 404) return false;
+    throw e;
   }
-
-  const saPath = findServiceAccountPath(app);
-  if (!saPath) {
-    initError =
-      'ملف firebase-service-account.json غير موجود. انسخه من Firebase Console إلى AppData/baraaq/';
-    return { ok: false, error: initError };
-  }
-
-  try {
-    const serviceAccount = JSON.parse(fs.readFileSync(saPath, 'utf8'));
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
-      });
-    }
-    db = admin.firestore();
-    return { ok: true, db };
-  } catch (e) {
-    initError = e.message;
-    return { ok: false, error: initError };
-  }
-}
-
-function ts() {
-  return admin.firestore.FieldValue.serverTimestamp();
-}
-
-async function createActivationRequest(app, data) {
-  const init = initFirebase(app);
-  if (!init.ok) throw new Error(init.error);
-  const ref = await db.collection(COL_ACTIVATION_REQUESTS).add({
-    ...data,
-    createdAt: ts(),
-    updatedAt: ts(),
-  });
-  return ref.id;
-}
-
-async function getLicenseByDeviceId(app, deviceId) {
-  const init = initFirebase(app);
-  if (!init.ok) throw new Error(init.error);
-
-  // نبحث أولاً بـ hubDeviceId (الحقل المعياري)
-  let snap = await db
-    .collection(COL_LICENSES)
-    .where('hubDeviceId', '==', deviceId)
-    .limit(1)
-    .get();
-
-  // إذا لم نجد، نبحث بـ deviceId (الحقل البديل في Firebase)
-  if (snap.empty) {
-    snap = await db
-      .collection(COL_LICENSES)
-      .where('deviceId', '==', deviceId)
-      .limit(1)
-      .get();
-  }
-
-  if (snap.empty) return null;
-  const doc = snap.docs[0];
-  return { id: doc.id, ...doc.data() };
-}
-
-async function getLicenseByDocId(app, docId) {
-  const init = initFirebase(app);
-  if (!init.ok) throw new Error(init.error);
-  const doc = await db.collection(COL_LICENSES).doc(docId).get();
-  if (!doc.exists) return null;
-  return { id: doc.id, ...doc.data() };
-}
-
-async function upsertLicenseForHub(app, hubDeviceId, patch) {
-  const init = initFirebase(app);
-  if (!init.ok) throw new Error(init.error);
-
-  const existing = await getLicenseByDeviceId(app, hubDeviceId);
-  if (existing) {
-    await db.collection(COL_LICENSES).doc(existing.id).set(
-      { ...patch, hubDeviceId, updatedAt: ts() },
-      { merge: true }
-    );
-    return existing.id;
-  }
-
-  const ref = await db.collection(COL_LICENSES).add({
-    hubDeviceId,
-    status: 'trial',
-    allowedClients: 1,
-    linkedDevices: [],
-    ...patch,
-    createdAt: ts(),
-    updatedAt: ts(),
-  });
-  return ref.id;
-}
-
-async function syncLinkedDevicesToLicense(app, hubDeviceId, linkedDevices) {
-  const init = initFirebase(app);
-  if (!init.ok) throw new Error(init.error);
-  const lic = await getLicenseByDeviceId(app, hubDeviceId);
-  if (!lic) return false;
-  await db.collection(COL_LICENSES).doc(lic.id).set(
-    {
-      linkedDevices,
-      lastDevicesSyncAt: ts(),
-      updatedAt: ts(),
-    },
-    { merge: true }
-  );
-  return true;
 }
 
 async function refreshLicenseFromCloud(app, hubDeviceId) {

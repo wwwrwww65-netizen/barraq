@@ -18,56 +18,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         editingCategory = allCats.find(c => c.id === editId);
     }
 
-    let categoryCoverBase64 = editingCategory && typeof editingCategory.coverImage === 'string'
-        ? editingCategory.coverImage : '';
-    const coverInput = document.querySelector('.primary-upload-zone input[type="file"]');
-    const coverPreview = coverInput && coverInput.closest('.image-upload-zone')
-        ? coverInput.closest('.image-upload-zone').querySelector('.upload-placeholder') : null;
-    if (coverPreview && categoryCoverBase64) {
-        coverPreview.innerHTML = '<img src="' + categoryCoverBase64 + '" alt="غلاف القسم" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;">';
-    }
-    if (coverInput) {
-        coverInput.addEventListener('change', (event) => {
-            const file = event.target.files && event.target.files[0];
-            if (!file) return;
-            if (!file.type || !file.type.startsWith('image/')) {
-                alert('يرجى اختيار ملف صورة صالح.');
-                coverInput.value = '';
-                return;
-            }
-            const reader = new FileReader();
-            reader.onload = (loadEvent) => {
-                const image = new Image();
-                image.onload = () => {
-                    const maxWidth = 1200;
-                    const maxHeight = 400;
-                    const scale = Math.min(1, maxWidth / image.width, maxHeight / image.height);
-                    const canvas = document.createElement('canvas');
-                    canvas.width = Math.max(1, Math.round(image.width * scale));
-                    canvas.height = Math.max(1, Math.round(image.height * scale));
-                    const context = canvas.getContext('2d');
-                    if (!context) return;
-                    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-                    let compressed = canvas.toDataURL('image/jpeg', 0.62);
-                    if (compressed.length > 300000) compressed = canvas.toDataURL('image/jpeg', 0.45);
-                    if (compressed.length > 350000) {
-                        alert('حجم غلاف القسم كبير بعد الضغط. اختر صورة أصغر.');
-                        coverInput.value = '';
-                        return;
-                    }
-                    categoryCoverBase64 = compressed;
-                    if (coverPreview) coverPreview.innerHTML = '<img src="' + compressed + '" alt="غلاف القسم" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;">';
-                };
-                image.onerror = () => {
-                    alert('تعذر قراءة صورة الغلاف.');
-                    coverInput.value = '';
-                };
-                image.src = loadEvent.target.result;
-            };
-            reader.readAsDataURL(file);
-        });
-    }
-
     if(editingCategory) {
         // Update Title & Button
         const titleEl = document.querySelector('h2');
@@ -172,7 +122,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             showApp: showApp,
             order: orderNum,
             printers: selectedPrinters,
-            coverImage: categoryCoverBase64 || null,
             createdAt: editingCategory ? editingCategory.createdAt : Date.now()
         };
 

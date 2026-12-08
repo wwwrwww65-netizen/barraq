@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <script src="page-transition.js"></script>
@@ -15,7 +15,7 @@
     </script>    <script src="demo-mock.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>إعدادات النظام - Mister Casher</title>
+    <title>إعدادات النظام - Mister Smart</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="light-theme-fixes.css">
     <link rel="stylesheet" href="settings.css">
@@ -41,7 +41,7 @@
         <!-- Sidebar Navigation -->
         <aside class="sidebar">
             <div class="logo">
-                <img src="2222.png" alt="Mister Casher" class="restaurant-logo">
+                <img src="2222.png" alt="Mister Smart" class="restaurant-logo">
                 <span>إعدادات <span class="highlight">النظام</span></span>
             </div>
             
@@ -389,27 +389,30 @@
                                                 <span style="font-size: 0.8rem; color: var(--text-muted);" id="lan-status-text">تتم مزامنة الأصناف والمبيعات والفواتير لحظياً</span>
                                             </div>
                                         </div>
+                                        <div class="cloud-status-box" id="cloud-sync-status" style="background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);border-radius:10px;padding:15px;margin-top:18px;display:block;">
+                                            <div style="display:flex;align-items:center;gap:12px;">
+                                                <i class="ph-fill ph-cloud-slash" id="cloud-sync-icon" style="font-size:23px;color:#94a3b8;"></i>
+                                                <div style="flex:1;min-width:0;">
+                                                    <h4 id="cloud-sync-title" style="margin:0;">الربط السحابي غير مكتمل</h4>
+                                                    <span id="cloud-sync-subtitle" style="font-size:.8rem;color:var(--text-muted);">سيظهر الاتصال بعد تفعيل الخدمة وربط الجهاز الرئيسي.</span>
+                                                </div>
+                                                <button type="button" id="cloud-sync-now" class="btn btn-primary" style="white-space:nowrap;">مزامنة الآن</button>
+                                            </div>
+                                            <div id="cloud-sync-counts" style="font-size:.78rem;color:var(--text-muted);margin-top:10px;"></div>
+                                            <div id="cloud-sync-conflicts" style="display:grid;gap:9px;margin-top:12px;"></div>
+                                            <div id="cloud-invite-area" style="display:none;border-top:1px solid rgba(148,163,184,.18);margin-top:14px;padding-top:13px;">
+                                                <label for="cloud-invite-employee" style="display:block;font-size:.82rem;margin-bottom:7px;">إنشاء رمز انضمام لموظف</label>
+                                                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                                    <select id="cloud-invite-employee" class="input-modern" style="flex:1;min-width:180px;"><option value="">اختر الموظف</option></select>
+                                                    <button type="button" id="cloud-invite-create" class="btn btn-primary">إنشاء رمز</button>
+                                                </div>
+                                                <div id="cloud-invite-result" style="display:none;margin-top:10px;padding:10px;border-radius:8px;background:rgba(34,197,94,.08);color:var(--text-primary);font-size:.82rem;"></div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
 
-                                                                    <div class="settings-card" id="firebase-device-approval-card" style="grid-column: 1 / -1;">
-                                        <div class="sc-header">
-                                            <i class="ph-fill ph-devices" style="color:var(--accent-green);"></i>
-                                            <h3>اعتماد أجهزة الموظفين</h3>
-                                        </div>
-                                        <p style="color:var(--text-muted);font-size:0.9rem;margin-bottom:16px;">
-                                            الأجهزة الجديدة لا تدخل إلى بيانات المطعم حتى يوافق المدير على طلبها. الأجهزة المعتمدة سابقاً تستمر بالعمل.
-                                        </p>
-                                        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-                                            <span id="firebase-device-approval-status" style="color:var(--text-muted);font-size:0.85rem;">اضغط تحديث لعرض الطلبات.</span>
-                                            <button type="button" class="btn btn-primary" id="btn-firebase-device-requests-refresh">
-                                                <i class="ph ph-arrows-clockwise"></i> تحديث الطلبات
-                                            </button>
-                                        </div>
-                                        <div id="firebase-device-requests-list" style="display:grid;gap:10px;"></div>
-                                    </div>
-
-<div class="settings-card" style="grid-column: 1 / -1;">
+                                <div class="settings-card" style="grid-column: 1 / -1;">
                                     <div class="sc-header">
                                         <i class="ph-fill ph-hard-drives" style="color: #ea580c;"></i>
                                         <h3>نسخ احتياطي على قرص محلي أو USB</h3>
@@ -571,10 +574,10 @@
                             <div class="settings-grid" style="grid-template-columns: 1fr;">
                                 <div class="settings-card support-hero-card">
                                     <div class="support-logo-wrapper">
-                                        <img src="2222.png" alt="Mister Casher" class="support-logo">
+                                        <img src="2222.png" alt="Mister Smart" class="support-logo">
                                     </div>
                                     
-                                    <h2 class="support-title">نظام مستر كاشير <span class="highlight">Mister Casher</span></h2>
+                                    <h2 class="support-title">نظام مستر سمارت <span class="highlight">Mister Smart</span></h2>
                                     <p class="support-subtitle">
                                         نحن هنا لخدمتكم وضمان سير عملكم بأفضل طريقة ممكنة. يمكنك التواصل معنا عبر قنوات الدعم المباشرة للحصول على المساعدة التقنية أو الاستفسارات.
                                     </p>
@@ -588,19 +591,19 @@
                                             <div class="support-btn-content">
                                                 <h4>دعم واتساب المباشر</h4>
                                                 <p class="support-desc">تواصل فوري مع فريق الدعم</p>
-                                                <p class="support-number" dir="ltr">+967 777 310 606</p>
+                                                <p class="support-number" dir="ltr">+967 780 898 998</p>
                                                 <p class="support-hint">(انقر هنا للتواصل)</p>
                                             </div>
                                         </a>
 
                                         <!-- Email Support -->
-                                        <a href="mailto:Mister.Casher@jeeey.com" id="email-support-link" class="support-action-btn email-btn" target="_blank">
+                                        <a href="mailto:info@basmasoft.com" id="email-support-link" class="support-action-btn email-btn" target="_blank">
                                             <div class="support-icon-circle">
                                                 <i class="ph-fill ph-envelope-simple"></i>
                                             </div>
                                             <div class="support-btn-content">
                                                 <h4>البريد الإلكتروني</h4>
-                                                <p class="support-desc">Mister.Casher@jeeey.com</p>
+                                                <p class="support-desc">info@basmasoft.com</p>
                                                 <p class="support-hint">(انقر هنا للتواصل)</p>
                                             </div>
                                         </a>
@@ -609,7 +612,7 @@
                                     <div class="support-footer">
                                         <p class="support-version">الإصدار الحالي: 2.5.0 Premium</p>
                                         <p class="support-copyright">
-                                            جميع حقوق نظام مستر كاشير محفوظة لدى شركة <span class="highlight-text">جي كم للتسوق الإلكتروني</span> &copy; 2026
+                                            جميع حقوق نظام مستر سمارت محفوظة لدى <span class="highlight-text">بصمة سوفت</span> &copy; 2026
                                         </p>
                                         <div class="support-badges">
                                             <i class="ph ph-shield-check"></i>

@@ -274,7 +274,7 @@
                         <label>اسم المطعم <span class="req">*</span></label>
                         <div class="input-wrap">
                             <i class="ph ph-storefront"></i>
-                            <input type="text" class="form-input" id="inp-name" placeholder="مطعم Mister Casher" required>
+                            <input type="text" class="form-input" id="inp-name" placeholder="مطعم Mister Smart" required>
                         </div>
                         <div class="field-error" id="err-name">يرجى إدخال اسم المطعم</div>
                     </div>
@@ -465,35 +465,13 @@
             if (!file) return;
             const reader = new FileReader();
             reader.onload = (ev) => {
-                const image = new Image();
-                image.onload = () => {
-                    const maxDimension = 512;
-                    const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
-                    const canvas = document.createElement('canvas');
-                    canvas.width = Math.max(1, Math.round(image.width * scale));
-                    canvas.height = Math.max(1, Math.round(image.height * scale));
-                    const context = canvas.getContext('2d');
-                    if (!context) return;
-                    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-                    let compressed = canvas.toDataURL('image/jpeg', 0.62);
-                    if (compressed.length > 300000) compressed = canvas.toDataURL('image/jpeg', 0.45);
-                    if (compressed.length > 350000) {
-                        alert('الشعار كبير جداً بعد الضغط. اختر صورة أصغر.');
-                        logoFile.value = '';
-                        return;
-                    }
-                    base64Logo = compressed;
-                    logoPreview.src = base64Logo;
-                    logoPreview.style.display = 'block';
-                    document.getElementById('logo-placeholder').style.display = 'none';
-                    logoDrop.classList.add('has-img');
-                    document.getElementById('hdr-logo').src = base64Logo;
-                };
-                image.onerror = () => {
-                    alert('تعذر قراءة ملف الشعار.');
-                    logoFile.value = '';
-                };
-                image.src = ev.target.result;
+                base64Logo = ev.target.result;
+                logoPreview.src = base64Logo;
+                logoPreview.style.display = 'block';
+                document.getElementById('logo-placeholder').style.display = 'none';
+                logoDrop.classList.add('has-img');
+                // Live preview in header
+                document.getElementById('hdr-logo').src = base64Logo;
             };
             reader.readAsDataURL(file);
         });

@@ -1,8 +1,8 @@
 {
     "name": "baraaq",
-    "version": "1.0.33",
+    "version": "1.0.36",
     "main": "main.js",
-    "description": "Mister Casher Desktop â€” ظ†ط¸ط§ظ… ظ†ظ‚ط§ط· ط§ظ„ط¨ظٹط¹ ط§ظ„ظ…طھظƒط§ظ…ظ„ ظ„ظ„ظ…ط·ط§ط¹ظ… (Techier)",
+    "description": "Mister Smart Desktop — نظام نقاط البيع المتكامل للمطاعم",
     "scripts": {
         "test": "npm run test:unit",
         "test:unit": "vitest run",
@@ -20,7 +20,7 @@
     "license": "ISC",
     "build": {
         "appId": "com.mistercasher.pos",
-        "productName": "Mister Casher",
+        "productName": "Mister Smart",
         "compression": "store",
         "asar": true,
         "directories": {
@@ -42,7 +42,19 @@
             "!firebase-service-account.example.json",
             "!firebase-debug.log",
             "!scripts/**/*",
-            "!admin-dashboard.html"
+            "!cloud-server/**/*",
+            "!admin-dashboard.html",
+            "!dist-*/**/*",
+            "!dist-security/**/*",
+            "!.codex-*/**/*",
+            "!temp-data/**/*",
+            "!test-env/**/*",
+            "!scratch/**/*",
+            "!mister cacher/**/*",
+            "!MisterCasherPOS_backup_*/**/*",
+            "!build-*.log",
+            "!build-*.err.log",
+            "!*.bak-*"
         ],
         "win": {
             "target": "nsis",

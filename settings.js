@@ -28,22 +28,30 @@ document.addEventListener('DOMContentLoaded', () => {
                     <h2 style="margin-bottom: 10px; font-size: 1.8rem; color: var(--text-primary);">نظام إدارة المطاعم</h2>
                     <p style="color: var(--text-muted); font-size: 1rem; margin-bottom: 30px;">الإصدار الحالي: <span dir="ltr">v1.0.25</span></p>
                     
-                    <div style="background: var(--bg-card-hover); padding: 25px; border-radius: 16px; width: 100%; max-width: 500px; border: 1px solid var(--border-light); margin-bottom: 30px; text-align: right;">
+                    <div style="background: var(--bg-card-hover); padding: 25px; border-radius: 16px; width: 100%; max-width: 540px; border: 1px solid var(--border-light); margin-bottom: 30px; text-align: right;">
                         <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;">
                             <span style="color: var(--text-secondary);"><i class="ph ph-fingerprint"></i> معرّف الجهاز:</span>
                             <strong id="set-license-device-id" dir="ltr" style="user-select: all; font-family: monospace; color: var(--text-primary);">—</strong>
                         </div>
                         <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;">
-                            <span style="color: var(--text-secondary);"><i class="ph ph-star"></i> حالة النسخة:</span>
+                            <span style="color: var(--text-secondary);"><i class="ph ph-star"></i> حالة النسخة / الباقة:</span>
                             <span id="set-license-status" style="font-weight: bold; padding: 4px 12px; border-radius: 20px; background: rgba(59, 130, 246, 0.1); color: var(--accent-blue);">—</span>
                         </div>
                         <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;">
                             <span style="color: var(--text-secondary);"><i class="ph ph-devices"></i> الأجهزة المرتبطة المسموحة:</span>
                             <strong id="set-license-allowed" style="color: var(--text-primary);">—</strong>
                         </div>
-                        <div style="display: flex; justify-content: space-between; display: none;" id="trial-ends-container">
-                            <span style="color: var(--text-secondary);"><i class="ph ph-clock-countdown"></i> انتهاء التجربة:</span>
-                            <strong id="set-license-trial-ends" dir="ltr" style="color: #e74c3c;">—</strong>
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;" id="starts-at-container">
+                            <span style="color: var(--text-secondary);"><i class="ph ph-calendar-check"></i> تاريخ بداية التفعيل:</span>
+                            <strong id="set-license-starts-at" dir="ltr" style="color: var(--text-primary);">—</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;" id="trial-ends-container">
+                            <span style="color: var(--text-secondary);" id="set-license-ends-label"><i class="ph ph-clock-countdown"></i> تاريخ الانتهاء:</span>
+                            <strong id="set-license-trial-ends" dir="ltr" style="color: var(--text-primary);">—</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between;" id="remaining-time-container">
+                            <span style="color: var(--text-secondary);"><i class="ph ph-hourglass-high"></i> المدة المتبقية:</span>
+                            <strong id="set-license-remaining" style="color: var(--accent-blue); font-weight: 800;">—</strong>
                         </div>
                     </div>
 
@@ -51,10 +59,6 @@ document.addEventListener('DOMContentLoaded', () => {
                         <button type="button" class="btn btn-primary" id="btn-license-refresh" style="min-width: 200px; justify-content: center;">
                             <i class="ph ph-arrows-clockwise"></i> تحديث الحالة
                         </button>
-                        <button type="button" class="btn btn-primary" id="btn-request-permanent" style="min-width: 200px; background-color: #27ae60 !important; border-color: #27ae60 !important; justify-content: center; display: none;">
-                            <i class="ph ph-rocket-launch"></i> طلب ترقية للنسخة الدائمة
-                        </button>
-                        
                         <button type="button" class="btn btn-primary" id="btn-open-extra-devices-modal" style="background-color: var(--accent-blue) !important; border-color: var(--accent-blue) !important; justify-content: center; display: none; min-width: 200px;">
                             <i class="ph ph-plus-circle"></i> طلب إضافة أجهزة
                         </button>
@@ -96,7 +100,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const btnRef = document.getElementById('btn-license-refresh');
-        const btnUpgrade = document.getElementById('btn-request-permanent');
         const btnOpenExtraDevices = document.getElementById('btn-open-extra-devices-modal');
         const modalExtraDevices = document.getElementById('modal-extra-devices');
         const btnCancelExtraDevices = document.getElementById('btn-cancel-extra-devices');
@@ -109,6 +112,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const elMsg = document.getElementById('set-license-msg');
         const trialContainer = document.getElementById('trial-ends-container');
         const elTrial = document.getElementById('set-license-trial-ends');
+        const elStarts = document.getElementById('set-license-starts-at');
+        const elRemaining = document.getElementById('set-license-remaining');
 
         let currentDeviceId = null;
 
@@ -134,23 +139,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 
                 if (elAl) elAl.textContent = String(info.allowedClients ?? '—');
-                
-                if (info.status === 'trial' && info.trialEndsAtLabel) {
-                    trialContainer.style.display = 'flex';
-                    if (elTrial) elTrial.textContent = info.trialEndsAtLabel;
-                } else {
-                    trialContainer.style.display = 'none';
+                if (elStarts) elStarts.textContent = info.startsAtLabel || '—';
+                if (trialContainer) trialContainer.style.display = 'flex';
+                if (elTrial) {
+                    elTrial.textContent = info.endsAtLabel || info.trialEndsAtLabel || '—';
+                    elTrial.style.color = info.isPermanent ? '#27ae60' : (info.remainingDays !== null && info.remainingDays <= 5 ? '#e74c3c' : 'var(--text-primary)');
+                }
+                if (elRemaining) {
+                    elRemaining.textContent = info.remainingText || '—';
+                    if (info.isPermanent) {
+                        elRemaining.style.color = '#27ae60';
+                    } else if (info.remainingDays !== null && info.remainingDays <= 5) {
+                        elRemaining.style.color = '#e74c3c';
+                    } else {
+                        elRemaining.style.color = 'var(--accent-blue)';
+                    }
                 }
 
-                // Show upgrade button only if not active, otherwise show extra devices button
-                if (btnUpgrade) {
-                    if (info.status !== 'active') {
-                        btnUpgrade.style.display = 'inline-flex';
-                        if (btnOpenExtraDevices) btnOpenExtraDevices.style.display = 'none';
-                    } else {
-                        btnUpgrade.style.display = 'none';
-                        if (btnOpenExtraDevices) btnOpenExtraDevices.style.display = 'inline-flex';
-                    }
+                if (btnOpenExtraDevices) {
+                    btnOpenExtraDevices.style.display = (info.status === 'active' || info.status === 'trial') ? 'inline-flex' : 'none';
                 }
 
             } catch (e) {
@@ -175,42 +182,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (elMsg) elMsg.textContent = e.message;
             }
             btnRef.disabled = false;
-        });
-
-        btnUpgrade?.addEventListener('click', async () => {
-            btnUpgrade.disabled = true;
-            const originalHtml = btnUpgrade.innerHTML;
-            btnUpgrade.innerHTML = '<i class="ph-fill ph-spinner-gap ph-spin"></i> جاري إرسال الطلب...';
-            
-            try {
-                const { ipcRenderer } = require('electron');
-                const restaurantSettings = localStorage.getItem('restaurant_settings');
-                let restName = '';
-                let phone = '';
-                if (restaurantSettings) {
-                    const parsed = JSON.parse(restaurantSettings);
-                    restName = parsed.name || '';
-                    phone = parsed.phone || localStorage.getItem('wa_settings') ? JSON.parse(localStorage.getItem('wa_settings')).admin : '';
-                }
-                
-                const r = await ipcRenderer.invoke('license-request-permanent', {
-                    restaurantName: restName,
-                    phone: phone,
-                    adminUsername: localStorage.getItem('admin_username') || '',
-                    deviceId: currentDeviceId
-                });
-                
-                if (r.success) {
-                    alert('تم إرسال طلب الترقية للنسخة الدائمة بنجاح! سيتم التواصل معك قريباً لتأكيد التفعيل.');
-                } else {
-                    alert('فشل إرسال الطلب: ' + (r.error || 'خطأ غير معروف'));
-                }
-            } catch (e) {
-                alert('حدث خطأ أثناء إرسال الطلب: ' + e.message);
-            }
-            
-            btnUpgrade.innerHTML = originalHtml;
-            btnUpgrade.disabled = false;
         });
 
         // Modal Logic for Extra Devices
@@ -436,31 +407,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const reader = new FileReader();
-        reader.onload = function(event) {
-            const image = new Image();
-            image.onload = function() {
-                const maxDimension = 512;
-                const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
-                const canvas = document.createElement('canvas');
-                canvas.width = Math.max(1, Math.round(image.width * scale));
-                canvas.height = Math.max(1, Math.round(image.height * scale));
-                const context = canvas.getContext('2d');
-                if (!context) return;
-                context.drawImage(image, 0, 0, canvas.width, canvas.height);
-                let compressed = canvas.toDataURL('image/jpeg', 0.62);
-                if (compressed.length > 300000) compressed = canvas.toDataURL('image/jpeg', 0.45);
-                if (compressed.length > 350000) {
-                    alert('الشعار كبير جداً بعد الضغط. اختر صورة أصغر.');
-                    return;
-                }
-                base64Logo = compressed;
-                previewLogo.src = base64Logo;
-                previewLogo.style.display = 'block';
-            };
-            image.onerror = () => alert('تعذر قراءة ملف الشعار.');
-            image.src = event.target.result;
-        };
         reader.readAsDataURL(file);
+        reader.onloadend = function() {
+            base64Logo = reader.result;
+            previewLogo.src = base64Logo;
+            previewLogo.style.display = 'block';
+        }
     }
 
     // --- Form Save Logic ---
@@ -480,7 +432,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) {}
         const data = {
             ...prev,
-            name: inputName.value || 'Mister Casher',
+            name: inputName.value || 'Mister Smart',
             branch: inputBranch.value,
             tax: inputTax.value || '300123456780003',
             taxRate: isNaN(taxRateVal) ? 15 : taxRateVal,
@@ -520,12 +472,182 @@ document.addEventListener('DOMContentLoaded', () => {
     const resetBtn = document.getElementById('btn-reset-settings');
     if (resetBtn) {
         resetBtn.addEventListener('click', () => {
-            if(confirm('هل تريد استعادة شعار واسم "Mister Casher" ومسح بيانات المطعم الحالية؟')) {
+            if(confirm('هل تريد استعادة شعار واسم "Mister Smart" ومسح بيانات المطعم الحالية؟')) {
                 // مسح بيانات المطعم وإعادة الشعار الرسمي للبرنامج
                 localStorage.removeItem('restaurant_settings');
                 location.reload();
             }
         });
+    }
+
+    // --- حالة المزامنة مع خادم المطعم (عنوان ثابت داخل التطبيق) ---
+    const cloudSyncTitle = document.getElementById('cloud-sync-title');
+    const cloudSyncSubtitle = document.getElementById('cloud-sync-subtitle');
+    const cloudSyncCounts = document.getElementById('cloud-sync-counts');
+    const cloudSyncIcon = document.getElementById('cloud-sync-icon');
+    const cloudSyncConflicts = document.getElementById('cloud-sync-conflicts');
+    const cloudSyncNow = document.getElementById('cloud-sync-now');
+    const cloudInviteArea = document.getElementById('cloud-invite-area');
+    const cloudInviteEmployee = document.getElementById('cloud-invite-employee');
+    const cloudInviteCreate = document.getElementById('cloud-invite-create');
+    const cloudInviteResult = document.getElementById('cloud-invite-result');
+    let cloudSyncTimer = null;
+    let cloudInviteEmployeesLoaded = false;
+
+    if (cloudSyncTitle && cloudSyncNow) {
+        const { ipcRenderer } = require('electron');
+        const renderCloudConflicts = async () => {
+            if (!cloudSyncConflicts) return;
+            cloudSyncConflicts.replaceChildren();
+            let rows = [];
+            try { rows = await ipcRenderer.invoke('cloud-get-conflicts'); } catch (_) {}
+            for (const conflict of Array.isArray(rows) ? rows : []) {
+                const box = document.createElement('div');
+                box.style.cssText = 'border:1px solid rgba(251,191,36,.3);border-radius:9px;padding:10px;background:rgba(251,191,36,.06);';
+                const label = document.createElement('div');
+                label.style.cssText = 'font-size:.8rem;color:var(--text-secondary);word-break:break-word;';
+                label.textContent = `${conflict.type || 'تعارض'} — ${conflict.path || 'تعديل متزامن'}`;
+                const actions = document.createElement('div');
+                actions.style.cssText = 'display:flex;gap:8px;margin-top:8px;';
+                for (const [choice, title] of [['keep_server', 'اعتماد بيانات الخادم'], ['keep_local', 'اعتماد بيانات هذا الجهاز']]) {
+                    const button = document.createElement('button');
+                    button.type = 'button'; button.className = 'btn btn-primary'; button.textContent = title;
+                    button.style.cssText = 'padding:7px 10px;font-size:.75rem;';
+                    button.addEventListener('click', async () => {
+                        button.disabled = true;
+                        try {
+                            const result = await ipcRenderer.invoke('cloud-resolve-conflict', conflict.id, choice);
+                            if (!result || result.success !== true) throw new Error(result && result.error || 'تعذر حل التعارض');
+                            await refreshCloudStatus();
+                        } catch (error) { alert(error.message || 'تعذر حل التعارض'); button.disabled = false; }
+                    });
+                    actions.appendChild(button);
+                }
+                box.append(label, actions); cloudSyncConflicts.appendChild(box);
+            }
+        };
+        const formatSyncTime = (ts) => {
+            if (!ts) return '—';
+            try { return new Date(ts).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+            catch (_) { return '—'; }
+        };
+        const renderPeerDevices = (peers) => {
+            let container = document.getElementById('cloud-sync-peers');
+            if (!container && cloudSyncCounts && cloudSyncCounts.parentNode) {
+                container = document.createElement('div');
+                container.id = 'cloud-sync-peers';
+                container.style.cssText = 'display:grid;gap:6px;margin-top:10px;';
+                cloudSyncCounts.insertAdjacentElement('afterend', container);
+            }
+            if (!container) return;
+            container.replaceChildren();
+            const list = Array.isArray(peers) ? peers : [];
+            if (!list.length) return;
+            for (const peer of list) {
+                const row = document.createElement('div');
+                row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:8px;background:rgba(148,163,184,.08);font-size:.76rem;';
+                const name = document.createElement('span');
+                const roleLabel = peer.isHub ? 'الجهاز الرئيسي' : 'جهاز فرعي';
+                const selfTag = peer.isSelf ? ' (هذا الجهاز)' : '';
+                name.textContent = `${roleLabel}${selfTag} — ${String(peer.deviceId || '').slice(0, 8)}`;
+                const badge = document.createElement('span');
+                if (peer.verifiedSynced) {
+                    badge.style.color = '#22c55e';
+                    badge.textContent = `متزامن ✓ (إصدار ${Number(peer.localRevision) || 0})`;
+                } else if (peer.pendingCount > 0) {
+                    badge.style.color = '#f59e0b';
+                    badge.textContent = `قيد الإرسال: ${peer.pendingCount} (إصدار ${Number(peer.localRevision) || 0})`;
+                } else if (!peer.online) {
+                    badge.style.color = '#94a3b8';
+                    badge.textContent = `غير متصل (إصدار ${Number(peer.localRevision) || 0})`;
+                } else {
+                    badge.style.color = '#f59e0b';
+                    badge.textContent = `جارٍ التطابق (إصدار ${Number(peer.localRevision) || 0})`;
+                }
+                row.append(name, badge);
+                container.appendChild(row);
+            }
+        };
+        const refreshCloudStatus = async () => {
+            try {
+                const status = await ipcRenderer.invoke('cloud-link-status');
+                if (cloudInviteArea) {
+                    cloudInviteArea.style.display = status.configured && status.online !== false && status.isHub && status.hasSnapshot ? 'block' : 'none';
+                    if (cloudInviteArea.style.display !== 'none' && !cloudInviteEmployeesLoaded) {
+                        const snapshot = await ipcRenderer.invoke('db-read-full');
+                        for (const employee of Array.isArray(snapshot?.employees) ? snapshot.employees : []) {
+                            if (!employee || employee.status === 'end' || !employee.id) continue;
+                            const option = document.createElement('option'); option.value = String(employee.id);
+                            option.textContent = `${employee.name || employee.username || employee.id} — ${employee.username || 'بدون اسم مستخدم'}`;
+                            cloudInviteEmployee.appendChild(option);
+                        }
+                        cloudInviteEmployeesLoaded = true;
+                    }
+                }
+                const outbox = status.outbox || {};
+                const pendingCount = Number(outbox.pending) || 0;
+                const failedCount = Number(outbox.failed) || 0;
+                if (!status.configured) {
+                    cloudSyncTitle.textContent = 'بانتظار تفعيل الربط السحابي';
+                    cloudSyncSubtitle.textContent = 'يُفعّل الربط تلقائيًا بعد اعتماد ميزة السحابة لهذا المطعم.';
+                    cloudSyncIcon.className = 'ph-fill ph-cloud-slash'; cloudSyncIcon.style.color = '#94a3b8';
+                } else if (status.online === false) {
+                    cloudSyncTitle.textContent = 'المزامنة مؤجلة — البيانات محفوظة محليًا';
+                    cloudSyncSubtitle.textContent = status.error || 'سيُعاد الإرسال والتحقق تلقائياً عند عودة الاتصال.';
+                    cloudSyncIcon.className = 'ph-fill ph-cloud-slash'; cloudSyncIcon.style.color = status.pendingAlert ? '#ef4444' : '#f59e0b';
+                } else if (status.pendingAlert || failedCount > 0) {
+                    cloudSyncTitle.textContent = 'تنبيه: توجد عمليات تحتاج متابعة وإصلاح';
+                    cloudSyncSubtitle.textContent = status.lastError || 'اضغط "مزامنة الآن" لإعادة المحاولة والتحقق الشامل.';
+                    cloudSyncIcon.className = 'ph-fill ph-cloud-warning'; cloudSyncIcon.style.color = '#ef4444';
+                } else if (status.verifiedInSync && pendingCount === 0) {
+                    cloudSyncTitle.textContent = status.allDevicesSynced
+                        ? 'متطابق 100% مع الخادم وجميع الأجهزة'
+                        : 'متطابق 100% مع الخادم';
+                    cloudSyncSubtitle.textContent = `إصدار السحابة: ${Number(status.revision ?? status.serverRevision) || 0} · آخر تحقق: ${formatSyncTime(status.lastVerifiedAt || status.lastSuccessfulSyncAt)}`;
+                    cloudSyncIcon.className = 'ph-fill ph-cloud-check'; cloudSyncIcon.style.color = '#22c55e';
+                } else {
+                    cloudSyncTitle.textContent = pendingCount > 0 ? `متصل — جارٍ رفع ${pendingCount} عملية` : 'متصل بخادم المطعم — جارٍ التحقق';
+                    cloudSyncSubtitle.textContent = `إصدار محلي/سحابي: ${Number(status.localRevision) || 0} / ${Number(status.revision ?? status.serverRevision) || 0}`;
+                    cloudSyncIcon.className = 'ph-fill ph-cloud-arrow-up'; cloudSyncIcon.style.color = '#3b82f6';
+                }
+                const ordersCount = status.serverCounts && status.serverCounts.orders != null ? ` · الفواتير بالسحابة: ${status.serverCounts.orders}` : '';
+                const healedInfo = Number(status.autoHealedCount) > 0 ? ` · إصلاح تلقائي: ${status.autoHealedCount}` : '';
+                cloudSyncCounts.textContent = `قيد الإرسال: ${pendingCount} · فاشلة: ${failedCount} · تعارضات: ${Number(outbox.conflict) || 0}${ordersCount}${healedInfo}`;
+                renderPeerDevices(status.peerDevices);
+                await renderCloudConflicts();
+            } catch (error) {
+                cloudSyncTitle.textContent = 'تعذر قراءة حالة المزامنة';
+                cloudSyncSubtitle.textContent = error.message || 'ستبقى البيانات المحلية محفوظة.';
+            }
+        };
+        cloudSyncNow.addEventListener('click', async () => {
+            cloudSyncNow.disabled = true; cloudSyncNow.textContent = 'جارٍ التزامن…';
+            try {
+                const result = await ipcRenderer.invoke('cloud-sync-now');
+                if (result && result.success === false) throw new Error(result.error || 'تعذر الاتصال بالخادم');
+            } catch (error) {
+                cloudSyncSubtitle.textContent = error.message || 'تعذر الاتصال بالخادم.';
+            } finally {
+                cloudSyncNow.disabled = false; cloudSyncNow.textContent = 'مزامنة الآن';
+                await refreshCloudStatus();
+            }
+        });
+        if (cloudInviteCreate) cloudInviteCreate.addEventListener('click', async () => {
+            const employeeId = cloudInviteEmployee && cloudInviteEmployee.value;
+            if (!employeeId) { alert('اختر الموظف أولًا.'); return; }
+            cloudInviteCreate.disabled = true; cloudInviteCreate.textContent = 'جارٍ إنشاء الرمز…';
+            try {
+                const result = await ipcRenderer.invoke('cloud-create-employee-invitation', employeeId);
+                if (!result || result.success !== true) throw new Error(result && result.error || 'تعذر إنشاء رمز الانضمام');
+                const expiry = new Date(result.expiresAt).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+                cloudInviteResult.style.display = 'block';
+                cloudInviteResult.textContent = `رمز الموظف ${result.employeeName}: ${result.code} — صالح حتى ${expiry}. أعطِ الرمز للموظف ليستخدمه مرة واحدة مع حسابه.`;
+            } catch (error) { alert(error.message || 'تعذر إنشاء رمز الانضمام'); }
+            finally { cloudInviteCreate.disabled = false; cloudInviteCreate.textContent = 'إنشاء رمز'; }
+        });
+        refreshCloudStatus();
+        cloudSyncTimer = setInterval(refreshCloudStatus, 15000);
+        window.addEventListener('beforeunload', () => { if (cloudSyncTimer) clearInterval(cloudSyncTimer); }, { once: true });
     }
 
     // --- Google Drive (OAuth حقيقي + رفع/استعادة) ---
@@ -918,7 +1040,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     restoreInfoProducts.textContent = info.productsCount || '0';
                 } else {
                     restoreInfo.style.display = 'none';
-                    alert('⚠️ هذا المجلد لا يحتوي على نسخة احتياطية صالحة!\n\nتأكد من اختيار مجلد HashPOS_backup_xxx');
+                    alert('⚠️ هذا المجلد لا يحتوي على نسخة احتياطية صالحة!\n\nتأكد من اختيار مجلد MisterSmartPOS_backup_xxx أو نسخة احتياطية سابقة صالحة');
                 }
             } catch (e) {
                 alert('خطأ: ' + (e && e.message));
@@ -1514,12 +1636,12 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                         } catch (e) {}
                         
-                        const message = `السلام عليكم، أحتاج دعم فني لنظام مستر كاشير.\nاسم المطعم: ${restaurantName}`;
+                        const message = `السلام عليكم، أحتاج دعم فني لنظام مستر سمارت.\nاسم المطعم: ${restaurantName}`;
                         const encodedMessage = encodeURIComponent(message);
                         
                         // Use direct web.whatsapp.com URL so the native window handles it smoothly without wa.me redirects
-                        const waWebUrl = `https://web.whatsapp.com/send?phone=967777310606&text=${encodedMessage}`;
-                        waSupportLink.href = `https://wa.me/967777310606?text=${encodedMessage}`;
+                        const waWebUrl = `https://web.whatsapp.com/send?phone=967780898998&text=${encodedMessage}`;
+                        waSupportLink.href = `https://wa.me/967780898998?text=${encodedMessage}`;
                         
                         // Add click event for "Direct" experience in the internal window
                         waSupportLink.onclick = (e) => {
@@ -1543,7 +1665,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             e.preventDefault();
                             
                             // Use Gmail web composer URL instead of mailto to force opening in browser
-                            const gmailUrl = 'https://mail.google.com/mail/?view=cm&fs=1&to=Mister.Casher@jeeey.com';
+                            const gmailUrl = 'https://mail.google.com/mail/?view=cm&fs=1&to=info@basmasoft.com';
                             
                             try {
                                 const { shell } = require('electron');
@@ -1557,112 +1679,6 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
         });
-    }
-
-
-    // --- Firebase manager device approval ---
-    const deviceApprovalCard = document.getElementById('firebase-device-approval-card');
-    if (deviceApprovalCard) {
-        let currentSettingsUser = null;
-        try { currentSettingsUser = JSON.parse(localStorage.getItem('currentUser') || 'null'); } catch (_) {}
-        const currentRole = String(currentSettingsUser && currentSettingsUser.role || '').trim().toLowerCase();
-        const isDeviceApprover = ['المدير العام', 'مدير نظام', 'owner', 'manager'].includes(currentRole);
-        if (!isDeviceApprover) {
-            deviceApprovalCard.style.display = 'none';
-        } else {
-            const statusEl = document.getElementById('firebase-device-approval-status');
-            const listEl = document.getElementById('firebase-device-requests-list');
-            const refreshEl = document.getElementById('btn-firebase-device-requests-refresh');
-
-            const showApprovalStatus = (message, isError = false) => {
-                if (!statusEl) return;
-                statusEl.textContent = message;
-                statusEl.style.color = isError ? '#ef4444' : 'var(--text-muted)';
-            };
-
-            const renderDeviceRequests = (requests) => {
-                if (!listEl) return;
-                listEl.replaceChildren();
-                if (!requests.length) {
-                    const empty = document.createElement('p');
-                    empty.textContent = 'لا توجد طلبات اعتماد أجهزة معلّقة.';
-                    empty.style.cssText = 'color:var(--text-muted);font-size:0.9rem;padding:12px 0;';
-                    listEl.appendChild(empty);
-                    return;
-                }
-                for (const request of requests) {
-                    const row = document.createElement('div');
-                    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px;border:1px solid var(--border-light);border-radius:10px;background:rgba(0,0,0,0.12);';
-                    const info = document.createElement('div');
-                    info.style.cssText = 'display:grid;gap:4px;min-width:180px;flex:1;';
-                    const name = document.createElement('strong');
-                    name.textContent = request.deviceName || 'جهاز جديد';
-                    const details = document.createElement('small');
-                    details.textContent = 'الإصدار: ' + (request.appVersion || 'غير معروف')
-                        + ' · المعرّف: ' + String(request.deviceId || '').slice(0, 16);
-                    details.style.color = 'var(--text-muted)';
-                    info.append(name, details);
-                    const actions = document.createElement('div');
-                    actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
-                    const approve = document.createElement('button');
-                    approve.type = 'button';
-                    approve.className = 'btn btn-primary';
-                    approve.textContent = 'موافقة';
-                    approve.style.background = '#16a34a';
-                    const reject = document.createElement('button');
-                    reject.type = 'button';
-                    reject.className = 'btn btn-primary';
-                    reject.textContent = 'رفض';
-                    reject.style.background = '#dc2626';
-                    const runAction = async (kind) => {
-                        approve.disabled = true;
-                        reject.disabled = true;
-                        showApprovalStatus(kind === 'approve' ? 'جارٍ اعتماد الجهاز...' : 'جارٍ رفض الطلب...');
-                        try {
-                            const result = kind === 'approve'
-                                ? await window.api.approveFirebaseDevice(request.requestId)
-                                : await window.api.rejectFirebaseDevice(request.requestId);
-                            if (!result || !result.success) {
-                                showApprovalStatus('تعذر تنفيذ العملية: ' + (result && result.code || 'unknown_error'), true);
-                            } else {
-                                showApprovalStatus(kind === 'approve' ? 'تم اعتماد الجهاز.' : 'تم رفض الطلب.');
-                            }
-                        } catch (error) {
-                            showApprovalStatus('تعذر الاتصال بخدمة اعتماد الأجهزة.', true);
-                        }
-                        await refreshDeviceRequests();
-                    };
-                    approve.addEventListener('click', () => runAction('approve'));
-                    reject.addEventListener('click', () => runAction('reject'));
-                    actions.append(approve, reject);
-                    row.append(info, actions);
-                    listEl.appendChild(row);
-                }
-            };
-
-            async function refreshDeviceRequests() {
-                if (refreshEl) refreshEl.disabled = true;
-                showApprovalStatus('جارٍ تحميل طلبات الأجهزة...');
-                try {
-                    const result = await window.api.listFirebaseDeviceRequests();
-                    if (!result || !result.success) {
-                        showApprovalStatus('تعذر تحميل الطلبات: ' + (result && result.code || 'unknown_error'), true);
-                        renderDeviceRequests([]);
-                        return;
-                    }
-                    renderDeviceRequests(result.requests || []);
-                    showApprovalStatus('عدد الطلبات المعلّقة: ' + (result.requests || []).length);
-                } catch (error) {
-                    showApprovalStatus('خدمة اعتماد الأجهزة غير متاحة على هذا الجهاز.', true);
-                    renderDeviceRequests([]);
-                } finally {
-                    if (refreshEl) refreshEl.disabled = false;
-                }
-            }
-
-            if (refreshEl) refreshEl.addEventListener('click', refreshDeviceRequests);
-            refreshDeviceRequests();
-        }
     }
 
 });

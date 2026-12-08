@@ -227,8 +227,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         if(prod) {
             prod.isActive = !prod.isActive;
             db.products = products;
-            await saveDB(db);
-            localStorage.setItem('pos_products', JSON.stringify(products));
+            try {
+                const { ipcRenderer } = require('electron');
+                await ipcRenderer.invoke('db-save-product', prod);
+            } catch (_) {
+                await saveDB(db);
+            }
+            Object.getPrototypeOf(localStorage).setItem.call(localStorage, 'pos_products', JSON.stringify(products));
             renderProducts(searchProdInput?.value || '');
             showNotice(prod.isActive ? 'تم تفعيل الصنف ✅' : 'تم إخفاء الصنف');
         }

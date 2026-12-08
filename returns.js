@@ -260,4 +260,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Run after initial UI refresh
     await refreshUi();
     checkUrlForOrderId();
+
+    if (typeof window.registerPosDatabaseRefresh === 'function') {
+        window.registerPosDatabaseRefresh(async () => {
+            await refreshUi();
+            if (selectedOrder && selectedOrder.orderId) {
+                const updated = findOrderByQuery(db.orders || [], selectedOrder.orderId);
+                if (updated) {
+                    selectedOrder = updated;
+                    renderSearchResult(selectedOrder);
+                }
+            }
+        });
+    }
 });

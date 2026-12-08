@@ -68,12 +68,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         const descArea = document.querySelector('textarea');
         if(descArea) descArea.value = editingProduct.desc || '';
 
-        const numInputs = document.querySelectorAll('input[type="number"]');
-        numInputs[0].value = editingProduct.price || 0;
-        numInputs[1].value = editingProduct.cost || 0;
+        document.getElementById('item-sale-price').value = editingProduct.price || 0;
+        document.getElementById('item-cost').value = editingProduct.cost || 0;
+        document.getElementById('product-discount-enabled').checked = editingProduct.discountEnabled === true;
+        document.getElementById('product-discount-type').value = editingProduct.discountType || 'percentage';
+        document.getElementById('product-discount-value').value = editingProduct.discountValue || '';
+        document.getElementById('product-discount-start').value = editingProduct.discountStartAt || '';
+        document.getElementById('product-discount-end').value = editingProduct.discountEndAt || '';
 
-        const toggles = document.querySelectorAll('.switch input[type="checkbox"]');
-        if(toggles[0]) toggles[0].checked = editingProduct.isActive !== false;
+        const activeToggle = document.getElementById('item-is-active-toggle');
+        if(activeToggle) activeToggle.checked = editingProduct.isActive !== false;
         
         const trackToggle = document.getElementById('track-inventory-toggle');
         if(trackToggle) {
@@ -91,58 +95,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         fileInput.addEventListener('change', (e) => {
-            const file = e.target.files && e.target.files[0];
-            if (!file) return;
-            if (!file.type || !file.type.startsWith('image/')) {
-                alert('يرجى اختيار ملف صورة صالح.');
-                fileInput.value = '';
-                return;
-            }
-            if (file.size > 15 * 1024 * 1024) {
-                alert('حجم الصورة الأصلية أكبر من 15 ميجابايت. اختر صورة أصغر.');
-                fileInput.value = '';
-                return;
-            }
-            const reader = new FileReader();
-            reader.onerror = () => {
-                alert('تعذر قراءة الصورة. حاول اختيار ملف آخر.');
-                fileInput.value = '';
-            };
-            reader.onload = (event) => {
-                const img = new Image();
-                img.onerror = () => {
-                    alert('ملف الصورة غير صالح أو لا يمكن فتحه.');
-                    fileInput.value = '';
+            const file = e.target.files[0];
+            if(file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const MAX_WIDTH = 400; 
+                        const scaleSize = MAX_WIDTH / img.width;
+                        canvas.width = MAX_WIDTH;
+                        canvas.height = img.height * scaleSize;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        
+                        localItemImg = canvas.toDataURL('image/jpeg', 0.6); 
+                        uploadPlaceholder.innerHTML = `<img src="${localItemImg}" style="width:100%; height:150px; object-fit:cover; border-radius:8px;">`;
+                    };
+                    img.src = event.target.result;
                 };
-                img.onload = () => {
-                    const maxDimension = 800;
-                    const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
-                    const canvas = document.createElement('canvas');
-                    canvas.width = Math.max(1, Math.round(img.width * scale));
-                    canvas.height = Math.max(1, Math.round(img.height * scale));
-                    const ctx = canvas.getContext('2d');
-                    if (!ctx) {
-                        alert('تعذر تجهيز الصورة للضغط.');
-                        fileInput.value = '';
-                        return;
-                    }
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(0, 0, canvas.width, canvas.height);
-                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                    let compressed = canvas.toDataURL('image/jpeg', 0.62);
-                    if (compressed.length > 280000) compressed = canvas.toDataURL('image/jpeg', 0.48);
-                    if (compressed.length > 350000) compressed = canvas.toDataURL('image/jpeg', 0.34);
-                    if (compressed.length > 350000) {
-                        alert('تعذر ضغط الصورة إلى الحجم المسموح. اختر صورة أصغر.');
-                        fileInput.value = '';
-                        return;
-                    }
-                    localItemImg = compressed;
-                    uploadPlaceholder.innerHTML = `<img src="${localItemImg}" style="width:100%; height:150px; object-fit:cover; border-radius:8px;">`;
-                };
-                img.src = event.target.result;
-            };
-            reader.readAsDataURL(file);
+                reader.readAsDataURL(file);
+            }
         });
     }
 
@@ -303,14 +276,25 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if(!catId) return alert('خطأ في تحديد الفئة.');
 
-        const numInputs = document.querySelectorAll('input[type="number"]');
-        const price = Number(numInputs[0].value) || 0;
-        const cost = Number(numInputs[1].value) || 0;
+        const price = Number(document.getElementById('item-sale-price').value) || 0;
+        const cost = Number(document.getElementById('item-cost').value) || 0;
 
         if(price <= 0) return alert('الرجاء تحديد السعر.');
 
-        const toggles = document.querySelectorAll('.switch input[type="checkbox"]');
-        const isActive = toggles[0] ? toggles[0].checked : true;
+        const discountEnabled = document.getElementById('product-discount-enabled').checked;
+        const discountType = document.getElementById('product-discount-type').value;
+        const discountValue = Number(document.getElementById('product-discount-value').value) || 0;
+        const discountStartAt = document.getElementById('product-discount-start').value || '';
+        const discountEndAt = document.getElementById('product-discount-end').value || '';
+        if (discountEnabled && (!discountValue || discountValue <= 0 || (discountType === 'percentage' && discountValue > 100) || (discountType === 'fixed_price' && discountValue >= price))) {
+            return alert('أدخل قيمة خصم صحيحة وأقل من سعر بيع الصنف. النسبة يجب ألا تتجاوز 100%.');
+        }
+        if (discountEnabled && discountStartAt && discountEndAt && new Date(discountEndAt).getTime() <= new Date(discountStartAt).getTime()) {
+            return alert('نهاية خصم الصنف يجب أن تكون بعد تاريخ البداية.');
+        }
+
+        const activeToggle = document.getElementById('item-is-active-toggle');
+        const isActive = activeToggle ? activeToggle.checked : true;
         
         const rawMaterials = [];
         if (recipeList) {
@@ -346,6 +330,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             desc: desc,
             price: price,
             cost: cost,
+            discountEnabled: discountEnabled,
+            discountType: discountType,
+            discountValue: discountValue,
+            discountStartAt: discountStartAt,
+            discountEndAt: discountEndAt,
             isActive: isActive,
             trackInventory: trackInventory,
             image: localItemImg,

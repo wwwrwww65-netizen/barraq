@@ -2,6 +2,27 @@
 <html lang="ar" dir="rtl">
 
 <head>
+    <script>
+        // Keep HR navigation responsive while staff data is loading.
+        window.mcStaffNavigate = function (event, viewId, navId) {
+            if (event) event.preventDefault();
+            try {
+                if (typeof window.showView === 'function') {
+                    window.showView(viewId, navId);
+                    return false;
+                }
+            } catch (error) {
+                console.error('[Staff navigation] view renderer failed:', error);
+            }
+            document.querySelectorAll('.hr-view').forEach(view => { view.style.display = 'none'; });
+            document.querySelectorAll('.hr-sidebar .nav-item').forEach(item => item.classList.remove('active'));
+            const target = document.getElementById(viewId);
+            if (target) target.style.display = 'block';
+            const nav = document.getElementById(navId);
+            if (nav) nav.classList.add('active');
+            return false;
+        };
+    </script>
     <script src="page-transition.js"></script>
     <script>
         (function () {
@@ -16,7 +37,7 @@
     </script>    <script src="demo-mock.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mister Casher - شؤون الموظفين (HR)</title>
+    <title>Mister Smart - شؤون الموظفين (HR)</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="light-theme-fixes.css">
     <link rel="stylesheet" href="staff.css">
@@ -558,25 +579,25 @@
                 </div>
                 <div class="nav-group">
                     <p class="nav-label">إدارة الطاقم</p>
-                    <a href="#" class="nav-item active" id="nav-employees"><i class="ph ph-users"></i><span>دليل
+                    <a href="#" class="nav-item active" id="nav-employees" onclick="return mcStaffNavigate(event, 'view-employees', 'nav-employees')"><i class="ph ph-users"></i><span>دليل
                             الموظفين</span></a>
-                    <a href="#" class="nav-item" id="nav-new-emp"><i class="ph ph-user-plus"></i><span>إضافة موظف
+                    <a href="#" class="nav-item" id="nav-new-emp" onclick="return mcStaffNavigate(event, 'view-add-employee', 'nav-new-emp')"><i class="ph ph-user-plus"></i><span>إضافة موظف
                             جديد</span></a>
                 </div>
                 <div class="nav-group">
                     <p class="nav-label">الرواتب والمالية</p>
-                    <a href="#" class="nav-item" id="nav-payroll"><i class="ph ph-money"></i><span>مسير
+                    <a href="#" class="nav-item" id="nav-payroll" onclick="return mcStaffNavigate(event, 'view-payroll', 'nav-payroll')"><i class="ph ph-money"></i><span>مسير
                             الرواتب</span></a>
-                    <a href="#" class="nav-item" id="nav-vouchers"><i class="ph ph-receipt"></i><span>سجل السندات
+                    <a href="#" class="nav-item" id="nav-vouchers" onclick="return mcStaffNavigate(event, 'view-vouchers', 'nav-vouchers')"><i class="ph ph-receipt"></i><span>سجل السندات
                             والسلف</span></a>
                     <a href="#" class="nav-item" id="nav-history-sidebar"
-                        onclick="showView('view-history', 'nav-history-sidebar')"><i
+                        onclick="return mcStaffNavigate(event, 'view-history', 'nav-history-sidebar')"><i
                             class="ph ph-clock-counter-clockwise"></i><span>السجل الكامل للعمليات</span></a>
                 </div>
 
                 <div class="nav-group mb-5">
                     <p class="nav-label">العقوبات والقرارات</p>
-                    <a href="#" class="nav-item text-red" id="nav-deductions" style="color:#f87171;"><i
+                    <a href="#" class="nav-item text-red" id="nav-deductions" onclick="return mcStaffNavigate(event, 'view-deductions', 'nav-deductions')" style="color:#f87171;"><i
                             class="ph ph-warning-octagon"></i><span>الخصومات والجزاءات</span></a>
                 </div>
             </nav>
@@ -767,8 +788,17 @@
                                     </div>
                                     <div class="fm-group">
                                         <label>كلمة السر</label>
-                                        <input type="password" id="ne-password" class="fm-input" placeholder="****">
+                                        <input type="password" id="ne-password" class="fm-input" placeholder="****" autocomplete="new-password">
                                     </div>
+                                </div>
+                                <div class="fm-group" style="margin-top:4px;">
+                                    <label style="display:flex;align-items:center;gap:9px;cursor:pointer;">
+                                        <input type="checkbox" id="ne-cloud-invite" style="width:18px;height:18px;">
+                                        <span>إنشاء دعوة انضمام سحابية بعد حفظ حساب الموظف</span>
+                                    </label>
+                                    <small style="color:var(--text-muted);line-height:1.7;">
+                                        يتطلب اسم مستخدم وكلمة مرور. سيُحفظ حساب الموظف أولاً، ثم تتم مزامنته وإنشاء رمز دعوة صالح لمرة واحدة لمدة 20 دقيقة. الجهاز لا يرتبط بهذا الموظف ويمكن استخدامه من موظفين آخرين بحساباتهم.
+                                    </small>
                                 </div>
 
                                 <div class="fm-group" style="margin-top:16px;">
@@ -1445,7 +1475,7 @@
         <div class="voucher-wrapper" id="voucher-template">
             <div class="v-header">
                 <div class="v-right-text">
-                    <h2>مطابخ ومحائذ Mister Casher</h2>
+                    <h2>Mister Smart</h2>
                     <p>شارع المعارض جوار محطة مزايا</p>
                     <p>0539774699</p>
                 </div>
@@ -1481,7 +1511,7 @@
                 </div>
             </div>
             <div class="v-bottom-meta">
-                <span class="v-by">By Mister Casher</span>
+                <span class="v-by">By Mister Smart</span>
                 <span class="v-date-foot" id="v-bottom-date"></span>
             </div>
         </div>

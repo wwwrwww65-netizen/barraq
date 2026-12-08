@@ -87,7 +87,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function updateUiText(companyName) {
         // تحديث عنوان المتصفح
-        document.title = `Mister Casher - ${companyName}`;
+        document.title = `Mister Smart - ${companyName}`;
         
         // تحديث عنوان الصفحة الرئيسي
         const pageTitle = document.querySelector('.page-title h2');
@@ -983,7 +983,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             const sysSet = sysRaw ? JSON.parse(sysRaw) : {};
             
             const restNameEl = document.getElementById('hsv-rest-name');
-            if (restNameEl) restNameEl.innerText = sysSet.name || 'مطابخ ومحائذ Mister Casher';
+            const hsDefaultName = !sysSet.name || sysSet.name === 'Mister Smart' || sysSet.name === 'Mister Casher' || sysSet.name === 'مطابخ ومحائذ Mister Casher';
+            if (restNameEl) restNameEl.innerText = hsDefaultName ? 'Mister Smart' : sysSet.name;
             
             const branchEl = document.getElementById('hsv-branch');
             if (branchEl) branchEl.innerText = sysSet.branch || '';

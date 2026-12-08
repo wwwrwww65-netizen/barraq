@@ -2,26 +2,8 @@ const Database = require('better-sqlite3');
 const crypto = require('crypto');
 
 let db;
-let suppressSyncEvents = false;
-
-function enqueueSyncEvent(entityType, entityId, operation, payload) {
-    if (suppressSyncEvents) return null;
-    if (!db || !db.open) throw new Error('Database is not initialized');
-    const eventId = crypto.randomUUID();
-    const now = Date.now();
-    const safePayload = JSON.stringify(payload);
-    db.prepare(`
-        INSERT INTO sync_outbox
-            (eventId, entityType, entityId, operation, payload, createdAt, attempts, nextAttemptAt, status)
-        VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'pending')
-    `).run(eventId, entityType, String(entityId), operation, safePayload, now, now);
-    return eventId;
-}
-
-let dbReady = false;
 
 function isEmployeePasswordHash(value) {
-
     return typeof value === 'string' && /^scrypt\$v1\$[0-9a-f]{32}\$[0-9a-f]{128}$/i.test(value);
 }
 
@@ -92,21 +74,11 @@ function initDb(dbPath) {
         );
 
         CREATE TABLE IF NOT EXISTS sync_outbox (
-            eventId TEXT PRIMARY KEY,
-            entityType TEXT NOT NULL,
-            entityId TEXT NOT NULL,
+            operation_id TEXT PRIMARY KEY,
+            created_at INTEGER NOT NULL,
             operation TEXT NOT NULL,
             payload TEXT NOT NULL,
-            createdAt INTEGER NOT NULL,
-            attempts INTEGER NOT NULL DEFAULT 0,
-            nextAttemptAt INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending',
-            lastError TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS sync_meta (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
+            state TEXT NOT NULL DEFAULT 'pending'
         );
     `);
 
@@ -115,13 +87,29 @@ function initDb(dbPath) {
         CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_sku_wh ON inventory(sku, warehouseId) WHERE sku IS NOT NULL;
         CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_name_wh ON inventory(name, warehouseId) WHERE name IS NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_orders_timestamp ON orders(timestamp DESC);
+        CREATE INDEX IF NOT EXISTS idx_sync_outbox_state_created ON sync_outbox(state, created_at);
     `);
+
+    // Backward-compatible outbox self-healing metadata columns
+    try { db.exec('ALTER TABLE sync_outbox ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+    try { db.exec('ALTER TABLE sync_outbox ADD COLUMN last_error TEXT'); } catch (_) {}
+    try { db.exec('ALTER TABLE sync_outbox ADD COLUMN last_attempt_at INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+    try { db.exec('ALTER TABLE sync_outbox ADD COLUMN next_retry_at INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+    try { db.exec('ALTER TABLE sync_outbox ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
 }
 
 function closeDb() {
     if (db && db.open) {
         db.close();
     }
+}
+
+// Run a local mutation and its cloud outbox record in one SQLite transaction.
+// Nested database transactions use savepoints in better-sqlite3.
+function runInTransaction(callback) {
+    if (!db || !db.open) throw new Error('database_not_initialized');
+    if (typeof callback !== 'function') throw new TypeError('transaction_callback_required');
+    return db.transaction(callback)();
 }
 
 // ---------------------------------------------------------
@@ -150,11 +138,86 @@ function _getAllFromTable(tableName) {
 // ---------------------------------------------------------
 // Orders
 // ---------------------------------------------------------
+function findOrderByUuid(uuid) {
+    if (!uuid || typeof uuid !== 'string') return null;
+    const clean = uuid.trim();
+    if (!clean) return null;
+    try {
+        const pattern = '%"uuid":"' + clean.replace(/[%_\\]/g, '') + '"%';
+        const rows = db.prepare('SELECT orderId, data FROM orders WHERE data LIKE ? LIMIT 20').all(pattern);
+        for (const r of rows) {
+            try {
+                const parsed = JSON.parse(r.data);
+                if (parsed && String(parsed.uuid || '') === clean) {
+                    return { orderId: r.orderId, order: parsed };
+                }
+            } catch (_) {}
+        }
+    } catch (_) {}
+    return null;
+}
+
 function saveOrder(orderData) {
     try {
         const save = db.transaction(function() {
-            const check = db.prepare('SELECT orderId FROM orders WHERE orderId = ?').get(orderData.orderId);
-            if (check) return { success: false, duplicate: true, message: 'Order already exists' };
+            if (!orderData || typeof orderData !== 'object') {
+                return { success: false, message: 'Invalid order payload' };
+            }
+            const submittedOrderId = String(orderData.orderId || '');
+            if (orderData.uuid) {
+                const existingByUuid = findOrderByUuid(String(orderData.uuid));
+                if (existingByUuid) {
+                    return {
+                        success: true,
+                        duplicate: true,
+                        idempotent: true,
+                        orderId: existingByUuid.orderId,
+                        originalOrderId: submittedOrderId || existingByUuid.orderId,
+                        reassigned: Boolean(submittedOrderId && existingByUuid.orderId !== submittedOrderId)
+                    };
+                }
+            }
+
+            let reassigned = false;
+            let originalOrderId = null;
+            const check = submittedOrderId
+                ? db.prepare('SELECT orderId, data FROM orders WHERE orderId = ?').get(submittedOrderId)
+                : null;
+            if (check) {
+                let existing = null;
+                try { existing = check.data ? JSON.parse(check.data) : null; } catch (_) {}
+                if (existing && existing.uuid && orderData.uuid && String(existing.uuid) === String(orderData.uuid)) {
+                    return { success: true, duplicate: true, idempotent: true, orderId: submittedOrderId };
+                }
+                if (existing && !orderData.uuid && JSON.stringify(existing) === JSON.stringify(orderData)) {
+                    return { success: true, duplicate: true, idempotent: true, orderId: submittedOrderId };
+                }
+                let nextNum = getMaxOrderNumber() + 1;
+                let candidateId = '#INV-' + String(nextNum).padStart(5, '0');
+                while (db.prepare('SELECT 1 FROM orders WHERE orderId = ?').get(candidateId)) {
+                    nextNum++;
+                    candidateId = '#INV-' + String(nextNum).padStart(5, '0');
+                }
+                originalOrderId = submittedOrderId;
+                orderData.originalOrderId = orderData.originalOrderId || submittedOrderId;
+                orderData.orderId = candidateId;
+                orderData.icv = nextNum;
+                const tag = '[رقم الفاتورة الأصلي ' + submittedOrderId + ']';
+                if (!String(orderData.orderNotes || '').includes(tag)) {
+                    orderData.orderNotes = (String(orderData.orderNotes || '') + ' ' + tag).trim();
+                }
+                reassigned = true;
+            } else if (!submittedOrderId) {
+                let nextNum = getMaxOrderNumber() + 1;
+                let candidateId = '#INV-' + String(nextNum).padStart(5, '0');
+                while (db.prepare('SELECT 1 FROM orders WHERE orderId = ?').get(candidateId)) {
+                    nextNum++;
+                    candidateId = '#INV-' + String(nextNum).padStart(5, '0');
+                }
+                orderData.orderId = candidateId;
+                orderData.icv = nextNum;
+                reassigned = true;
+            }
 
             const wh = orderData.inventoryDeductWarehouse;
             if (orderData.items) {
@@ -164,12 +227,15 @@ function saveOrder(orderData) {
             db.prepare('INSERT INTO orders (orderId, timestamp, updatedAt, data) VALUES (?, ?, ?, ?)').run(
                 orderData.orderId, orderData.timestamp || Date.now(), orderData.updatedAt || Date.now(), JSON.stringify(orderData)
             );
-            enqueueSyncEvent('order', orderData.orderId, 'upsert', orderData);
-            return { success: true };
+            return {
+                success: true,
+                orderId: orderData.orderId,
+                ...(reassigned ? { reassigned: true, originalOrderId: originalOrderId || orderData.orderId } : {})
+            };
         });
         const result = save();
         if (!result.success) return result;
-        console.log('[SQL-DB] Order ' + orderData.orderId + ' saved successfully');
+        console.log('[SQL-DB] Order ' + (result.orderId || orderData.orderId) + ' saved successfully');
         return result;
     } catch (e) {
         console.error('DB saveOrder failed:', e.message);
@@ -183,11 +249,26 @@ function updateOrder(orderData) {
             return { success: false, error: 'invalid order' };
         }
 
-        const existingRow = db.prepare('SELECT data FROM orders WHERE orderId = ?').get(orderData.orderId);
+        let targetOrderId = String(orderData.orderId);
+        let existingRow = db.prepare('SELECT orderId, data FROM orders WHERE orderId = ?').get(targetOrderId);
+        if (orderData.uuid) {
+            let existingParsed = null;
+            if (existingRow) {
+                try { existingParsed = JSON.parse(existingRow.data); } catch (_) {}
+            }
+            if (!existingParsed || (existingParsed.uuid && String(existingParsed.uuid) !== String(orderData.uuid))) {
+                const byUuid = findOrderByUuid(String(orderData.uuid));
+                if (byUuid) {
+                    targetOrderId = byUuid.orderId;
+                    existingRow = db.prepare('SELECT orderId, data FROM orders WHERE orderId = ?').get(targetOrderId);
+                }
+            }
+        }
         if (existingRow) {
             const old = JSON.parse(existingRow.data);
             const newData = Object.assign({}, old, orderData, {
-                orderId: orderData.orderId,
+                orderId: targetOrderId,
+                originalOrderId: old.originalOrderId || orderData.originalOrderId,
                 timestamp: orderData.timestamp || old.timestamp,
                 editVersion: Number(old.editVersion || 0) + 1,
                 updatedAt: orderData.updatedAt || Date.now(),
@@ -196,20 +277,18 @@ function updateOrder(orderData) {
                 newData.timestamp,
                 newData.updatedAt,
                 JSON.stringify(newData),
-                orderData.orderId
+                targetOrderId
             );
-            enqueueSyncEvent('order', newData.orderId, 'upsert', newData);
         } else {
             orderData.editVersion = orderData.editVersion || 1;
             db.prepare('INSERT INTO orders (orderId, timestamp, updatedAt, data) VALUES (?, ?, ?, ?)').run(
-                orderData.orderId,
+                targetOrderId,
                 orderData.timestamp || Date.now(),
                 orderData.updatedAt || Date.now(),
                 JSON.stringify(orderData)
             );
-            enqueueSyncEvent('order', orderData.orderId, 'upsert', orderData);
         }
-        return { success: true };
+        return { success: true, orderId: targetOrderId };
     } catch (e) {
         return { success: false, error: e.message };
     }
@@ -309,11 +388,7 @@ function getMaxOrderNumber() {
 // ---------------------------------------------------------
 function saveProduct(product) {
     try {
-        const save = db.transaction(() => {
-            db.prepare('INSERT OR REPLACE INTO products (id, data) VALUES (?, ?)').run(product.id, JSON.stringify(product));
-            enqueueSyncEvent('product', product.id, 'upsert', product);
-        });
-        save();
+        db.prepare('INSERT OR REPLACE INTO products (id, data) VALUES (?, ?)').run(product.id, JSON.stringify(product));
         return { success: true };
     } catch (e) {
         return { success: false, error: e.message };
@@ -329,11 +404,7 @@ function getProducts() {
 // ---------------------------------------------------------
 function saveCategory(category) {
     try {
-        const save = db.transaction(() => {
-            db.prepare('INSERT OR REPLACE INTO categories (id, data) VALUES (?, ?)').run(category.id, JSON.stringify(category));
-            enqueueSyncEvent('category', category.id, 'upsert', category);
-        });
-        save();
+        db.prepare('INSERT OR REPLACE INTO categories (id, data) VALUES (?, ?)').run(category.id, JSON.stringify(category));
         return { success: true };
     } catch (e) {
         return { success: false, error: e.message };
@@ -342,6 +413,73 @@ function saveCategory(category) {
 
 function getCategories() {
     return _getAllFromTable('categories');
+}
+
+// ---------------------------------------------------------
+// Promotions (stored as a dedicated system_data key for sync/backup compatibility)
+// ---------------------------------------------------------
+function getPromotions() {
+    try {
+        const row = db.prepare("SELECT value FROM system_data WHERE key = 'promotions'").get();
+        const value = row ? JSON.parse(row.value) : [];
+        return Array.isArray(value) ? value : [];
+    } catch (e) {
+        console.error('getPromotions failed:', e.message);
+        return [];
+    }
+}
+
+function savePromotion(promotion) {
+    try {
+        if (!promotion || typeof promotion !== 'object' || !promotion.id || !String(promotion.name || '').trim()) {
+            return { success: false, error: 'invalid_promotion' };
+        }
+        if (!['all', 'category', 'products'].includes(promotion.scope)) return { success: false, error: 'invalid_scope' };
+        if (promotion.discountType !== 'percentage') return { success: false, error: 'invalid_discount_type' };
+        const value = Number(promotion.discountValue);
+        if (!Number.isFinite(value) || value <= 0 || value > 100) {
+            return { success: false, error: 'invalid_discount_value' };
+        }
+        if (promotion.scope === 'category' && !(Array.isArray(promotion.categoryIds) ? promotion.categoryIds : (promotion.categoryId != null ? [promotion.categoryId] : [])).filter(id => id != null && String(id).trim()).length) return { success: false, error: 'category_required' };
+        if (promotion.scope === 'products' && (!Array.isArray(promotion.productIds) || !promotion.productIds.length)) {
+            return { success: false, error: 'products_required' };
+        }
+        const start = promotion.startsAt ? new Date(promotion.startsAt).getTime() : NaN;
+        const end = promotion.endsAt ? new Date(promotion.endsAt).getTime() : NaN;
+        if (promotion.startsAt && !Number.isFinite(start)) return { success: false, error: 'invalid_start_date' };
+        if (promotion.endsAt && !Number.isFinite(end)) return { success: false, error: 'invalid_end_date' };
+        if (promotion.startsAt && promotion.endsAt && end <= start) return { success: false, error: 'invalid_date_range' };
+
+        const list = getPromotions();
+        const normalized = Object.assign({}, promotion, {
+            id: String(promotion.id), name: String(promotion.name).trim(),
+            discountValue: value, isActive: promotion.isActive === true,
+            productIds: Array.isArray(promotion.productIds) ? promotion.productIds.map(String) : [],
+            categoryIds: Array.isArray(promotion.categoryIds) ? Array.from(new Set(promotion.categoryIds.filter(id => id != null && String(id).trim()).map(String))) : (promotion.categoryId != null && String(promotion.categoryId).trim() ? [String(promotion.categoryId)] : [])
+        });
+        const index = list.findIndex(item => item && String(item.id) === normalized.id);
+        if (index >= 0) list[index] = normalized;
+        else list.push(normalized);
+        const write = db.prepare("INSERT OR REPLACE INTO system_data (key, value) VALUES ('promotions', ?)");
+        db.transaction(() => write.run(JSON.stringify(list)))();
+        return { success: true, promotion: normalized };
+    } catch (e) {
+        console.error('savePromotion failed:', e.message);
+        return { success: false, error: e.message };
+    }
+}
+
+function deletePromotion(id) {
+    try {
+        if (!id) return { success: false, error: 'invalid_id' };
+        const list = getPromotions().filter(item => String(item.id) !== String(id));
+        const write = db.prepare("INSERT OR REPLACE INTO system_data (key, value) VALUES ('promotions', ?)");
+        db.transaction(() => write.run(JSON.stringify(list)))();
+        return { success: true };
+    } catch (e) {
+        console.error('deletePromotion failed:', e.message);
+        return { success: false, error: e.message };
+    }
 }
 
 // ---------------------------------------------------------
@@ -356,7 +494,6 @@ function saveInventoryItem(item) {
         if (!item || typeof item !== 'object') {
             return { success: false, error: 'invalid item' };
         }
-        const saveInventory = db.transaction(() => {
         const wh = item.warehouseId || 'main';
         const id = item.id || ('INV-' + Date.now() + '-' + Math.floor(Math.random() * 1000));
 
@@ -392,10 +529,7 @@ function saveInventoryItem(item) {
                 JSON.stringify(merged)
             );
         }
-        enqueueSyncEvent('inventory', finalId, 'upsert', merged);
         return { success: true };
-        });
-        return saveInventory();
     } catch (e) {
         console.error('saveInventoryItem failed:', e.message);
         return { success: false, error: e.message };
@@ -497,7 +631,6 @@ function buildLineDeductions(lineItem, warehouseId, orderId) {
                     notes: 'خصم مبيعات POS - فاتورة #' + (orderId || 'Direct')
                 };
                 db.prepare('INSERT OR IGNORE INTO kitchen_tx (id, data) VALUES (?, ?)').run(tx.id, JSON.stringify(tx));
-                enqueueSyncEvent('kitchenTx', tx.id, 'upsert', tx);
             }
         }
     }
@@ -551,15 +684,6 @@ function appendDayClosure(summary, shifts) {
             dupKey,
             JSON.stringify({ shifts: Array.isArray(shifts) ? shifts : [] })
         );
-        enqueueSyncEvent('dayClosure', dupKey, 'upsert', {
-            summary: (() => {
-                const safe = Object.assign({}, summary);
-                delete safe.shifts;
-                delete safe.allDayShifts;
-                return safe;
-            })(),
-            shifts: Array.isArray(shifts) ? shifts : []
-        });
         return { success: true };
     } catch (e) {
         return { success: false, error: e.message };
@@ -573,7 +697,7 @@ const SYSTEM_KEYS = [
     'purchases', 'suppliers', 'inventoryTx', 'returns', 'expenses', 'bankTransfers',
     'hrExpenses', 'otherIncome', 'employees', 'attendance', 'penaltyRules',
     'chartOfAccounts', 'journalEntries', 'systemNotifications', 'inventoryAlertState',
-    'deliveryCompanies', 'customers', 'zatca_keys', 'zatca_csid', 'migration_done'
+    'deliveryCompanies', 'customers', 'promotions', 'zatca_keys', 'zatca_csid', 'migration_done'
 ];
 
 function readSlice(keys) {
@@ -608,6 +732,7 @@ function readFull() {
         orders: getOrders(0), // 0 = no limit — fetch ALL orders for complete backup/reports
         products: getProducts(),
         categories: getCategories(),
+        promotions: getPromotions(),
         inventory: getInventory(),
         day_closures: getDayClosures(),
         day_closure_details: readSlice(['day_closure_details']).day_closure_details || {},
@@ -630,6 +755,7 @@ function readUI() {
         orders: getOrders(500), // Only 500 for UI responsiveness
         products: getProducts(),
         categories: getCategories(),
+        promotions: getPromotions(),
         inventory: getInventory(),
         day_closures: getDayClosures(),
         day_closure_details: readSlice(['day_closure_details']).day_closure_details || {},
@@ -711,58 +837,26 @@ function authenticateEmployee(username, password) {
     return { success: true, employee: { id: employee.id, name: employee.name, role: employee.role, avatar: employee.avatar || 'avatar.svg' } };
 }
 
-const CLOUD_SYNC_ALLOWED_KEYS = new Set([
-    'purchases', 'suppliers', 'inventoryTx', 'returns', 'expenses', 'bankTransfers',
-    'hrExpenses', 'otherIncome', 'attendance', 'penaltyRules', 'chartOfAccounts',
-    'journalEntries', 'customers', 'deliveryCompanies', 'systemNotifications',
-    'inventoryAlertState', 'restaurantSettings',
-    'hrCycle', 'hrMeta', 'shift_history', 'kitchenStock', 'issueOrders',
-    'supplierPayments', 'customer_transactions'
-]);
-
-function enqueueChangedSystemKeys(changedKeys, normalizedData) {
-    for (const key of changedKeys) {
-        if (!CLOUD_SYNC_ALLOWED_KEYS.has(key)) continue;
-        if (!Object.prototype.hasOwnProperty.call(normalizedData, key)) continue;
-        enqueueSyncEvent('systemData', key, 'upsert', { key, value: normalizedData[key] });
-    }
+function getEmployeeJoinChallenge(username) {
+    migrateEmployeePasswords();
+    const snapshot = readFull();
+    const employee = (snapshot.employees || []).find(e => e && e.username === String(username || '').trim() && e.status !== 'end');
+    if (!employee || !isEmployeePasswordHash(employee.passwordHash)) return null;
+    return { employeeId: employee.id, salt: employee.passwordHash.split('$')[2] };
 }
 
-function enqueueEntityDiff(entityType, idKey, previousRows, nextRows) {
-    const before = new Map((previousRows || []).filter(x => x && x[idKey] != null).map(x => [String(x[idKey]), x]));
-    const after = new Map((nextRows || []).filter(x => x && x[idKey] != null).map(x => [String(x[idKey]), x]));
-    for (const [id, value] of after) {
-        const old = before.get(id);
-        if (!old || JSON.stringify(old) !== JSON.stringify(value)) enqueueSyncEvent(entityType, id, 'upsert', value);
-    }
-    for (const id of before.keys()) {
-        if (!after.has(id)) enqueueSyncEvent(entityType, id, 'delete', { [idKey]: id, deleted: true });
-    }
-}
-
-function sanitizeEmployeeForCloud(source) {
-    if (!source || typeof source !== 'object') return null;
-    const safe = {};
-    for (const key of ['id', 'name', 'role', 'avatar', 'status', 'active', 'startDate', 'branchId']) {
-        if (source[key] !== undefined && source[key] !== null) safe[key] = source[key];
-    }
-    return safe;
-}
-
-function enqueueEmployeeDiff(previousRows, nextRows) {
-    const before = new Map((previousRows || []).filter(x => x && x.id != null).map(x => [String(x.id), x]));
-    const after = new Map((nextRows || []).filter(x => x && x.id != null).map(x => [String(x.id), x]));
-    for (const [id, value] of after) {
-        const old = before.get(id);
-        const safe = sanitizeEmployeeForCloud(value);
-        const oldSafe = sanitizeEmployeeForCloud(old);
-        if (!old || JSON.stringify(oldSafe) !== JSON.stringify(safe)) {
-            enqueueSyncEvent('employee', id, 'upsert', safe);
-        }
-    }
-    for (const id of before.keys()) {
-        if (!after.has(id)) enqueueSyncEvent('employee', id, 'delete', { id, deleted: true });
-    }
+function verifyEmployeeJoinProof(username, nonce, deviceId, proofHex) {
+    migrateEmployeePasswords();
+    const snapshot = readFull();
+    const employee = (snapshot.employees || []).find(e => e && e.username === String(username || '').trim() && e.status !== 'end');
+    if (!employee || !isEmployeePasswordHash(employee.passwordHash)) return { success: false };
+    const parts = employee.passwordHash.split('$');
+    const key = Buffer.from(parts[3], 'hex');
+    const expected = crypto.createHmac('sha256', key).update(`${nonce}\n${deviceId}\n${String(username || '').trim()}`).digest();
+    let supplied;
+    try { supplied = Buffer.from(String(proofHex || ''), 'hex'); } catch (_) { supplied = Buffer.alloc(0); }
+    const success = supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+    return success ? { success: true, authKey: key, employee: { id: employee.id, name: employee.name, role: employee.role, avatar: employee.avatar || 'avatar.svg' } } : { success: false };
 }
 
 function writeFull(data, options) {
@@ -770,41 +864,12 @@ function writeFull(data, options) {
     try {
         data = normalizeEmployeeCredentialData(data);
         const writeOp = db.transaction(function() {
-            const changedSystemKeys = [];
-            const previousEntities = {};
-            let previousEmployees = [];
-            if (Array.isArray(data.employees)) {
-                const employeeRow = db.prepare("SELECT value FROM system_data WHERE key = 'employees'").get();
-                try { previousEmployees = employeeRow ? JSON.parse(employeeRow.value || '[]') : []; } catch (_) { previousEmployees = []; }
-            }
-            let previousClosureDetails = {};
-            if (Object.prototype.hasOwnProperty.call(data, 'day_closures') && Array.isArray(data.day_closures)) {
-                previousClosureDetails = Object.fromEntries(db.prepare('SELECT id, data FROM day_closure_details').all().map(row => [row.id, JSON.parse(row.data)]));
-            }
-            const entityTables = [
-                ['orders', 'SELECT data FROM orders'], ['products', 'SELECT data FROM products'],
-                ['categories', 'SELECT data FROM categories'], ['inventory', 'SELECT data FROM inventory'],
-                ['kitchenTx', 'SELECT data FROM kitchen_tx'], ['day_closures', 'SELECT data FROM day_closures']
-            ];
-            for (const [key, sql] of entityTables) {
-                if (Object.prototype.hasOwnProperty.call(data, key) && Array.isArray(data[key])) {
-                    previousEntities[key] = db.prepare(sql).all().map(row => JSON.parse(row.data));
-                }
-            }
-            if (!(options && options.replaceAll === true)) {
-                for (const key of Object.keys(data)) {
-                    if (!CLOUD_SYNC_ALLOWED_KEYS.has(key)) continue;
-                    const previous = db.prepare('SELECT value FROM system_data WHERE key = ?').get(key);
-                    const previousJson = previous ? previous.value : null;
-                    const nextJson = JSON.stringify(data[key]);
-                    if (previousJson !== nextJson) changedSystemKeys.push(key);
-                }
-            }
             if (options && options.replaceAll === true) {
                 for (const table of ['orders', 'products', 'categories', 'inventory', 'day_closures', 'day_closure_details', 'kitchen_tx']) {
                     db.prepare('DELETE FROM ' + table).run();
                 }
-                db.prepare("DELETE FROM system_data WHERE key != 'migration_done'").run();
+                // Keep promotions when an older peer sends a full snapshot without this newer key.
+                db.prepare("DELETE FROM system_data WHERE key NOT IN ('migration_done', 'promotions')").run();
             }
             if (Array.isArray(data.orders)) {
                 const stmt = db.prepare('INSERT OR REPLACE INTO orders (orderId, timestamp, updatedAt, data) VALUES (?, ?, ?, ?)');
@@ -911,137 +976,12 @@ function writeFull(data, options) {
                     sysStmt.run(key, JSON.stringify(data[key]));
                 }
             }
-            enqueueChangedSystemKeys(changedSystemKeys, data);
-            if (!(options && options.suppressSync === true)) {
-                if (Array.isArray(data.employees)) enqueueEmployeeDiff(previousEmployees, data.employees);
-                if (previousEntities.orders) enqueueEntityDiff('order', 'orderId', previousEntities.orders, data.orders);
-                if (previousEntities.products) enqueueEntityDiff('product', 'id', previousEntities.products, data.products);
-                if (previousEntities.categories) enqueueEntityDiff('category', 'id', previousEntities.categories, data.categories);
-                if (previousEntities.inventory) enqueueEntityDiff('inventory', 'id', previousEntities.inventory, data.inventory);
-                if (previousEntities.kitchenTx) enqueueEntityDiff('kitchenTx', 'id', previousEntities.kitchenTx, data.kitchenTx);
-                if (previousEntities.day_closures) {
-                    const oldRows = previousEntities.day_closures;
-                    const newRows = data.day_closures || [];
-                    const oldMap = new Map(oldRows.filter(x => x && x.id).map(x => [String(x.id), x]));
-                    const newMap = new Map(newRows.filter(x => x && x.id).map(x => [String(x.id), x]));
-                    for (const [id, summary] of newMap) {
-                        const old = oldMap.get(id);
-                        const oldDetails = previousClosureDetails[id] || { shifts: [] };
-                        const details = data.day_closure_details && data.day_closure_details[id] || oldDetails;
-                        if (!old || JSON.stringify(old) !== JSON.stringify(summary) || JSON.stringify(oldDetails) !== JSON.stringify(details)) {
-                            const clean = Object.assign({}, summary); delete clean.shifts; delete clean.allDayShifts;
-                            enqueueSyncEvent('dayClosure', id, 'upsert', { summary: clean, shifts: details.shifts || [] });
-                        }
-                    }
-                    for (const id of oldMap.keys()) if (!newMap.has(id)) enqueueSyncEvent('dayClosure', id, 'delete', { id, deleted: true });
-                }
-            }
         });
 
-        const previousSuppress = suppressSyncEvents;
-        if (options && options.suppressSync === true) suppressSyncEvents = true;
-        try { writeOp(); } finally { suppressSyncEvents = previousSuppress; }
+        writeOp();
         return true;
     } catch (e) {
         console.error('writeFull Error:', e.message);
-        return false;
-    }
-}
-
-function getSyncOutboxStatus() {
-    const row = db.prepare(`
-        SELECT
-            COUNT(*) AS total,
-            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
-            SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
-            MIN(createdAt) AS oldestCreatedAt
-        FROM sync_outbox
-    `).get();
-    return {
-        total: Number(row.total || 0),
-        pending: Number(row.pending || 0),
-        failed: Number(row.failed || 0),
-        oldestCreatedAt: row.oldestCreatedAt || null
-    };
-}
-
-function getPendingSyncEvents(limit = 100) {
-    const safeLimit = Math.max(1, Math.min(250, Number(limit) || 100));
-    return db.prepare(`
-        SELECT eventId, entityType, entityId, operation, payload, createdAt, attempts, nextAttemptAt, status
-        FROM sync_outbox
-        WHERE status IN ('pending', 'failed') AND nextAttemptAt <= ?
-        ORDER BY createdAt ASC
-        LIMIT ?
-    `).all(Date.now(), safeLimit).map(row => ({
-        ...row,
-        payload: JSON.parse(row.payload)
-    }));
-}
-
-function acknowledgeSyncEvents(eventIds) {
-    if (!Array.isArray(eventIds) || eventIds.length === 0) return 0;
-    const ids = eventIds.map(String).filter(Boolean).slice(0, 250);
-    if (!ids.length) return 0;
-    const stmt = db.prepare("DELETE FROM sync_outbox WHERE eventId = ?");
-    const run = db.transaction(() => ids.reduce((count, id) => count + stmt.run(id).changes, 0));
-    return run();
-}
-
-function retrySyncEvent(eventId, errorMessage) {
-    const row = db.prepare('SELECT attempts FROM sync_outbox WHERE eventId = ?').get(String(eventId));
-    if (!row) return false;
-    const attempts = Number(row.attempts || 0) + 1;
-    const delay = Math.min(6 * 60 * 60 * 1000, 1000 * Math.pow(2, Math.min(attempts, 12)));
-    db.prepare(`
-        UPDATE sync_outbox
-        SET attempts = ?, nextAttemptAt = ?, status = 'failed', lastError = ?
-        WHERE eventId = ?
-    `).run(attempts, Date.now() + delay, String(errorMessage || 'sync_failed').slice(0, 500), String(eventId));
-    return true;
-}
-
-function getSystemDataValue(key) {
-    try {
-        const row = db.prepare('SELECT value FROM system_data WHERE key = ?').get(String(key || ''));
-        return row ? JSON.parse(row.value) : null;
-    } catch (_) { return null; }
-}
-
-function deleteSystemDataValue(key, options = {}) {
-    const safeKey = String(key || '').trim();
-    if (!/^[A-Za-z0-9_]{1,80}$/.test(safeKey) || !CLOUD_SYNC_ALLOWED_KEYS.has(safeKey)) return false;
-    try {
-        const remove = db.transaction(() => {
-            const result = db.prepare('DELETE FROM system_data WHERE key = ?').run(safeKey);
-            if (result.changes && !(options && options.suppressSync === true)) {
-                enqueueSyncEvent('systemData', safeKey, 'delete', { key: safeKey, deleted: true });
-            }
-            return true;
-        });
-        return remove();
-    } catch (error) {
-        console.error('[SQL-DB] Could not delete synced system data:', error.message);
-        return false;
-    }
-}
-
-function getCloudSyncCursor(tenantId) {
-    try {
-        const row = db.prepare('SELECT value FROM sync_meta WHERE key = ?').get('lastPulledAt:' + String(tenantId || ''));
-        const value = Number(row && row.value || 0);
-        return Number.isFinite(value) && value > 0 ? value : 0;
-    } catch (_) { return 0; }
-}
-
-function setCloudSyncCursor(tenantId, timestamp) {
-    try {
-        const value = Math.max(0, Math.trunc(Number(timestamp) || 0));
-        db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-            .run('lastPulledAt:' + String(tenantId || ''), String(value));
-        return true;
-    } catch (error) {
-        console.error('[SQL-DB] Could not persist cloud sync cursor:', error.message);
         return false;
     }
 }
@@ -1056,10 +996,101 @@ function checkpointDb() {
     }
 }
 
+function enqueueSyncOperation(operation, payload, operationId) {
+    const id = operationId || crypto.randomUUID();
+    const now = Date.now();
+    db.prepare('INSERT INTO sync_outbox(operation_id,created_at,operation,payload,state,retry_count,last_attempt_at,next_retry_at,updated_at) VALUES(?,?,?,?,?,0,0,0,?)')
+        .run(id, now, String(operation), JSON.stringify(payload), 'pending', now);
+    return id;
+}
+
+function getPendingSyncOperations(limit) {
+    const n = Math.max(1, Math.min(500, Number(limit) || 100));
+    return db.prepare('SELECT operation_id,created_at,operation,payload,state,retry_count,last_error,last_attempt_at,next_retry_at,updated_at FROM sync_outbox WHERE state = ? ORDER BY created_at, rowid LIMIT ?').all('pending', n)
+        .map((row) => {
+            let parsed = null;
+            try { parsed = JSON.parse(row.payload); } catch (_) { parsed = { __corruptPayload: true, raw: String(row.payload || '').slice(0, 200) }; }
+            return { ...row, payload: parsed };
+        });
+}
+
+function markSyncOperation(operationId, state, errorMessage) {
+    if (state === 'pending') return false;
+    const now = Date.now();
+    if (errorMessage !== undefined) {
+        return db.prepare('UPDATE sync_outbox SET state = ?, last_error = ?, updated_at = ? WHERE operation_id = ?')
+            .run(String(state), errorMessage == null ? null : String(errorMessage).slice(0, 500), now, String(operationId)).changes > 0;
+    }
+    return db.prepare('UPDATE sync_outbox SET state = ?, updated_at = ? WHERE operation_id = ?')
+        .run(String(state), now, String(operationId)).changes > 0;
+}
+
+function recordSyncAttemptFailure(operationId, errorMessage, nextRetryAt) {
+    const now = Date.now();
+    return db.prepare('UPDATE sync_outbox SET retry_count = retry_count + 1, last_error = ?, last_attempt_at = ?, next_retry_at = ?, updated_at = ? WHERE operation_id = ?')
+        .run(String(errorMessage || '').slice(0, 500), now, Number(nextRetryAt) || 0, now, String(operationId)).changes > 0;
+}
+
+function replaceSyncOperationId(oldOperationId, newOperationId) {
+    const now = Date.now();
+    return db.prepare('UPDATE sync_outbox SET operation_id = ?, retry_count = 0, next_retry_at = 0, last_error = NULL, updated_at = ? WHERE operation_id = ?')
+        .run(String(newOperationId), now, String(oldOperationId)).changes > 0;
+}
+
+function updateSyncOperationPayload(operationId, newOperation, newPayload) {
+    const now = Date.now();
+    return db.prepare('UPDATE sync_outbox SET operation = ?, payload = ?, retry_count = 0, next_retry_at = 0, last_error = NULL, updated_at = ? WHERE operation_id = ?')
+        .run(String(newOperation), JSON.stringify(newPayload), now, String(operationId)).changes > 0;
+}
+
+function requeueFailedSyncOperations() {
+    const now = Date.now();
+    return db.prepare("UPDATE sync_outbox SET state = 'pending', retry_count = 0, next_retry_at = 0, updated_at = ? WHERE state IN ('failed', 'conflict')")
+        .run(now).changes;
+}
+
+function hasPendingOrderUpload(orderId, uuid) {
+    const rows = db.prepare("SELECT payload FROM sync_outbox WHERE state = 'pending' AND operation = 'saveOrder'").all();
+    const targetId = String(orderId || '');
+    const targetUuid = String(uuid || '');
+    for (const row of rows) {
+        try {
+            const p = JSON.parse(row.payload);
+            const arg = Array.isArray(p && p.args) ? p.args[0] : p;
+            if (!arg || typeof arg !== 'object') continue;
+            if (targetUuid && arg.uuid && String(arg.uuid) === targetUuid) return true;
+            if (targetId && arg.orderId && String(arg.orderId) === targetId) return true;
+        } catch (_) {}
+    }
+    return false;
+}
+
+function getSyncConflictCount() {
+    return db.prepare("SELECT count(*) AS n FROM sync_outbox WHERE state = 'conflict'").get().n;
+}
+
+function getSyncOutboxSummary() {
+    const rows = db.prepare("SELECT state, count(*) AS n FROM sync_outbox GROUP BY state").all();
+    const result = { pending: 0, conflict: 0, failed: 0, synced: 0, oldestPendingAt: 0, totalUnsynced: 0, recentErrors: [] };
+    for (const row of rows) {
+        if (Object.prototype.hasOwnProperty.call(result, row.state)) result[row.state] = Number(row.n) || 0;
+    }
+    result.totalUnsynced = result.pending + result.conflict + result.failed;
+    try {
+        const oldest = db.prepare("SELECT MIN(created_at) AS ts FROM sync_outbox WHERE state = 'pending'").get();
+        result.oldestPendingAt = Number(oldest && oldest.ts) || 0;
+        const errs = db.prepare("SELECT operation_id, operation, state, retry_count, last_error, last_attempt_at FROM sync_outbox WHERE state IN ('pending','failed','conflict') AND last_error IS NOT NULL AND last_error <> '' ORDER BY updated_at DESC LIMIT 5").all();
+        result.recentErrors = errs;
+    } catch (_) {}
+    return result;
+}
+
 module.exports = {
     initDb,
     closeDb,
+    runInTransaction,
     checkpointDb,
+    findOrderByUuid,
     saveOrder,
     updateOrder,
     getOrders,
@@ -1070,6 +1101,9 @@ module.exports = {
     getProducts,
     saveCategory,
     getCategories,
+    getPromotions,
+    savePromotion,
+    deletePromotion,
     saveInventoryItem,
     getInventory,
     buildLineDeductions,
@@ -1081,13 +1115,17 @@ module.exports = {
     readUI,
     writeFull,
     authenticateEmployee,
+    getEmployeeJoinChallenge,
+    verifyEmployeeJoinProof,
     migrateEmployeePasswords,
-    getSyncOutboxStatus,
-    getPendingSyncEvents,
-    acknowledgeSyncEvents,
-    retrySyncEvent,
-    getCloudSyncCursor,
-    setCloudSyncCursor,
-    getSystemDataValue,
-    deleteSystemDataValue
+    enqueueSyncOperation,
+    getPendingSyncOperations,
+    markSyncOperation,
+    recordSyncAttemptFailure,
+    replaceSyncOperationId,
+    updateSyncOperationPayload,
+    requeueFailedSyncOperations,
+    hasPendingOrderUpload,
+    getSyncConflictCount,
+    getSyncOutboxSummary
 };
