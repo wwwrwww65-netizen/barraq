@@ -953,12 +953,12 @@ function updateDateTime() {
     if (!timeDisplay) return;
     const now = new Date();
     
-    // Arabic formatted date
+    // Arabic formatted date with English (Latin) digits
     const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-    const dateStr = now.toLocaleDateString('ar-SA', options);
+    const dateStr = now.toLocaleDateString('ar-SA-u-nu-latn', options);
     
-    // Arabic formatted time
-    const timeStr = now.toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
+    // Arabic formatted time with English (Latin) digits
+    const timeStr = now.toLocaleTimeString('ar-SA-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
     
     timeDisplay.innerHTML = `${dateStr} - ${timeStr}`;
 }

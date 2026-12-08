@@ -1,0 +1,280 @@
+/* =========================================================
+   Modern 2027 Glassmorphic Custom Date Picker (Reusable)
+   ========================================================= */
+.modern-date-wrap {
+    position: relative;
+    display: block;
+    width: 100%;
+}
+
+.modern-date-trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    color: var(--text-primary, #f8fafc);
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(2, 6, 23, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition: all 0.2s ease;
+}
+
+.modern-date-trigger:hover {
+    border-color: rgba(96, 165, 250, 0.55);
+    background: rgba(30, 41, 59, 0.92);
+}
+
+.modern-date-trigger.open {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+}
+
+.modern-date-trigger-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.modern-date-trigger-icon {
+    font-size: 18px;
+    color: #60a5fa;
+}
+
+.modern-date-trigger-arrow {
+    font-size: 14px;
+    color: var(--text-muted, #94a3b8);
+    transition: transform 0.2s ease;
+}
+
+.modern-date-trigger.open .modern-date-trigger-arrow {
+    transform: rotate(180deg);
+    color: #60a5fa;
+}
+
+/* Floating Glass Popover (attached to body to prevent modal clipping) */
+.modern-date-popover {
+    position: fixed;
+    width: 296px;
+    padding: 14px;
+    border-radius: 16px;
+    background: rgba(15, 23, 42, 0.97);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    box-shadow: 0 22px 50px rgba(2, 6, 23, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
+    font-family: 'Cairo', sans-serif;
+    direction: rtl;
+    z-index: 100005;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-6px) scale(0.97);
+    transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+}
+
+.modern-date-popover.open {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0) scale(1);
+}
+
+.modern-date-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.modern-date-month-label {
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: #f8fafc;
+}
+
+.modern-date-nav-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    background: rgba(30, 41, 59, 0.7);
+    color: #cbd5e1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.modern-date-nav-btn:hover {
+    background: rgba(59, 130, 246, 0.2);
+    border-color: rgba(96, 165, 250, 0.5);
+    color: #ffffff;
+}
+
+.modern-date-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    margin-bottom: 6px;
+    text-align: center;
+}
+
+.modern-date-weekdays span {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #94a3b8;
+    padding: 4px 0;
+}
+
+.modern-date-days {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+}
+
+.modern-date-day {
+    height: 34px;
+    border: none;
+    border-radius: 9px;
+    background: transparent;
+    color: #e2e8f0;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.modern-date-day:hover:not(.empty) {
+    background: rgba(59, 130, 246, 0.18);
+    color: #ffffff;
+}
+
+.modern-date-day.today {
+    border: 1px solid rgba(96, 165, 250, 0.55);
+    color: #60a5fa;
+}
+
+.modern-date-day.selected {
+    background: linear-gradient(135deg, #3b82f6, #2563eb) !important;
+    color: #ffffff !important;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.4);
+}
+
+.modern-date-day.empty {
+    cursor: default;
+    pointer-events: none;
+}
+
+.modern-date-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.modern-date-today-btn {
+    padding: 5px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    background: rgba(59, 130, 246, 0.12);
+    color: #60a5fa;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.modern-date-today-btn:hover {
+    background: rgba(59, 130, 246, 0.24);
+    color: #ffffff;
+}
+
+/* Light Theme Support */
+body.light-theme .modern-date-trigger {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.14);
+    color: #0f172a;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
+}
+
+body.light-theme .modern-date-trigger:hover {
+    background: #ffffff;
+    border-color: rgba(37, 99, 235, 0.45);
+}
+
+body.light-theme .modern-date-trigger-icon {
+    color: #2563eb !important;
+}
+
+body.light-theme .modern-date-trigger-arrow {
+    color: #64748b !important;
+}
+
+body.light-theme .modern-date-trigger.open .modern-date-trigger-arrow {
+    color: #2563eb !important;
+}
+
+body.light-theme .modern-date-nav-btn i {
+    color: #334155 !important;
+}
+
+body.light-theme .modern-date-nav-btn:hover i {
+    color: #2563eb !important;
+}
+
+body.light-theme .modern-date-popover {
+    background: rgba(255, 255, 255, 0.98);
+    border-color: rgba(15, 23, 42, 0.12);
+    box-shadow: 0 20px 44px rgba(15, 23, 42, 0.16);
+    color: #0f172a;
+}
+
+body.light-theme .modern-date-month-label {
+    color: #0f172a;
+}
+
+body.light-theme .modern-date-nav-btn {
+    background: #f1f5f9;
+    border-color: rgba(15, 23, 42, 0.1);
+    color: #334155;
+}
+
+body.light-theme .modern-date-nav-btn:hover {
+    background: #e2e8f0;
+    color: #2563eb;
+}
+
+body.light-theme .modern-date-weekdays span {
+    color: #64748b;
+}
+
+body.light-theme .modern-date-day {
+    color: #1e293b;
+}
+
+body.light-theme .modern-date-day:hover:not(.empty) {
+    background: #eff6ff;
+    color: #2563eb;
+}
+
+body.light-theme .modern-date-today-btn {
+    background: #eff6ff;
+    border-color: rgba(37, 99, 235, 0.25);
+    color: #2563eb;
+}
+
+body.light-theme .modern-date-today-btn:hover {
+    background: #dbeafe;
+    color: #1d4ed8;
+}

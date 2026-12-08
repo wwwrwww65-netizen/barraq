@@ -326,6 +326,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         productsGrid.appendChild(fragment);
         _posRendered = end;
+        syncProductCardCartBadges();
     }
 
     // Intersection Observer للمنتجات في الـ Grid
@@ -558,17 +559,55 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderCart();
     };
 
+    function syncProductCardCartBadges() {
+        if (!productsGrid) return;
+        const qtyMap = new Map();
+        (cart || []).forEach(it => {
+            qtyMap.set(String(it.id), (qtyMap.get(String(it.id)) || 0) + (Number(it.qty) || 0));
+        });
+        productsGrid.querySelectorAll('.product-card').forEach(card => {
+            const qty = qtyMap.get(String(card.dataset.id)) || 0;
+            let badge = card.querySelector('.product-cart-qty-badge');
+            if (qty > 0) {
+                card.classList.add('in-cart');
+                if (!badge) {
+                    badge = document.createElement('span');
+                    badge.className = 'product-cart-qty-badge';
+                    card.appendChild(badge);
+                }
+                badge.textContent = qty + '×';
+            } else {
+                card.classList.remove('in-cart');
+                if (badge) badge.remove();
+            }
+        });
+    }
+
     function renderCart() {
         cartContainer.innerHTML = '';
 
+        const totalQtyCount = cart.reduce((acc, it) => acc + (Number(it.qty) || 0), 0);
+        const countBadge = document.getElementById('cart-items-count-badge');
+        if (countBadge) {
+            countBadge.textContent = totalQtyCount > 0 ? `${totalQtyCount} صنف` : '0';
+        }
+        const clearCartBtn = document.getElementById('btn-clear-cart');
+        if (clearCartBtn) {
+            clearCartBtn.style.display = totalQtyCount > 0 ? 'inline-flex' : 'none';
+        }
+
         if (cart.length === 0) {
             cartContainer.innerHTML = `
-                <div class="empty-cart-msg" style="text-align:center; padding: 40px 20px; color: var(--text-muted);">
-                    <i class="ph ph-shopping-cart" style="font-size: 48px; opacity:0.5; margin-bottom:10px;"></i>
-                    <p>السلة فارغة، قم بإضافة منتجات</p>
+                <div class="empty-cart-msg">
+                    <div class="empty-cart-icon-circle">
+                        <i class="ph-fill ph-shopping-cart"></i>
+                    </div>
+                    <p class="empty-cart-title">السلة فارغة، قم بإضافة منتجات</p>
+                    <span class="empty-cart-hint">انقر على أي صنف من القائمة لإضافته فوراً</span>
                 </div>
             `;
             updateTotals(0, 0);
+            syncProductCardCartBadges();
             return;
         }
 
@@ -609,6 +648,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         cartContainer.scrollTop = cartContainer.scrollHeight;
 
         updateTotals(subtotal, linePromotionDiscount);
+        syncProductCardCartBadges();
     }
 
     function updateTotals(subtotal, linePromotionDiscount) {
@@ -1731,15 +1771,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         filtered.forEach(t => {
             const key = getTableKey(t);
             const isBusy = statusObj[key] === 'busy';
-            const mark = isBusy ? '🔴 ' : '🟢 ';
-            html += `<option value="${key}">${mark}${t.name}</option>`;
+            const statusText = isBusy ? ' (مشغولة)' : ' (متاحة)';
+            html += `<option value="${key}">طاولة ${t.name}${statusText}</option>`;
         });
-        html += '<option value="customize" style="font-weight:bold;">⚙️ تخصيص الطاولات...</option>';
+        html += '<option value="customize" style="font-weight:bold;">تخصيص وإدارة الطاولات...</option>';
 
         cartTableSelect.innerHTML = html;
         // restore selection if still valid
         const stillValid = filtered.some(t => getTableKey(t) === currentVal);
         cartTableSelect.value = stillValid ? currentVal : '';
+        if (typeof cartTableSelect.refreshModernSelect === 'function') {
+            cartTableSelect.refreshModernSelect();
+        }
     }
 
     // Helper to get display label for receipt (section + name)
@@ -1791,8 +1834,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Section header row
             manageTablesList.innerHTML += `
                 <tr>
-                    <td colspan="3" style="padding: 8px 15px 6px; font-size:11px; font-weight:800; letter-spacing:1px; color:#64748b; text-transform:uppercase; background:rgba(255,255,255,0.02);">
-                        ${sec === 'أفراد' ? '👤' : '👨‍👩‍👧'} قسم ${sec}
+                    <td colspan="3" style="padding: 8px 15px 6px; font-size:12px; font-weight:800; color:#64748b; background:rgba(255,255,255,0.02);">
+                        <i class="ph-fill ${sec === 'أفراد' ? 'ph-user-circle' : 'ph-users-three'}" style="color:${sec === 'أفراد' ? '#3b82f6' : '#10b981'}; margin-left:6px; font-size:15px; vertical-align:middle;"></i>قسم ${sec}
                     </td>
                 </tr>`;
             secTables.forEach(t => {
@@ -1800,7 +1843,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 manageTablesList.innerHTML += `
                     <tr class="table-item-row" style="border-bottom: 1px solid rgba(255,255,255,0.04);">
                         <td style="padding: 12px 15px; font-weight: 700; color: #e2e8f0;">
-                            <i class="ph ph-squares-four" style="color:#4b5563; margin-left:8px;"></i>${t.name}
+                            <i class="ph-fill ph-chair" style="color:#60a5fa; margin-left:8px; font-size:16px; vertical-align:middle;"></i>${t.name}
                         </td>
                         <td style="padding: 12px 15px; text-align:center;">
                             <span style="padding:3px 10px; border-radius:20px; font-size:12px; font-weight:700; background:${sec === 'أفراد' ? 'rgba(59,130,246,0.15)' : 'rgba(16,185,129,0.15)'}; color:${sec === 'أفراد' ? '#60a5fa' : '#34d399'};">
@@ -1832,8 +1875,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (secTables.length === 0) return;
             // Section label
             statusTablesList.innerHTML += `
-                <div style="grid-column:1/-1; font-size:12px; font-weight:800; letter-spacing:1px; color:#64748b; text-transform:uppercase; padding:4px 0 6px;">
-                    ${sec === 'أفراد' ? '👤' : '👨‍👩‍👧'} قسم ${sec}
+                <div style="grid-column:1/-1; font-size:12px; font-weight:800; color:#64748b; padding:4px 0 6px; display:flex; align-items:center; gap:6px;">
+                    <i class="ph-fill ${sec === 'أفراد' ? 'ph-user-circle' : 'ph-users-three'}" style="color:${sec === 'أفراد' ? '#3b82f6' : '#10b981'}; font-size:16px;"></i>
+                    <span>قسم ${sec}</span>
                 </div>`;
             secTables.forEach(t => {
                 const key = getTableKey(t);
@@ -1842,7 +1886,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const txt = isBusy ? 'مشغولة' : 'فارغة';
                 statusTablesList.innerHTML += `
                     <div class="table-status-card ${cls}" onclick="toggleTableStatus('${key}')" title="انقر لتغيير الحالة">
-                        <div class="ts-icon"><i class="ph ${isBusy ? 'ph-prohibit' : 'ph-check-circle'}"></i></div>
+                        <div class="ts-icon"><i class="ph-fill ph-chair"></i></div>
                         <div class="ts-name">${t.name}</div>
                         <div class="ts-badge">${txt}</div>
                     </div>`;
@@ -1909,6 +1953,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     cartTableSelect.addEventListener('change', () => {
         if (cartTableSelect.value === 'customize') {
             cartTableSelect.value = previousTableSelectValue;
+            if (typeof cartTableSelect.refreshModernSelect === 'function') {
+                cartTableSelect.refreshModernSelect();
+            }
             window.openModalLayer(tablesModal);
             renderManageTables();
             renderStatusTables();
@@ -1986,5 +2033,336 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (typeof window.registerPosDatabaseRefresh === 'function') {
         window.registerPosDatabaseRefresh(() => reloadPosCatalogFromNetwork());
     }
+
+    // ── 2027 POS UX Helpers: Clear Search, Shortcut (/), Live Clock, Quick Tables, Clear Cart, Quick Cash ──
+    (function initPos2027UxHelpers() {
+        const searchClearBtn = document.getElementById('pos-search-clear');
+        if (searchInput && searchClearBtn) {
+            const toggleClearBtn = () => {
+                searchClearBtn.classList.toggle('visible', searchInput.value.trim().length > 0);
+            };
+            searchInput.addEventListener('input', toggleClearBtn);
+            searchClearBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                toggleClearBtn();
+                const activeBtn = document.querySelector('.category-btn.active');
+                renderPosProducts(activeBtn ? activeBtn.dataset.category : 'الكل', '');
+                searchInput.focus();
+            });
+            toggleClearBtn();
+        }
+
+        // Press '/' anywhere outside inputs to jump straight to product search
+        document.addEventListener('keydown', (e) => {
+            if (e.key === '/' && document.activeElement && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+                e.preventDefault();
+                if (searchInput) searchInput.focus();
+            }
+        });
+
+        // Live English-digit POS clock
+        const clockEl = document.getElementById('pos-live-clock-text');
+        if (clockEl) {
+            const updatePosClock = () => {
+                const now = new Date();
+                clockEl.textContent = now.toLocaleTimeString('ar-SA-u-nu-latn', { hour: '2-digit', minute: '2-digit' });
+            };
+            updatePosClock();
+            setInterval(updatePosClock, 30000);
+        }
+
+        // Quick Tables Modal shortcut button in header -> opens directly on Table Status tab
+        const quickTablesBtn = document.getElementById('pos-quick-tables-btn');
+        if (quickTablesBtn && tablesModal) {
+            quickTablesBtn.addEventListener('click', () => {
+                window.openModalLayer(tablesModal);
+                renderManageTables();
+                renderStatusTables();
+                const statusTabBtn = tablesModal.querySelector('.table-tab[data-target="status-tables-tab"]');
+                if (statusTabBtn) statusTabBtn.click();
+            });
+        }
+
+        // Clear Cart button with confirmation
+        const btnClearCart = document.getElementById('btn-clear-cart');
+        if (btnClearCart) {
+            btnClearCart.addEventListener('click', async () => {
+                if (cart.length === 0) return;
+                const ok = (window.ModernDialog && typeof window.ModernDialog.confirm === 'function')
+                    ? await window.ModernDialog.confirm('هل تريد إفراغ جميع الأصناف من السلة؟')
+                    : confirm('هل تريد إفراغ جميع الأصناف من السلة؟');
+                if (!ok) return;
+                cart = [];
+                discountAmount = 0;
+                if (discountInput) discountInput.value = '';
+                renderCart();
+            });
+        }
+
+        // Quick Cash Denomination Chips in Checkout Modal
+        const quickCashRow = document.getElementById('quick-cash-row');
+        if (quickCashRow && cashReceivedInput) {
+            quickCashRow.addEventListener('click', (e) => {
+                const chip = e.target.closest('.quick-cash-chip');
+                if (!chip) return;
+                const mode = chip.dataset.cash;
+                if (mode === 'exact') {
+                    cashReceivedInput.value = (Number(currentFinalTotal) || 0).toFixed(2);
+                } else {
+                    cashReceivedInput.value = mode;
+                }
+                cashReceivedInput.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+        }
+
+        // ── Hold / Suspended Orders (تعليق واسترجاع الطلبات) ──
+        const SUSPENDED_STORAGE_KEY = 'pos_suspended_orders';
+        const btnSuspend = document.getElementById('btn-suspend');
+        const btnOpenSuspended = document.getElementById('pos-suspended-orders-btn');
+        const suspendedCountEl = document.getElementById('pos-suspended-count');
+        const suspendedModal = document.getElementById('suspended-orders-modal');
+        const btnCloseSuspendedModal = document.getElementById('btn-close-suspended-modal');
+        const suspendedListEl = document.getElementById('suspended-orders-list');
+
+        function readSuspendedOrders() {
+            try {
+                const raw = localStorage.getItem(SUSPENDED_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function writeSuspendedOrders(list) {
+            try {
+                localStorage.setItem(SUSPENDED_STORAGE_KEY, JSON.stringify(list));
+            } catch (_) {}
+            updateSuspendedBadge();
+        }
+
+        function updateSuspendedBadge() {
+            const list = readSuspendedOrders();
+            if (suspendedCountEl) {
+                suspendedCountEl.textContent = String(list.length);
+                suspendedCountEl.style.display = list.length > 0 ? 'inline-flex' : 'none';
+            }
+        }
+
+        function showSuspendToast(text) {
+            const toast = document.createElement('div');
+            toast.style.cssText = 'position:fixed; top:20px; right:20px; background:#f59e0b; color:#0f172a; padding:12px 20px; border-radius:12px; box-shadow:0 12px 28px rgba(0,0,0,0.3); z-index:9999999; display:flex; align-items:center; gap:9px; font-weight:800; font-size:14px;';
+            toast.innerHTML = `<i class="ph-fill ph-pause-circle" style="font-size:20px; color:#0f172a;"></i> <span>${text}</span>`;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.35s';
+                setTimeout(() => toast.remove(), 350);
+            }, 2600);
+        }
+
+        function escapeSuspendedHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[ch]);
+        }
+
+        function renderSuspendedOrdersModal() {
+            if (!suspendedListEl) return;
+            const list = readSuspendedOrders();
+            if (list.length === 0) {
+                suspendedListEl.innerHTML = `
+                    <div class="suspended-empty-state">
+                        <i class="ph ph-pause-circle"></i>
+                        <p style="font-weight:700; margin:0;">لا توجد طلبات معلّقة حالياً</p>
+                    </div>
+                `;
+                return;
+            }
+
+            suspendedListEl.innerHTML = list.map((ord) => {
+                const previewItems = (ord.items || [])
+                    .map(it => `${escapeSuspendedHtml(it.name)} × ${Number(it.qty) || 1}`)
+                    .join(' • ');
+                const tablePill = ord.tableLabel
+                    ? `<span class="suspended-meta-pill table"><i class="ph-fill ph-chair"></i> ${escapeSuspendedHtml(ord.tableLabel)}</span>`
+                    : '';
+                return `
+                    <div class="suspended-order-card" data-hold-id="${escapeSuspendedHtml(ord.id)}">
+                        <div class="suspended-card-top">
+                            <div class="suspended-meta-badges">
+                                <span class="suspended-meta-pill"><i class="ph ph-clock"></i> ${escapeSuspendedHtml(ord.timeLabel || '')}</span>
+                                <span class="suspended-meta-pill type">${escapeSuspendedHtml(ord.orderType || 'محلي')}</span>
+                                ${tablePill}
+                                <span class="suspended-meta-pill">${Number(ord.itemsCount) || 0} صنف</span>
+                            </div>
+                            <span class="suspended-total">${formatCurrency(Number(ord.total) || 0)}</span>
+                        </div>
+                        <div class="suspended-items-preview">${previewItems}</div>
+                        <div class="suspended-card-actions">
+                            <button type="button" class="btn-delete-suspended" data-action="delete" data-hold-id="${escapeSuspendedHtml(ord.id)}">
+                                <i class="ph ph-trash"></i> حذف
+                            </button>
+                            <button type="button" class="btn-resume-suspended" data-action="resume" data-hold-id="${escapeSuspendedHtml(ord.id)}">
+                                <i class="ph-fill ph-play-circle"></i> استرجاع للسلة
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        if (btnSuspend) {
+            btnSuspend.addEventListener('click', () => {
+                if (cart.length === 0) {
+                    alert('السلة فارغة! أضف منتجات أولاً لتعليق الطلب.');
+                    return;
+                }
+                if (isEditingOrder) {
+                    alert('لا يمكن تعليق الطلب أثناء وضع التعديل.');
+                    return;
+                }
+                const now = new Date();
+                const suspendedEntry = {
+                    id: 'HOLD-' + Date.now(),
+                    createdAt: Date.now(),
+                    timeLabel: now.toLocaleTimeString('ar-SA-u-nu-latn', { hour: '2-digit', minute: '2-digit' }),
+                    orderType: currentOrderType || 'محلي',
+                    section: currentSection || 'أفراد',
+                    tableValue: cartTableSelect ? cartTableSelect.value : '',
+                    tableLabel: (typeof getSelectedTableLabel === 'function') ? getSelectedTableLabel() : '',
+                    discount: Number(discountAmount) || 0,
+                    total: Number(currentFinalTotal) || 0,
+                    itemsCount: cart.reduce((s, it) => s + (Number(it.qty) || 0), 0),
+                    items: cart.map(it => ({ ...it }))
+                };
+
+                const list = readSuspendedOrders();
+                list.unshift(suspendedEntry);
+                writeSuspendedOrders(list);
+
+                cart = [];
+                discountAmount = 0;
+                if (discountInput) discountInput.value = '';
+                if (cartTableSelect) {
+                    cartTableSelect.value = '';
+                    if (typeof cartTableSelect.refreshModernSelect === 'function') {
+                        cartTableSelect.refreshModernSelect();
+                    }
+                }
+                renderCart();
+                showSuspendToast('تم تعليق الطلب بنجاح — يمكنك استرجاعه من زر "المعلقة"');
+            });
+        }
+
+        if (btnOpenSuspended && suspendedModal) {
+            btnOpenSuspended.addEventListener('click', () => {
+                renderSuspendedOrdersModal();
+                window.openModalLayer(suspendedModal);
+            });
+        }
+
+        if (btnCloseSuspendedModal && suspendedModal) {
+            btnCloseSuspendedModal.addEventListener('click', () => {
+                window.closeModalLayer(suspendedModal);
+            });
+            suspendedModal.addEventListener('click', (e) => {
+                if (e.target === suspendedModal) window.closeModalLayer(suspendedModal);
+            });
+        }
+
+        if (suspendedListEl) {
+            suspendedListEl.addEventListener('click', async (e) => {
+                const actionBtn = e.target.closest('button[data-action][data-hold-id]');
+                if (!actionBtn) return;
+                const action = actionBtn.dataset.action;
+                const holdId = actionBtn.dataset.holdId;
+                const list = readSuspendedOrders();
+                const idx = list.findIndex(o => String(o.id) === String(holdId));
+                if (idx === -1) return;
+
+                if (action === 'delete') {
+                    const ok = (window.ModernDialog && typeof window.ModernDialog.confirm === 'function')
+                        ? await window.ModernDialog.confirm('هل تريد حذف هذا الطلب المعلّق نهائياً؟')
+                        : confirm('هل تريد حذف هذا الطلب المعلّق نهائياً؟');
+                    if (!ok) return;
+                    list.splice(idx, 1);
+                    writeSuspendedOrders(list);
+                    renderSuspendedOrdersModal();
+                    return;
+                }
+
+                if (action === 'resume') {
+                    if (cart.length > 0) {
+                        const ok = (window.ModernDialog && typeof window.ModernDialog.confirm === 'function')
+                            ? await window.ModernDialog.confirm('السلة الحالية تحتوي على أصناف، هل تريد استبدالها بالطلب المعلّق؟')
+                            : confirm('السلة الحالية تحتوي على أصناف، هل تريد استبدالها بالطلب المعلّق؟');
+                        if (!ok) return;
+                    }
+                    const target = list[idx];
+                    cart = (target.items || []).map(it => ({ ...it }));
+                    discountAmount = Number(target.discount) || 0;
+                    if (discountInput) {
+                        discountInput.value = discountAmount > 0 ? String(discountAmount) : '';
+                    }
+                    activateOrderTypeTab(target.orderType || 'محلي');
+                    if (target.orderType === 'محلي' && target.section) {
+                        const secBtn = Array.from(document.querySelectorAll('.section-btn')).find(b => b.dataset.section === target.section);
+                        if (secBtn) secBtn.click();
+                    }
+                    if (cartTableSelect && target.tableValue) {
+                        const tableExists = Array.from(cartTableSelect.options).some(o => o.value === target.tableValue);
+                        if (tableExists) {
+                            cartTableSelect.value = target.tableValue;
+                            previousTableSelectValue = target.tableValue;
+                        }
+                        if (typeof cartTableSelect.refreshModernSelect === 'function') {
+                            cartTableSelect.refreshModernSelect();
+                        }
+                    }
+
+                    list.splice(idx, 1);
+                    writeSuspendedOrders(list);
+                    refreshCartPromotionPrices();
+                    renderCart();
+                    if (suspendedModal) window.closeModalLayer(suspendedModal);
+                }
+            });
+        }
+
+        updateSuspendedBadge();
+
+        // ── Product Grid View Mode Toggle (بصور / بدون صور) ──
+        const VIEW_MODE_KEY = 'pos_view_mode';
+        const viewToggle = document.getElementById('pos-view-mode-toggle');
+        if (viewToggle && productsGrid) {
+            const viewBtns = viewToggle.querySelectorAll('.pos-view-btn');
+
+            function applyPosViewMode(mode) {
+                const isNoImages = mode === 'no-images';
+                productsGrid.classList.toggle('view-no-images', isNoImages);
+                viewBtns.forEach((btn) => {
+                    btn.classList.toggle('active', btn.dataset.view === (isNoImages ? 'no-images' : 'images'));
+                });
+                try {
+                    localStorage.setItem(VIEW_MODE_KEY, isNoImages ? 'no-images' : 'images');
+                } catch (_) {}
+            }
+
+            let savedMode = 'images';
+            try {
+                if (localStorage.getItem(VIEW_MODE_KEY) === 'no-images') {
+                    savedMode = 'no-images';
+                }
+            } catch (_) {}
+            applyPosViewMode(savedMode);
+
+            viewToggle.addEventListener('click', (e) => {
+                const btn = e.target.closest('.pos-view-btn');
+                if (!btn) return;
+                applyPosViewMode(btn.dataset.view);
+            });
+        }
+    })();
 
 });

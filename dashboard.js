@@ -479,7 +479,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 ? 'style="color: var(--accent-orange); text-shadow: 0 0 10px rgba(245, 158, 11, 0.5);"'
                 : '';
             return `
-                <div class="card kpi-card">
+                <div class="card kpi-card" data-dynamic-delivery-kpi="1">
                     <div class="kpi-icon orange">
                         <i class="ph-fill ph-motorcycle"></i>
                     </div>
@@ -500,6 +500,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         // وترتيبها معاً، بما فيها شرائح شركات التوصيل المضافة ديناميكياً.
         const kpiGrid = document.querySelector('.kpi-cards');
         if (kpiGrid) {
+            // إزالة بطاقات شركات التوصيل السابقة من الشبكة قبل إضافة البطاقات المحدثة لمنع التكرار عند تغيير الفلتر
+            kpiGrid.querySelectorAll(':scope > .kpi-card[data-dynamic-delivery-kpi="1"]').forEach(card => card.remove());
             Array.from(deliveryContainer.querySelectorAll(':scope > .kpi-card')).forEach(card => kpiGrid.appendChild(card));
             const getKpiKey = card => {
                 const title = card.querySelector('.kpi-title');
@@ -786,7 +788,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const input = document.getElementById('floatInput');
         if(modal && input) {
             setupFloatModalUi('set');
-            input.value = currentFloat;
+            input.value = Number(currentFloat) > 0 ? currentFloat : '';
             window.openModalLayer(modal, '#floatInput');
         } else {
             // fallback (if used somewhere else where HTML modal isn't injected)
@@ -1053,6 +1055,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             const yesterday = new Date();
             yesterday.setDate(yesterday.getDate() - 1);
             dateInput.value = yesterday.toISOString().split('T')[0];
+            if (typeof dateInput.refreshModernDate === 'function') {
+                dateInput.refreshModernDate();
+            }
         }
     };
 

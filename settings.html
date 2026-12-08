@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
+
 <head>
     <script src="page-transition.js"></script>
     <script>
@@ -10,9 +11,10 @@
                 var de = document.documentElement;
                 de.setAttribute('data-theme', isLight ? 'light' : 'dark');
                 de.style.backgroundColor = isLight ? '#f1f5f9' : '#0b0f19';
-            } catch (_) {}
+            } catch (_) { }
         })();
-    </script>    <script src="demo-mock.js"></script>
+    </script>
+    <script src="demo-mock.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>إعدادات النظام - Mister Smart</title>
@@ -20,19 +22,22 @@
     <link rel="stylesheet" href="light-theme-fixes.css">
     <link rel="stylesheet" href="settings.css">
     <!-- Google Fonts -->
-    
-    
+
+
     <!-- Preload Fonts to prevent FOUC -->
-    <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-400-normal.woff2" as="font"
+        type="font/woff2" crossorigin>
+    <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-700-normal.woff2" as="font"
+        type="font/woff2" crossorigin>
     <link rel="stylesheet" href="node_modules/@fontsource/cairo/index.css">
     <!-- Phosphor Icons -->
     <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/regular/style.css">
     <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/fill/style.css">
 </head>
+
 <body>
     <script>
-        (function(){
+        (function () {
             var theme = localStorage.getItem('sys_theme') || 'dark';
             document.body.className = theme === 'light' ? 'light-theme' : 'dark-theme';
         })();
@@ -44,26 +49,33 @@
                 <img src="2222.png" alt="Mister Smart" class="restaurant-logo">
                 <span>إعدادات <span class="highlight">النظام</span></span>
             </div>
-            
+
             <nav class="nav-menu">
                 <a href="index.html" class="nav-item"><i class="ph ph-arrow-right"></i><span>العودة للرئيسية</span></a>
-                
+
                 <div class="nav-divider"></div>
                 <p class="nav-label">أقسام الإعدادات</p>
-                
-                <a href="#" class="nav-item active settings-tab" data-target="page-info"><i class="ph ph-info"></i><span>المعلومات والبيانات</span></a>
-                <a href="#" class="nav-item settings-tab" data-target="page-whatsapp"><i class="ph ph-whatsapp-logo"></i><span>الربط مع واتساب</span></a>
-                <a href="#" class="nav-item settings-tab" data-target="page-backup"><i class="ph ph-hard-drives"></i><span>التخزين والنسخ</span></a>
-                <a href="#" class="nav-item settings-tab" data-target="page-license"><i class="ph ph-medal"></i><span>الإصدار والاشتراكات</span></a>
-                <a href="#" class="nav-item settings-tab" data-target="page-advanced"><i class="ph ph-warning"></i><span>خيارات متقدمة</span></a>
-                <a href="#" class="nav-item settings-tab" data-target="page-support"><i class="ph ph-headset"></i><span>الدعم الفني والخدمات</span></a>
+
+                <a href="#" class="nav-item active settings-tab" data-target="page-info"><i
+                        class="ph ph-info"></i><span>المعلومات والبيانات</span></a>
+                <a href="#" class="nav-item settings-tab" data-target="page-whatsapp"><i
+                        class="ph ph-whatsapp-logo"></i><span>الربط مع واتساب</span></a>
+                <a href="#" class="nav-item settings-tab" data-target="page-backup"><i
+                        class="ph ph-hard-drives"></i><span>التخزين والنسخ</span></a>
+                <a href="#" class="nav-item settings-tab" data-target="page-license"><i
+                        class="ph ph-medal"></i><span>الإصدار والاشتراكات</span></a>
+                <a href="#" class="nav-item settings-tab" data-target="page-advanced"><i
+                        class="ph ph-warning"></i><span>خيارات متقدمة</span></a>
+                <a href="#" class="nav-item settings-tab" data-target="page-support"><i
+                        class="ph ph-headset"></i><span>الدعم الفني والخدمات</span></a>
             </nav>
         </aside>
 
         <!-- Main Content -->
         <main class="main-content">
             <!-- Header -->
-            <header class="top-header">`n    <script src="page-transition.js"></script>
+            <header class="top-header">`n
+                <script src="page-transition.js"></script>
                 <div class="header-left">
                     <div class="breadcrumbs pt-0">
                         <h2>إعدادات النظام المركزية</h2>
@@ -71,7 +83,7 @@
                         <span id="current-tab-title">المعلومات والبيانات</span>
                     </div>
                 </div>
-                
+
                 <div class="header-actions">
                     <div class="user-profile">
                         <img src="avatar.svg" alt="المدير" class="avatar">
@@ -85,10 +97,10 @@
 
             <!-- Settings Dashboard -->
             <div class="settings-container">
-                
+
                 <form id="settings-form">
                     <div class="settings-pages-container">
-                        
+
                         <!-- Page 1: Information & Data -->
                         <div id="page-info" class="settings-page active">
                             <div class="settings-grid">
@@ -98,7 +110,7 @@
                                         <i class="ph-fill ph-storefront"></i>
                                         <h3>هوية وبيانات المطعم الأساسية</h3>
                                     </div>
-                                    
+
                                     <div class="form-group">
                                         <label>شعار المطعم الجديد (Drag & Drop)</label>
                                         <div class="logo-upload-box" id="drop-zone">
@@ -109,12 +121,13 @@
                                             <img id="preview-logo" src="" alt="Live Preview">
                                         </div>
                                     </div>
-                                    
+
                                     <div class="form-group">
                                         <label>اسم المطعم الرسمي</label>
                                         <div class="input-icon-wrapper">
                                             <i class="ph-fill ph-check-circle" style="color:var(--accent-green)"></i>
-                                            <input type="text" id="set-name" class="input-modern" placeholder="مثال: مطاعم ومطابخ السعادة">
+                                            <input type="text" id="set-name" class="input-modern"
+                                                placeholder="مثال: مطاعم ومطابخ السعادة">
                                         </div>
                                     </div>
 
@@ -122,7 +135,8 @@
                                         <label>اسم الفرع أو الوصف التفصيلي</label>
                                         <div class="input-icon-wrapper">
                                             <i class="ph-fill ph-map-pin"></i>
-                                            <input type="text" id="set-branch" class="input-modern" placeholder="شارع الملك عبدالعزيز - حي النسيم">
+                                            <input type="text" id="set-branch" class="input-modern"
+                                                placeholder="شارع الملك عبدالعزيز - حي النسيم">
                                         </div>
                                     </div>
                                 </div>
@@ -138,7 +152,8 @@
                                         <label>الرقم الضريبي (VAT Number)</label>
                                         <div class="input-icon-wrapper">
                                             <i class="ph-fill ph-barcode"></i>
-                                            <input type="text" id="set-tax" class="input-modern" placeholder="3000xxxxxxxxxxx3">
+                                            <input type="text" id="set-tax" class="input-modern"
+                                                placeholder="3000xxxxxxxxxxx3">
                                         </div>
                                     </div>
 
@@ -146,11 +161,15 @@
                                         <label>نسبة ضريبة القيمة المضافة (%)</label>
                                         <div class="input-icon-wrapper" style="position:relative;">
                                             <i class="ph-fill ph-percent" style="color:var(--accent-orange)"></i>
-                                            <input type="number" id="set-tax-rate" class="input-modern" placeholder="15" min="0" max="100" step="0.01" value="15" style="padding-left: 55px;">
-                                            <span style="position:absolute; left:16px; top:50%; transform:translateY(-50%); color:var(--accent-orange); font-weight:800; font-size:18px; pointer-events:none;">%</span>
+                                            <input type="number" id="set-tax-rate" class="input-modern" placeholder="15"
+                                                min="0" max="100" step="0.01" value="15" style="padding-left: 55px;">
+                                            <span
+                                                style="position:absolute; left:16px; top:50%; transform:translateY(-50%); color:var(--accent-orange); font-weight:800; font-size:18px; pointer-events:none;">%</span>
                                         </div>
-                                        <small style="color:var(--text-muted); font-size:12px; margin-top:5px; display:block;">
-                                            <i class="ph ph-info"></i> تُطبَّق هذه النسبة تلقائياً على الكاشير وجميع الفواتير في النظام
+                                        <small
+                                            style="color:var(--text-muted); font-size:12px; margin-top:5px; display:block;">
+                                            <i class="ph ph-info"></i> تُطبَّق هذه النسبة تلقائياً على الكاشير وجميع
+                                            الفواتير في النظام
                                         </small>
                                     </div>
 
@@ -158,7 +177,8 @@
                                         <label>رقم هاتف المتجر الموحد</label>
                                         <div class="input-icon-wrapper">
                                             <i class="ph-fill ph-phone-call"></i>
-                                            <input type="text" id="set-phone" class="input-modern" placeholder="9200xxxx">
+                                            <input type="text" id="set-phone" class="input-modern"
+                                                placeholder="9200xxxx">
                                         </div>
                                     </div>
 
@@ -166,7 +186,8 @@
                                         <label>رقم الواتساب الخاص بالطلبات (WhatsApp)</label>
                                         <div class="input-icon-wrapper">
                                             <i class="ph-fill ph-whatsapp-logo" style="color:var(--accent-green)"></i>
-                                            <input type="text" id="set-whatsapp" class="input-modern" placeholder="05xxxxxxxx">
+                                            <input type="text" id="set-whatsapp" class="input-modern"
+                                                placeholder="05xxxxxxxx">
                                         </div>
                                     </div>
 
@@ -174,7 +195,8 @@
                                         <label>رسالة ترحيبية أسفل الفاتورة (Footer Message)</label>
                                         <div class="input-icon-wrapper">
                                             <i class="ph-fill ph-text-align-center"></i>
-                                            <input type="text" id="set-footer" class="input-modern" placeholder="شكرًا لزيارتكم.. نتشرف بخدمتكم دائماً">
+                                            <input type="text" id="set-footer" class="input-modern"
+                                                placeholder="شكرًا لزيارتكم.. نتشرف بخدمتكم دائماً">
                                         </div>
                                     </div>
 
@@ -182,8 +204,10 @@
                                         <label>طابعة الكاشير الرئيسية (لفواتير العميل وفتح الدرج)</label>
                                         <div class="input-icon-wrapper">
                                             <i class="ph-fill ph-printer"></i>
-                                            <select id="set-cashier-printer" class="input-modern" style="padding-right: 40px; width: 100%; border: none; background: transparent; outline: none; color: var(--text-primary); font-family: 'Cairo', sans-serif;">
-                                                <option value="" style="color: #000;">الطابعة الافتراضية للويندوز (Default)</option>
+                                            <select id="set-cashier-printer" class="input-modern"
+                                                style="padding-right: 40px; width: 100%; border: none; background: transparent; outline: none; color: var(--text-primary); font-family: 'Cairo', sans-serif;">
+                                                <option value="" style="color: #000;">الطابعة الافتراضية للويندوز
+                                                    (Default)</option>
                                             </select>
                                         </div>
                                     </div>
@@ -197,13 +221,18 @@
                                             <option value="YER">ريال يمني (ر.ي)</option>
                                             <option value="CUSTOM">مخصص — رمز واسم بالكتابة</option>
                                         </select>
-                                        <small style="color:var(--text-muted); font-size:12px; margin-top:6px; display:block;">الكاشير، التقارير، المخزون، الموظفين، المحاسبة، والإيصالات.</small>
+                                        <small
+                                            style="color:var(--text-muted); font-size:12px; margin-top:6px; display:block;">الكاشير،
+                                            التقارير، المخزون، الموظفين، المحاسبة، والإيصالات.</small>
                                     </div>
                                     <div id="set-currency-custom-wrap" class="form-group" style="display:none;">
                                         <label>رمز العملة الظاهر بجانب الأرقام</label>
-                                        <input type="text" id="set-currency-symbol" class="input-modern" dir="ltr" placeholder="مثال: د.ك" maxlength="16">
-                                        <label style="margin-top:10px; display:block;">الاسم الكامل في السندات (نص قانوني)</label>
-                                        <input type="text" id="set-currency-label" class="input-modern" placeholder="مثال: دينار كويتي">
+                                        <input type="text" id="set-currency-symbol" class="input-modern" dir="ltr"
+                                            placeholder="مثال: د.ك" maxlength="16">
+                                        <label style="margin-top:10px; display:block;">الاسم الكامل في السندات (نص
+                                            قانوني)</label>
+                                        <input type="text" id="set-currency-label" class="input-modern"
+                                            placeholder="مثال: دينار كويتي">
                                     </div>
                                 </div>
                             </div>
@@ -212,7 +241,8 @@
                         <!-- Page 2: WhatsApp Integration -->
                         <div id="page-whatsapp" class="settings-page">
                             <div class="settings-grid" style="grid-template-columns: 1fr;">
-                                <div class="settings-card" style="display: grid; grid-template-columns: 1fr 2fr; gap: 20px;">
+                                <div class="settings-card"
+                                    style="display: grid; grid-template-columns: 1fr 2fr; gap: 20px;">
                                     <div>
                                         <div class="sc-header">
                                             <i class="ph-fill ph-whatsapp-logo" style="color: #25D366;"></i>
@@ -223,66 +253,101 @@
                                         </p>
 
                                         <!-- WhatsApp Connection Info -->
-                                        <div style="background:rgba(37,211,102,0.05); border:1px solid rgba(37,211,102,0.2); border-radius:12px; padding:16px; margin-bottom:16px; display:flex; align-items:center; gap:14px;">
-                                            <div style="width:48px; height:48px; border-radius:50%; background:rgba(37,211,102,0.1); display:flex; justify-content:center; align-items:center; flex-shrink:0;">
-                                                <i class="ph-fill ph-app-window" style="color:#25D366; font-size:24px;"></i>
+                                        <div
+                                            style="background:rgba(37,211,102,0.05); border:1px solid rgba(37,211,102,0.2); border-radius:12px; padding:16px; margin-bottom:16px; display:flex; align-items:center; gap:14px;">
+                                            <div
+                                                style="width:48px; height:48px; border-radius:50%; background:rgba(37,211,102,0.1); display:flex; justify-content:center; align-items:center; flex-shrink:0;">
+                                                <i class="ph-fill ph-app-window"
+                                                    style="color:#25D366; font-size:24px;"></i>
                                             </div>
                                             <div style="flex:1;">
-                                                <h4 style="margin:0 0 4px; font-size:15px; display:flex; align-items:center; gap:8px;">
+                                                <h4
+                                                    style="margin:0 0 4px; font-size:15px; display:flex; align-items:center; gap:8px;">
                                                     واتساب (النافذة المتخفية)
-                                                    <span id="wa-connection-badge" style="background:rgba(239,68,68,0.15); color:#ef4444; font-size:11px; padding:3px 8px; border-radius:20px; font-weight:bold; display:inline-flex; align-items:center; gap:4px; transition: all 0.3s;">
-                                                        <span id="wa-connection-dot" style="width:6px; height:6px; border-radius:50%; background:#ef4444; display:inline-block; transition: all 0.3s; box-shadow: 0 0 5px #ef4444;"></span>
+                                                    <span id="wa-connection-badge"
+                                                        style="background:rgba(239,68,68,0.15); color:#ef4444; font-size:11px; padding:3px 8px; border-radius:20px; font-weight:bold; display:inline-flex; align-items:center; gap:4px; transition: all 0.3s;">
+                                                        <span id="wa-connection-dot"
+                                                            style="width:6px; height:6px; border-radius:50%; background:#ef4444; display:inline-block; transition: all 0.3s; box-shadow: 0 0 5px #ef4444;"></span>
                                                         <span id="wa-connection-status-text">غير متصل</span>
                                                     </span>
                                                 </h4>
-                                                <p style="color:var(--text-secondary); font-size:12px; margin:0; line-height:1.6;">
-                                                    واتساب ويب يعمل في الخلفية تلقائياً لإرسال الرسائل والصور. يتطلب مسح QR مرة واحدة.
+                                                <p
+                                                    style="color:var(--text-secondary); font-size:12px; margin:0; line-height:1.6;">
+                                                    واتساب ويب يعمل في الخلفية تلقائياً لإرسال الرسائل والصور. يتطلب مسح
+                                                    QR مرة واحدة.
                                                 </p>
                                             </div>
                                         </div>
 
                                         <!-- لوحة الحالة والأزرار -->
-                                        <div id="wa-status-panel" style="background: var(--bg-card); padding:16px; border-radius:12px; border:1px solid var(--border-color); text-align:center; position: relative; overflow: hidden;">
-                                            <div id="wa-qr-container" style="display:none; margin-bottom:12px; justify-content: center;"></div>
-                                            <h4 id="wa-status-text" style="color:var(--text-muted); margin-bottom:15px; font-size:14px;">جاري التحقق من حالة الاتصال...</h4>
-                                            
-                                            <button type="button" class="btn btn-primary" id="btn-wa-link" style="background: #25D366; border: none; width: 100%; display: flex; justify-content: center; align-items: center; gap: 10px; margin-bottom:10px; transition: all 0.2s; box-shadow: 0 4px 12px rgba(37,211,102,0.2);" onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 16px rgba(37,211,102,0.3)';" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 12px rgba(37,211,102,0.2)';">
+                                        <div id="wa-status-panel"
+                                            style="background: var(--bg-card); padding:16px; border-radius:12px; border:1px solid var(--border-color); text-align:center; position: relative; overflow: hidden;">
+                                            <div id="wa-qr-container"
+                                                style="display:none; margin-bottom:12px; justify-content: center;">
+                                            </div>
+                                            <h4 id="wa-status-text"
+                                                style="color:var(--text-muted); margin-bottom:15px; font-size:14px;">
+                                                جاري التحقق من حالة الاتصال...</h4>
+
+                                            <button type="button" class="btn btn-primary" id="btn-wa-link"
+                                                style="background: #25D366; border: none; width: 100%; display: flex; justify-content: center; align-items: center; gap: 10px; margin-bottom:10px; transition: all 0.2s; box-shadow: 0 4px 12px rgba(37,211,102,0.2);"
+                                                onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 16px rgba(37,211,102,0.3)';"
+                                                onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 12px rgba(37,211,102,0.2)';">
                                                 <i class="ph-bold ph-app-window" id="btn-wa-link-icon"></i>
                                                 <span id="btn-wa-link-text">فتح نافذة واتساب</span>
                                             </button>
-                                            
+
                                             <div style="display:flex; gap:8px;">
-                                                <button type="button" id="btn-wa-refresh" style="flex:1; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.4); color:#f59e0b; border-radius:8px; padding:8px; font-family:Cairo,sans-serif; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition: all 0.2s;" onmouseover="this.style.background='rgba(245,158,11,0.2)'; this.style.transform='translateY(-1px)';" onmouseout="this.style.background='rgba(245,158,11,0.1)'; this.style.transform='translateY(0)';">
+                                                <button type="button" id="btn-wa-refresh"
+                                                    style="flex:1; background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.4); color:#f59e0b; border-radius:8px; padding:8px; font-family:Cairo,sans-serif; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition: all 0.2s;"
+                                                    onmouseover="this.style.background='rgba(245,158,11,0.2)'; this.style.transform='translateY(-1px)';"
+                                                    onmouseout="this.style.background='rgba(245,158,11,0.1)'; this.style.transform='translateY(0)';">
                                                     <i class="ph ph-arrows-clockwise"></i> تحديث
                                                 </button>
-                                                <button type="button" id="btn-wa-disconnect" style="flex:1; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.4); color:#ef4444; border-radius:8px; padding:8px; font-family:Cairo,sans-serif; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition: all 0.2s;" onmouseover="this.style.background='rgba(239,68,68,0.2)'; this.style.transform='translateY(-1px)';" onmouseout="this.style.background='rgba(239,68,68,0.1)'; this.style.transform='translateY(0)';">
+                                                <button type="button" id="btn-wa-disconnect"
+                                                    style="flex:1; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.4); color:#ef4444; border-radius:8px; padding:8px; font-family:Cairo,sans-serif; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; transition: all 0.2s;"
+                                                    onmouseover="this.style.background='rgba(239,68,68,0.2)'; this.style.transform='translateY(-1px)';"
+                                                    onmouseout="this.style.background='rgba(239,68,68,0.1)'; this.style.transform='translateY(0)';">
                                                     <i class="ph ph-plugs-connected"></i> الغاء الربط
                                                 </button>
                                             </div>
                                         </div>
                                     </div>
-                                    
+
                                     <div style="padding-top:20px;">
                                         <div class="form-group">
                                             <label>رقم هاتف المحاسب/الإدارة لاستلام الإشعارات والسندات (مطلوب)</label>
                                             <div class="input-icon-wrapper">
                                                 <i class="ph-fill ph-phone" style="color:var(--accent-blue)"></i>
-                                                <input type="text" id="set-wa-admin" class="input-modern" placeholder="+966xxxxxxxxx" value="+966539774699" dir="ltr" style="font-size:16px;">
+                                                <input type="text" id="set-wa-admin" class="input-modern"
+                                                    placeholder="+966xxxxxxxxx" value="+966539774699" dir="ltr"
+                                                    style="font-size:16px;">
                                             </div>
                                         </div>
-                                        <div class="form-group mt-3" style="background:rgba(16,185,129,0.06); padding:15px; border-radius:8px; border:1px solid rgba(16,185,129,0.2);">
-                                            <label>عنوان IP لجهاز واتساب المركزي (اختياري — للأجهزة الفرعية على الشبكة)</label>
-                                            <p style="font-size:12px; color:var(--text-muted); margin:6px 0 10px;">اتركه فارغاً على الجهاز الذي يُرسل منه واتساب مباشرة. على الأجهزة الفرعية يُفضَّل تركه فارغاً أيضاً: يُكتشف تلقائياً من مزامنة الشبكة عندما يكون الجهاز الرئيسي متصلاً بواتساب. يمكنك التعبئة يدوياً (مثل 192.168.1.10) إذا لم يُكتشف العنوان.</p>
+                                        <div class="form-group mt-3"
+                                            style="background:rgba(16,185,129,0.06); padding:15px; border-radius:8px; border:1px solid rgba(16,185,129,0.2);">
+                                            <label>عنوان IP لجهاز واتساب المركزي (اختياري — للأجهزة الفرعية على
+                                                الشبكة)</label>
+                                            <p style="font-size:12px; color:var(--text-muted); margin:6px 0 10px;">اتركه
+                                                فارغاً على الجهاز الذي يُرسل منه واتساب مباشرة. على الأجهزة الفرعية
+                                                يُفضَّل تركه فارغاً أيضاً: يُكتشف تلقائياً من مزامنة الشبكة عندما يكون
+                                                الجهاز الرئيسي متصلاً بواتساب. يمكنك التعبئة يدوياً (مثل 192.168.1.10)
+                                                إذا لم يُكتشف العنوان.</p>
                                             <div class="input-icon-wrapper">
                                                 <i class="ph-fill ph-wifi-high" style="color:#10b981"></i>
-                                                <input type="text" id="set-wa-hub-ip" class="input-modern" placeholder="مثال: 192.168.1.10" dir="ltr" style="font-size:15px;">
+                                                <input type="text" id="set-wa-hub-ip" class="input-modern"
+                                                    placeholder="مثال: 192.168.1.10" dir="ltr" style="font-size:15px;">
                                             </div>
                                         </div>
-                                        <div class="form-group mt-3" style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05); margin-bottom:15px;">
-                                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                        <div class="form-group mt-3"
+                                            style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05); margin-bottom:15px;">
+                                            <div
+                                                style="display:flex; justify-content:space-between; align-items:center;">
                                                 <div>
-                                                    <h4 style="margin:0; font-size:15px;">إرسال سندات السلف والرواتب للموظفين عبر واتساب</h4>
-                                                    <span style="font-size:13px; color:var(--text-secondary);">إرسال صورة السند تلقائياً إلى واتساب الموظف المستفيد.</span>
+                                                    <h4 style="margin:0; font-size:15px;">إرسال سندات السلف والرواتب
+                                                        للموظفين عبر واتساب</h4>
+                                                    <span style="font-size:13px; color:var(--text-secondary);">إرسال
+                                                        صورة السند تلقائياً إلى واتساب الموظف المستفيد.</span>
                                                 </div>
                                                 <label class="switch">
                                                     <input type="checkbox" id="set-wa-loans" checked>
@@ -291,11 +356,16 @@
                                             </div>
                                         </div>
 
-                                        <div class="form-group mt-3" style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05); margin-bottom:15px;">
-                                            <div style="display:flex; justify-content:space-between; align-items:center;">
+                                        <div class="form-group mt-3"
+                                            style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05); margin-bottom:15px;">
+                                            <div
+                                                style="display:flex; justify-content:space-between; align-items:center;">
                                                 <div>
-                                                    <h4 style="margin:0; font-size:15px;">إرسال سندات المصروفات للإدارة عبر واتساب</h4>
-                                                    <span style="font-size:13px; color:var(--text-secondary);">إرسال صورة سند عمليات المصروفات وسحبيات المطعم لرقم الإدارة أعلاه.</span>
+                                                    <h4 style="margin:0; font-size:15px;">إرسال سندات المصروفات للإدارة
+                                                        عبر واتساب</h4>
+                                                    <span style="font-size:13px; color:var(--text-secondary);">إرسال
+                                                        صورة سند عمليات المصروفات وسحبيات المطعم لرقم الإدارة
+                                                        أعلاه.</span>
                                                 </div>
                                                 <label class="switch">
                                                     <input type="checkbox" id="set-wa-expenses" checked>
@@ -303,12 +373,16 @@
                                                 </label>
                                             </div>
                                         </div>
-                                        
-                                        <div class="form-group" style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05);">
-                                            <div style="display:flex; justify-content:space-between; align-items:center;">
+
+                                        <div class="form-group"
+                                            style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05);">
+                                            <div
+                                                style="display:flex; justify-content:space-between; align-items:center;">
                                                 <div>
-                                                    <h4 style="margin:0; font-size:15px;">إرسال تقرير المبيعات اليومية</h4>
-                                                    <span style="font-size:13px; color:var(--text-secondary);">إرسال ملخص الوردية (الشيفت) عند إغلاقه.</span>
+                                                    <h4 style="margin:0; font-size:15px;">إرسال تقرير المبيعات اليومية
+                                                    </h4>
+                                                    <span style="font-size:13px; color:var(--text-secondary);">إرسال
+                                                        ملخص الوردية (الشيفت) عند إغلاقه.</span>
                                                 </div>
                                                 <label class="switch">
                                                     <input type="checkbox" id="set-wa-reports" checked>
@@ -324,44 +398,62 @@
                         <!-- Page 3: Storage & Backup -->
                         <div id="page-backup" class="settings-page">
                             <div class="settings-grid">
-                                <div class="settings-card" style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; grid-column: 1 / -1;">
+                                <div class="settings-card"
+                                    style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; grid-column: 1 / -1;">
                                     <div>
                                         <div class="sc-header">
                                             <i class="ph-fill ph-google-drive-logo" style="color: #4285F4;"></i>
                                             <h3>المزامنة مع جوجل درايف (Google Drive)</h3>
                                         </div>
-                                        <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">قم بربط حساب جوجل درايف الخاص بالمطعم للاحتفاظ بنسخة احتياطية آمنة من قاعدة البيانات، والمزامنة السحابية.</p>
+                                        <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">قم
+                                            بربط حساب جوجل درايف الخاص بالمطعم للاحتفاظ بنسخة احتياطية آمنة من قاعدة
+                                            البيانات، والمزامنة السحابية.</p>
 
-                                        <div class="cloud-status-box" id="google-drive-status" style="background: rgba(66, 133, 244, 0.1); border: 1px solid rgba(66, 133, 244, 0.3); border-radius: 8px; padding: 15px; margin-bottom: 15px; display: flex; align-items: center; gap: 15px;">
-                                            <i class="ph-fill ph-cloud-slash" style="color: #EA4335; font-size: 24px;" id="gd-icon"></i>
+                                        <div class="cloud-status-box" id="google-drive-status"
+                                            style="background: rgba(66, 133, 244, 0.1); border: 1px solid rgba(66, 133, 244, 0.3); border-radius: 8px; padding: 15px; margin-bottom: 15px; display: flex; align-items: center; gap: 15px;">
+                                            <i class="ph-fill ph-cloud-slash" style="color: #EA4335; font-size: 24px;"
+                                                id="gd-icon"></i>
                                             <div>
                                                 <h4 style="margin: 0;" id="gd-title">غير متصل</h4>
-                                                <span style="font-size: 0.8rem; color: var(--text-muted);" id="gd-subtitle">لم يتم ربط أي حساب حتى الآن</span>
+                                                <span style="font-size: 0.8rem; color: var(--text-muted);"
+                                                    id="gd-subtitle">لم يتم ربط أي حساب حتى الآن</span>
                                             </div>
                                         </div>
 
                                         <div class="form-group">
-                                            <button type="button" class="btn btn-primary" id="btn-google-login" style="background: #4285F4; border: none; width: 100%; display: flex; justify-content: center; align-items: center; gap: 10px;">
+                                            <button type="button" class="btn btn-primary" id="btn-google-login"
+                                                style="background: #4285F4; border: none; width: 100%; display: flex; justify-content: center; align-items: center; gap: 10px;">
                                                 <i class="ph-fill ph-google-logo"></i> تسجيل الدخول بحساب Google
                                             </button>
                                         </div>
                                         <div class="form-group" style="display: flex; gap: 10px;">
-                                            <button type="button" class="btn btn-primary" id="btn-gd-backup" style="flex: 1; background: var(--bg-card); display: none; color: white; border: 1px solid var(--border-light);">
+                                            <button type="button" class="btn btn-primary" id="btn-gd-backup"
+                                                style="flex: 1; background: var(--bg-card); display: none; color: white; border: 1px solid var(--border-light);">
                                                 <i class="ph-fill ph-cloud-arrow-up"></i> رفع نسخة احتياطية
                                             </button>
-                                            <button type="button" class="btn btn-primary" id="btn-gd-restore" style="flex: 1; background: var(--bg-card); display: none; color: white; border: 1px solid var(--border-light);">
+                                            <button type="button" class="btn btn-primary" id="btn-gd-restore"
+                                                style="flex: 1; background: var(--bg-card); display: none; color: white; border: 1px solid var(--border-light);">
                                                 <i class="ph-fill ph-cloud-arrow-down"></i> استعادة النسخة
                                             </button>
                                         </div>
-                                        <div class="form-group" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.06);">
-                                            <label style="display:flex; align-items:center; gap:10px; cursor:pointer; color: var(--text-secondary); font-size: 14px;">
-                                                <input type="checkbox" id="gd-auto-enabled" style="width:18px; height:18px;">
+                                        <div class="form-group"
+                                            style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.06);">
+                                            <label
+                                                style="display:flex; align-items:center; gap:10px; cursor:pointer; color: var(--text-secondary); font-size: 14px;">
+                                                <input type="checkbox" id="gd-auto-enabled"
+                                                    style="width:18px; height:18px;">
                                                 <span>نسخ احتياطي تلقائي إلى Google Drive</span>
                                             </label>
-                                            <p style="color: var(--text-muted); font-size: 0.82rem; margin: 10px 0 8px 28px;">يُرفع تلقائياً (قاعدة البيانات + إعدادات المتصفح) حسب الفاصل أدناه. يتطلب حساب Google مربوطاً.</p>
-                                            <div style="display:flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-right: 28px;">
-                                                <label for="gd-auto-interval" style="color: var(--text-secondary); font-size: 13px;">كل:</label>
-                                                <select id="gd-auto-interval" class="input-modern" style="max-width: 220px; padding: 8px 12px;">
+                                            <p
+                                                style="color: var(--text-muted); font-size: 0.82rem; margin: 10px 0 8px 28px;">
+                                                يُرفع تلقائياً (قاعدة البيانات + إعدادات المتصفح) حسب الفاصل أدناه.
+                                                يتطلب حساب Google مربوطاً.</p>
+                                            <div
+                                                style="display:flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-right: 28px;">
+                                                <label for="gd-auto-interval"
+                                                    style="color: var(--text-secondary); font-size: 13px;">كل:</label>
+                                                <select id="gd-auto-interval" class="input-modern"
+                                                    style="max-width: 220px; padding: 8px 12px;">
                                                     <option value="60">ساعة واحدة</option>
                                                     <option value="360" selected>6 ساعات</option>
                                                     <option value="720">12 ساعة</option>
@@ -369,44 +461,68 @@
                                                     <option value="10080">أسبوعياً</option>
                                                 </select>
                                             </div>
-                                            <p id="gd-auto-last" style="color: var(--text-muted); font-size: 0.78rem; margin: 10px 28px 0 0;"></p>
+                                            <p id="gd-auto-last"
+                                                style="color: var(--text-muted); font-size: 0.78rem; margin: 10px 28px 0 0;">
+                                            </p>
                                         </div>
                                     </div>
-                                    
+
                                     <div>
                                         <div class="sc-header">
                                             <i class="ph-fill ph-wifi-high" style="color: var(--accent-green);"></i>
                                             <h3>المزامنة المحلية (LAN / Wi-Fi)</h3>
                                         </div>
                                         <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">
-                                            البرنامج يقوم بصورة تلقائية بتزامن البيانات فوريًا ومباشرًا مع الأجهزة المتواجدة على نفس الشبكة المحلية (عبر البث المباشر UDP).
+                                            البرنامج يقوم بصورة تلقائية بتزامن البيانات فوريًا ومباشرًا مع الأجهزة
+                                            المتواجدة على نفس الشبكة المحلية (عبر البث المباشر UDP).
                                         </p>
 
-                                        <div class="cloud-status-box" style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 15px; margin-bottom: 15px; display: flex; align-items: center; gap: 15px;">
-                                            <i class="ph-fill ph-broadcast" style="color: var(--accent-green); font-size: 24px;" id="lan-icon"></i>
+                                        <div class="cloud-status-box"
+                                            style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px; padding: 15px; margin-bottom: 15px; display: flex; align-items: center; gap: 15px;">
+                                            <i class="ph-fill ph-broadcast"
+                                                style="color: var(--accent-green); font-size: 24px;" id="lan-icon"></i>
                                             <div>
                                                 <h4 style="margin: 0;">المزامنة التلقائية نشطة</h4>
-                                                <span style="font-size: 0.8rem; color: var(--text-muted);" id="lan-status-text">تتم مزامنة الأصناف والمبيعات والفواتير لحظياً</span>
+                                                <span style="font-size: 0.8rem; color: var(--text-muted);"
+                                                    id="lan-status-text">تتم مزامنة الأصناف والمبيعات والفواتير
+                                                    لحظياً</span>
                                             </div>
                                         </div>
-                                        <div class="cloud-status-box" id="cloud-sync-status" style="background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);border-radius:10px;padding:15px;margin-top:18px;display:block;">
+                                        <div class="cloud-status-box" id="cloud-sync-status"
+                                            style="background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);border-radius:10px;padding:15px;margin-top:18px;display:block;">
                                             <div style="display:flex;align-items:center;gap:12px;">
-                                                <i class="ph-fill ph-cloud-slash" id="cloud-sync-icon" style="font-size:23px;color:#94a3b8;"></i>
+                                                <i class="ph-fill ph-cloud-slash" id="cloud-sync-icon"
+                                                    style="font-size:23px;color:#94a3b8;"></i>
                                                 <div style="flex:1;min-width:0;">
-                                                    <h4 id="cloud-sync-title" style="margin:0;">الربط السحابي غير مكتمل</h4>
-                                                    <span id="cloud-sync-subtitle" style="font-size:.8rem;color:var(--text-muted);">سيظهر الاتصال بعد تفعيل الخدمة وربط الجهاز الرئيسي.</span>
+                                                    <h4 id="cloud-sync-title" style="margin:0;">الربط السحابي غير مكتمل
+                                                    </h4>
+                                                    <span id="cloud-sync-subtitle"
+                                                        style="font-size:.8rem;color:var(--text-muted);">سيظهر الاتصال
+                                                        بعد تفعيل الخدمة وربط الجهاز الرئيسي.</span>
                                                 </div>
-                                                <button type="button" id="cloud-sync-now" class="btn btn-primary" style="white-space:nowrap;">مزامنة الآن</button>
+                                                <button type="button" id="cloud-sync-now" class="btn btn-primary"
+                                                    style="white-space:nowrap;">مزامنة الآن</button>
                                             </div>
-                                            <div id="cloud-sync-counts" style="font-size:.78rem;color:var(--text-muted);margin-top:10px;"></div>
-                                            <div id="cloud-sync-conflicts" style="display:grid;gap:9px;margin-top:12px;"></div>
-                                            <div id="cloud-invite-area" style="display:none;border-top:1px solid rgba(148,163,184,.18);margin-top:14px;padding-top:13px;">
-                                                <label for="cloud-invite-employee" style="display:block;font-size:.82rem;margin-bottom:7px;">إنشاء رمز انضمام لموظف</label>
+                                            <div id="cloud-sync-counts"
+                                                style="font-size:.78rem;color:var(--text-muted);margin-top:10px;"></div>
+                                            <div id="cloud-sync-conflicts"
+                                                style="display:grid;gap:9px;margin-top:12px;"></div>
+                                            <div id="cloud-invite-area"
+                                                style="display:none;border-top:1px solid rgba(148,163,184,.18);margin-top:14px;padding-top:13px;">
+                                                <label for="cloud-invite-employee"
+                                                    style="display:block;font-size:.82rem;margin-bottom:7px;">إنشاء رمز
+                                                    انضمام لموظف</label>
                                                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                                                    <select id="cloud-invite-employee" class="input-modern" style="flex:1;min-width:180px;"><option value="">اختر الموظف</option></select>
-                                                    <button type="button" id="cloud-invite-create" class="btn btn-primary">إنشاء رمز</button>
+                                                    <select id="cloud-invite-employee" class="input-modern"
+                                                        style="flex:1;min-width:180px;">
+                                                        <option value="">اختر الموظف</option>
+                                                    </select>
+                                                    <button type="button" id="cloud-invite-create"
+                                                        class="btn btn-primary">إنشاء رمز</button>
                                                 </div>
-                                                <div id="cloud-invite-result" style="display:none;margin-top:10px;padding:10px;border-radius:8px;background:rgba(34,197,94,.08);color:var(--text-primary);font-size:.82rem;"></div>
+                                                <div id="cloud-invite-result"
+                                                    style="display:none;margin-top:10px;padding:10px;border-radius:8px;background:rgba(34,197,94,.08);color:var(--text-primary);font-size:.82rem;">
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -417,83 +533,114 @@
                                         <i class="ph-fill ph-hard-drives" style="color: #ea580c;"></i>
                                         <h3>نسخ احتياطي على قرص محلي أو USB</h3>
                                     </div>
-                                    <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 16px;">يحفظ قاعدة البيانات وإعدادات النظام في مجلد تختاره (قرص آخر أو فلاشة). يُنشأ مجلد فرعي بتاريخ ووقت كل نسخة.</p>
+                                    <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 16px;">يحفظ
+                                        قاعدة البيانات وإعدادات النظام في مجلد تختاره (قرص آخر أو فلاشة). يُنشأ مجلد
+                                        فرعي بتاريخ ووقت كل نسخة.</p>
                                     <div class="form-group">
                                         <label style="color: var(--text-secondary);">المجلد الهدف</label>
                                         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-                                            <code id="local-backup-path" dir="ltr" style="flex:1; min-width:200px; display:block; padding:10px 12px; background:rgba(0,0,0,0.25); border-radius:8px; font-size:12px; word-break:break-all;">لم يُحدد بعد</code>
-                                            <button type="button" class="btn btn-primary" id="btn-local-backup-browse" style="background: var(--bg-card); border: 1px solid var(--border-light);">
+                                            <code id="local-backup-path" dir="ltr"
+                                                style="flex:1; min-width:200px; display:block; padding:10px 12px; background:rgba(0,0,0,0.25); border-radius:8px; font-size:12px; word-break:break-all;">لم يُحدد بعد</code>
+                                            <button type="button" class="btn btn-primary" id="btn-local-backup-browse"
+                                                style="background: var(--bg-card); border: 1px solid var(--border-light);">
                                                 <i class="ph-fill ph-folder-open"></i> اختيار مجلد
                                             </button>
-                                            <button type="button" class="btn btn-primary" id="btn-local-backup-open" style="background: transparent; border: 1px solid var(--border-light); display:none;">
+                                            <button type="button" class="btn btn-primary" id="btn-local-backup-open"
+                                                style="background: transparent; border: 1px solid var(--border-light); display:none;">
                                                 <i class="ph-fill ph-folder-notch-open"></i> فتح في المستكشف
                                             </button>
                                         </div>
                                     </div>
                                     <div class="form-group" style="display:flex; gap:10px; flex-wrap:wrap;">
-                                        <button type="button" class="btn btn-primary" id="btn-local-backup-now" style="background: #ea580c; border: none;">
+                                        <button type="button" class="btn btn-primary" id="btn-local-backup-now"
+                                            style="background: #ea580c; border: none;">
                                             <i class="ph-fill ph-floppy-disk-back"></i> نسخ الآن
                                         </button>
-                                        <button type="button" class="btn btn-primary" id="btn-local-backup-restore" style="background: #16a34a; border: none;">
+                                        <button type="button" class="btn btn-primary" id="btn-local-backup-restore"
+                                            style="background: #16a34a; border: none;">
                                             <i class="ph-fill ph-download-simple"></i> استعادة نسخة احتياطية
                                         </button>
                                     </div>
-                                    <div id="restore-backup-section" style="display:none; margin-top: 20px; padding: 20px; background: rgba(22, 163, 74, 0.1); border-radius: 12px; border: 1px solid rgba(22, 163, 74, 0.3);">
-                                        <h4 style="color: #16a34a; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+                                    <div id="restore-backup-section"
+                                        style="display:none; margin-top: 20px; padding: 20px; background: rgba(22, 163, 74, 0.1); border-radius: 12px; border: 1px solid rgba(22, 163, 74, 0.3);">
+                                        <h4
+                                            style="color: #16a34a; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
                                             <i class="ph-fill ph-download-simple"></i>
                                             استعادة نسخة احتياطية
                                         </h4>
-                                        <p style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 16px;">
-                                            اختر مجلد النسخة الاحتياطية التي تريد استعادتها. سيتم استبدال قاعدة البيانات الحالية بالنسخة المحددة.
+                                        <p
+                                            style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 16px;">
+                                            اختر مجلد النسخة الاحتياطية التي تريد استعادتها. سيتم استبدال قاعدة البيانات
+                                            الحالية بالنسخة المحددة.
                                         </p>
                                         <div class="form-group">
                                             <label style="color: var(--text-secondary);">مجلد النسخة الاحتياطية</label>
                                             <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-                                                <code id="restore-backup-path" dir="ltr" style="flex:1; min-width:200px; display:block; padding:10px 12px; background:rgba(0,0,0,0.25); border-radius:8px; font-size:12px; word-break:break-all;">لم يتم اختيار مجلد بعد</code>
-                                                <button type="button" class="btn btn-primary" id="btn-restore-browse" style="background: #16a34a; border: none;">
+                                                <code id="restore-backup-path" dir="ltr"
+                                                    style="flex:1; min-width:200px; display:block; padding:10px 12px; background:rgba(0,0,0,0.25); border-radius:8px; font-size:12px; word-break:break-all;">لم يتم اختيار مجلد بعد</code>
+                                                <button type="button" class="btn btn-primary" id="btn-restore-browse"
+                                                    style="background: #16a34a; border: none;">
                                                     <i class="ph-fill ph-folder-open"></i> اختيار مجلد النسخة
                                                 </button>
                                             </div>
                                         </div>
-                                        <div id="restore-backup-info" style="display:none; margin-top: 16px; padding: 16px; background: rgba(0,0,0,0.2); border-radius: 8px;">
-                                            <h5 style="color: var(--text-primary); margin-bottom: 12px;">معلومات النسخة:</h5>
-                                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; font-size: 0.85rem;">
+                                        <div id="restore-backup-info"
+                                            style="display:none; margin-top: 16px; padding: 16px; background: rgba(0,0,0,0.2); border-radius: 8px;">
+                                            <h5 style="color: var(--text-primary); margin-bottom: 12px;">معلومات النسخة:
+                                            </h5>
+                                            <div
+                                                style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; font-size: 0.85rem;">
                                                 <div>
                                                     <span style="color: var(--text-muted);">تاريخ الإنشاء:</span><br>
-                                                    <strong id="restore-info-date" style="color: var(--text-primary);">-</strong>
+                                                    <strong id="restore-info-date"
+                                                        style="color: var(--text-primary);">-</strong>
                                                 </div>
                                                 <div>
                                                     <span style="color: var(--text-muted);">عدد الطلبات:</span><br>
-                                                    <strong id="restore-info-orders" style="color: var(--text-primary);">-</strong>
+                                                    <strong id="restore-info-orders"
+                                                        style="color: var(--text-primary);">-</strong>
                                                 </div>
                                                 <div>
                                                     <span style="color: var(--text-muted);">عدد المنتجات:</span><br>
-                                                    <strong id="restore-info-products" style="color: var(--text-primary);">-</strong>
+                                                    <strong id="restore-info-products"
+                                                        style="color: var(--text-primary);">-</strong>
                                                 </div>
                                             </div>
                                         </div>
                                         <div style="display:flex; gap:10px; margin-top: 16px; flex-wrap:wrap;">
-                                            <button type="button" class="btn btn-primary" id="btn-restore-confirm" style="background: #16a34a; border: none; flex: 1;">
+                                            <button type="button" class="btn btn-primary" id="btn-restore-confirm"
+                                                style="background: #16a34a; border: none; flex: 1;">
                                                 <i class="ph-fill ph-check-circle"></i> تأكيد الاستعادة
                                             </button>
-                                            <button type="button" class="btn btn-primary" id="btn-restore-cancel" style="background: transparent; border: 1px solid var(--border-light);">
+                                            <button type="button" class="btn btn-primary" id="btn-restore-cancel"
+                                                style="background: transparent; border: 1px solid var(--border-light);">
                                                 <i class="ph-fill ph-x-circle"></i> إلغاء
                                             </button>
                                         </div>
-                                        <p style="color: #ef4444; font-size: 0.78rem; margin-top: 12px; display: flex; align-items: center; gap: 6px;">
+                                        <p
+                                            style="color: #ef4444; font-size: 0.78rem; margin-top: 12px; display: flex; align-items: center; gap: 6px;">
                                             <i class="ph-fill ph-warning-circle"></i>
                                             ⚠️ تحذير: سيتم استبدال قاعدة البيانات الحالية بالكامل!
                                         </p>
                                     </div>
-                                    <div class="form-group" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.06);">
-                                        <label style="display:flex; align-items:center; gap:10px; cursor:pointer; color: var(--text-secondary); font-size: 14px;">
-                                            <input type="checkbox" id="local-backup-auto-enabled" style="width:18px; height:18px;">
+                                    <div class="form-group"
+                                        style="margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.06);">
+                                        <label
+                                            style="display:flex; align-items:center; gap:10px; cursor:pointer; color: var(--text-secondary); font-size: 14px;">
+                                            <input type="checkbox" id="local-backup-auto-enabled"
+                                                style="width:18px; height:18px;">
                                             <span>نسخ تلقائي إلى نفس المجلد</span>
                                         </label>
-                                        <p style="color: var(--text-muted); font-size: 0.82rem; margin: 10px 0 8px 28px;">يُنشأ مجلد نسخة جديد في كل مرة. عطّل الخيار إن لم يكن القرص متصلاً دائماً.</p>
-                                        <div style="display:flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-right: 28px;">
-                                            <label for="local-backup-auto-interval" style="color: var(--text-secondary); font-size: 13px;">كل:</label>
-                                            <select id="local-backup-auto-interval" class="input-modern" style="max-width: 220px; padding: 8px 12px;">
+                                        <p
+                                            style="color: var(--text-muted); font-size: 0.82rem; margin: 10px 0 8px 28px;">
+                                            يُنشأ مجلد نسخة جديد في كل مرة. عطّل الخيار إن لم يكن القرص متصلاً دائماً.
+                                        </p>
+                                        <div
+                                            style="display:flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-right: 28px;">
+                                            <label for="local-backup-auto-interval"
+                                                style="color: var(--text-secondary); font-size: 13px;">كل:</label>
+                                            <select id="local-backup-auto-interval" class="input-modern"
+                                                style="max-width: 220px; padding: 8px 12px;">
                                                 <option value="60">ساعة واحدة</option>
                                                 <option value="360" selected>6 ساعات</option>
                                                 <option value="720">12 ساعة</option>
@@ -501,7 +648,38 @@
                                                 <option value="10080">أسبوعياً</option>
                                             </select>
                                         </div>
-                                        <p id="local-backup-auto-last" style="color: var(--text-muted); font-size: 0.78rem; margin: 10px 28px 0 0;"></p>
+                                        <p id="local-backup-auto-last"
+                                            style="color: var(--text-muted); font-size: 0.78rem; margin: 10px 28px 0 0;">
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <!-- بطاقة المساعدة في جلب ونسخ قاعدة البيانات من النظام السابق -->
+                                <div id="backup-migration-help-card" class="settings-card"
+                                    style="grid-column: 1 / -1; background: rgba(37, 211, 102, 0.07); border: 1px solid rgba(37, 211, 102, 0.35);">
+                                    <div class="sc-header" style="border-bottom-color: rgba(37, 211, 102, 0.22); justify-content: space-between;">
+                                        <div style="display: flex; align-items: center; gap: 10px;">
+                                            <i class="ph-fill ph-whatsapp-logo"
+                                                style="color: #25D366; font-size: 24px;"></i>
+                                            <h3 style="margin: 0;">المساعدة في جلب ونسخ قاعدة البيانات من النظام السابق</h3>
+                                        </div>
+                                        <button type="button" id="btn-close-backup-help" title="إغلاق وعدم الإظهار مرة أخرى" aria-label="إغلاق بطاقة المساعدة"
+                                            style="width: 34px; height: 34px; background: rgba(239, 68, 68, 0.12); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 10px; color: #ef4444; font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; line-height: 1; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 12px rgba(239, 68, 68, 0.15); transition: all 0.2s ease;">
+                                            <i class="ph ph-x" style="color: #ef4444 !important; font-size: 18px !important; font-weight: 700;"></i>
+                                        </button>
+                                    </div>
+                                    <div
+                                        style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
+                                        <p
+                                            style="color: var(--text-secondary); font-size: 0.95rem; line-height: 1.75; margin: 0; flex: 1; min-width: 260px;">
+                                            اذا لم تستطع جلب ونسخ قاعدة بيانات مطعمك من النظام السابق قم بالتواصل مع
+                                            فريق خدمة العملاء وسوف يتم مساعدتك في جلب ونسخ قاعدة البيانات
+                                        </p>
+                                        <button type="button" id="btn-backup-wa-support" class="btn btn-primary"
+                                            style="background: #25D366; border: none; color: #ffffff; display: inline-flex; align-items: center; gap: 10px; padding: 12px 22px; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 18px rgba(37, 211, 102, 0.3);">
+                                            <i class="ph-fill ph-whatsapp-logo" style="font-size: 20px;"></i>
+                                            <span>تواصل عبر واتساب</span>
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -516,34 +694,49 @@
                                         <h3>وضع الأداء</h3>
                                     </div>
                                     <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 12px;">
-                                        يُكتشف تلقائياً على الأجهزة الضعيفة (مثل Celeron J1900). عند التغيير تُحدَّث الصفحة فوراً؛ لإعادة ضبط نافذة التشغيل بالكامل أغلق التطبيق وافتحه من جديد.
+                                        يُكتشف تلقائياً على الأجهزة الضعيفة (مثل Celeron J1900). عند التغيير تُحدَّث
+                                        الصفحة فوراً؛ لإعادة ضبط نافذة التشغيل بالكامل أغلق التطبيق وافتحه من جديد.
                                     </p>
-                                    <label style="font-size: 13px; font-weight: 700; display: block; margin-bottom: 6px;">ملف الأداء</label>
+                                    <label
+                                        style="font-size: 13px; font-weight: 700; display: block; margin-bottom: 6px;">ملف
+                                        الأداء</label>
                                     <select id="set-perf-mode" class="input-modern" style="max-width: 320px;">
                                         <option value="auto">تلقائي (مُوصى به)</option>
                                         <option value="weak">توفير طاقة — أجهزة ضعيفة</option>
                                         <option value="strong">أداء كامل — أجهزة قوية</option>
                                     </select>
-                                    <p id="set-perf-status" style="margin-top: 10px; font-size: 12px; color: var(--text-secondary);"></p>
+                                    <p id="set-perf-status"
+                                        style="margin-top: 10px; font-size: 12px; color: var(--text-secondary);"></p>
                                 </div>
                                 <!-- منطقة خطرة — يظهر للمدير العام فقط -->
-                                <div id="settings-factory-reset-wrap" class="settings-card" style="grid-column: 1 / -1; display: none; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.12);">
+                                <div id="settings-factory-reset-wrap" class="settings-card"
+                                    style="grid-column: 1 / -1; display: none; border-color: rgba(239, 68, 68, 0.45); background: rgba(127, 29, 29, 0.12);">
                                     <div class="sc-header" style="border-bottom-color: rgba(239, 68, 68, 0.25);">
                                         <i class="ph-fill ph-warning-octagon" style="color: #ef4444;"></i>
                                         <h3 style="color: #fecaca;">منطقة خطرة — إعادة ضبط البيانات</h3>
                                     </div>
 
                                     <!-- زر 1: تصفير العمليات فقط -->
-                                    <div style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); border-radius: 10px; padding: 16px; margin-bottom: 14px;">
+                                    <div
+                                        style="background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); border-radius: 10px; padding: 16px; margin-bottom: 14px;">
                                         <div style="display:flex; align-items:flex-start; gap:14px;">
-                                            <i class="ph-fill ph-eraser" style="color:#f59e0b; font-size:26px; flex-shrink:0; margin-top:2px;"></i>
+                                            <i class="ph-fill ph-eraser"
+                                                style="color:#f59e0b; font-size:26px; flex-shrink:0; margin-top:2px;"></i>
                                             <div style="flex:1;">
-                                                <h4 style="margin:0 0 6px; color:#fde68a; font-size:15px;">تصفير العمليات الحسابية فقط</h4>
-                                                <p style="color: var(--text-secondary); font-size: 0.85rem; line-height: 1.6; margin: 0 0 12px;">
-                                                    يحذف <strong style="color:#fde68a;">جميع العمليات التجريبية</strong>: الطلبات، المبيعات، المشتريات، المرتجعات، المصروفات، السحبيات، حركات المخزون، القيود المحاسبية، سجل الحضور والغياب. <br>
-                                                    <strong style="color:#86efac;">✓ تبقى:</strong> الأصناف، المنتجات، الصور، المنيو، الموردين، الموظفين، المخزون الحالي، وجميع الإعدادات كما هي.
+                                                <h4 style="margin:0 0 6px; color:#fde68a; font-size:15px;">تصفير
+                                                    العمليات الحسابية فقط</h4>
+                                                <p
+                                                    style="color: var(--text-secondary); font-size: 0.85rem; line-height: 1.6; margin: 0 0 12px;">
+                                                    يحذف <strong style="color:#fde68a;">جميع العمليات
+                                                        التجريبية</strong>: الطلبات، المبيعات، المشتريات، المرتجعات،
+                                                    المصروفات، السحبيات، حركات المخزون، القيود المحاسبية، سجل الحضور
+                                                    والغياب. <br>
+                                                    <strong style="color:#86efac;">✓ تبقى:</strong> الأصناف، المنتجات،
+                                                    الصور، المنيو، الموردين، الموظفين، المخزون الحالي، وجميع الإعدادات
+                                                    كما هي.
                                                 </p>
-                                                <button type="button" id="btn-ops-reset-open" class="btn btn-primary" style="background: #d97706; border: none; color: white; display:inline-flex; align-items:center; gap:8px;">
+                                                <button type="button" id="btn-ops-reset-open" class="btn btn-primary"
+                                                    style="background: #d97706; border: none; color: white; display:inline-flex; align-items:center; gap:8px;">
                                                     <i class="ph-fill ph-eraser"></i> تصفير العمليات الحسابية
                                                 </button>
                                             </div>
@@ -551,15 +744,24 @@
                                     </div>
 
                                     <!-- زر 2: تصفير النظام بالكامل -->
-                                    <div style="background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.3); border-radius: 10px; padding: 16px;">
+                                    <div
+                                        style="background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.3); border-radius: 10px; padding: 16px;">
                                         <div style="display:flex; align-items:flex-start; gap:14px;">
-                                            <i class="ph-fill ph-trash" style="color:#ef4444; font-size:26px; flex-shrink:0; margin-top:2px;"></i>
+                                            <i class="ph-fill ph-trash"
+                                                style="color:#ef4444; font-size:26px; flex-shrink:0; margin-top:2px;"></i>
                                             <div style="flex:1;">
-                                                <h4 style="margin:0 0 6px; color:#fecaca; font-size:15px;">تصفير النظام بالكامل (فاكتوري ريست)</h4>
-                                                <p style="color: var(--text-secondary); font-size: 0.85rem; line-height: 1.6; margin: 0 0 12px;">
-                                                    حذف <strong style="color:#fca5a5;">جميع</strong> بيانات العمل: الطلبات، الأصناف، المخزون، الموظفين، المحاسبة، الإعدادات المحفوظة محلياً، وغيرها. يبقى فقط اسم المستخدم وكلمة سر المدير العام. يُنصح بأخذ نسخة احتياطية قبل التنفيذ.
+                                                <h4 style="margin:0 0 6px; color:#fecaca; font-size:15px;">تصفير النظام
+                                                    بالكامل (فاكتوري ريست)</h4>
+                                                <p
+                                                    style="color: var(--text-secondary); font-size: 0.85rem; line-height: 1.6; margin: 0 0 12px;">
+                                                    حذف <strong style="color:#fca5a5;">جميع</strong> بيانات العمل:
+                                                    الطلبات، الأصناف، المخزون، الموظفين، المحاسبة، الإعدادات المحفوظة
+                                                    محلياً، وغيرها. يبقى فقط اسم المستخدم وكلمة سر المدير العام. يُنصح
+                                                    بأخذ نسخة احتياطية قبل التنفيذ.
                                                 </p>
-                                                <button type="button" id="btn-factory-reset-open" class="btn btn-primary" style="background: #b91c1c; border: none; color: white; display:inline-flex; align-items:center; gap:8px;">
+                                                <button type="button" id="btn-factory-reset-open"
+                                                    class="btn btn-primary"
+                                                    style="background: #b91c1c; border: none; color: white; display:inline-flex; align-items:center; gap:8px;">
                                                     <i class="ph-fill ph-trash"></i> تصفير النظام بالكامل
                                                 </button>
                                             </div>
@@ -576,10 +778,12 @@
                                     <div class="support-logo-wrapper">
                                         <img src="2222.png" alt="Mister Smart" class="support-logo">
                                     </div>
-                                    
-                                    <h2 class="support-title">نظام مستر سمارت <span class="highlight">Mister Smart</span></h2>
+
+                                    <h2 class="support-title">نظام مستر سمارت <span class="highlight">Mister
+                                            Smart</span></h2>
                                     <p class="support-subtitle">
-                                        نحن هنا لخدمتكم وضمان سير عملكم بأفضل طريقة ممكنة. يمكنك التواصل معنا عبر قنوات الدعم المباشرة للحصول على المساعدة التقنية أو الاستفسارات.
+                                        نحن هنا لخدمتكم وضمان سير عملكم بأفضل طريقة ممكنة. يمكنك التواصل معنا عبر قنوات
+                                        الدعم المباشرة للحصول على المساعدة التقنية أو الاستفسارات.
                                     </p>
 
                                     <div class="support-contact-grid">
@@ -597,7 +801,8 @@
                                         </a>
 
                                         <!-- Email Support -->
-                                        <a href="mailto:info@basmasoft.com" id="email-support-link" class="support-action-btn email-btn" target="_blank">
+                                        <a href="mailto:info@basmasoft.com" id="email-support-link"
+                                            class="support-action-btn email-btn" target="_blank">
                                             <div class="support-icon-circle">
                                                 <i class="ph-fill ph-envelope-simple"></i>
                                             </div>
@@ -612,7 +817,8 @@
                                     <div class="support-footer">
                                         <p class="support-version">الإصدار الحالي: 2.5.0 Premium</p>
                                         <p class="support-copyright">
-                                            جميع حقوق نظام مستر سمارت محفوظة لدى <span class="highlight-text">بصمة سوفت</span> &copy; 2026
+                                            جميع حقوق نظام مستر سمارت محفوظة لدى <span class="highlight-text">بصمة
+                                                سوفت</span> &copy; 2026
                                         </p>
                                         <div class="support-badges">
                                             <i class="ph ph-shield-check"></i>
@@ -627,8 +833,11 @@
                         <!-- Global Footer Actions (Save / Reset) -->
                         <div class="settings-actions-bar">
                             <div class="settings-actions">
-                                <button type="button" id="btn-reset-settings" class="btn btn-primary" style="background:transparent; border: 1px solid var(--border-light);"><i class="ph ph-arrow-counter-clockwise"></i> استعادة الافتراضية</button>
-                                <button type="submit" class="btn-save-settings"><i class="ph-fill ph-floppy-disk"></i> حفظ وتطبيق الإعدادات على جميع الأنظمة</button>
+                                <button type="button" id="btn-reset-settings" class="btn btn-primary"
+                                    style="background:transparent; border: 1px solid var(--border-light);"><i
+                                        class="ph ph-arrow-counter-clockwise"></i> استعادة الافتراضية</button>
+                                <button type="submit" class="btn-save-settings"><i class="ph-fill ph-floppy-disk"></i>
+                                    حفظ وتطبيق الإعدادات على جميع الأنظمة</button>
                             </div>
                         </div>
 
@@ -642,33 +851,45 @@
     <!-- نوافذ تصفير النظام (المدير العام فقط) -->
     <div id="modal-factory-confirm" class="factory-modal-overlay" aria-hidden="true">
         <div class="factory-modal-box" role="dialog" aria-labelledby="factory-confirm-title" aria-modal="true">
-            <h3 id="factory-confirm-title" class="factory-modal-title"><i class="ph-fill ph-warning" style="color:#f87171;"></i> تأكيد تصفير النظام</h3>
-            <p class="factory-modal-text">هل أنت متأكد من <strong>تصفير كل البيانات بالكامل</strong>؟ لا يمكن التراجع عن هذا الإجراء. سيتم حذف المبيعات والمخزون والموظفين وجميع السجلات المحفوظة في هذا الجهاز (ما عدا بيانات دخول المدير العام).</p>
+            <h3 id="factory-confirm-title" class="factory-modal-title"><i class="ph-fill ph-warning"
+                    style="color:#f87171;"></i> تأكيد تصفير النظام</h3>
+            <p class="factory-modal-text">هل أنت متأكد من <strong>تصفير كل البيانات بالكامل</strong>؟ لا يمكن التراجع عن
+                هذا الإجراء. سيتم حذف المبيعات والمخزون والموظفين وجميع السجلات المحفوظة في هذا الجهاز (ما عدا بيانات
+                دخول المدير العام).</p>
             <div class="factory-modal-actions">
-                <button type="button" id="btn-factory-confirm-no" class="factory-btn factory-btn-muted">لا، إلغاء</button>
-                <button type="button" id="btn-factory-confirm-yes" class="factory-btn factory-btn-danger">نعم، متأكد</button>
+                <button type="button" id="btn-factory-confirm-no" class="factory-btn factory-btn-muted">لا،
+                    إلغاء</button>
+                <button type="button" id="btn-factory-confirm-yes" class="factory-btn factory-btn-danger">نعم،
+                    متأكد</button>
             </div>
         </div>
     </div>
     <div id="modal-factory-password" class="factory-modal-overlay" aria-hidden="true">
         <div class="factory-modal-box" role="dialog" aria-labelledby="factory-pwd-title" aria-modal="true">
-            <h3 id="factory-pwd-title" class="factory-modal-title"><i class="ph-fill ph-key" style="color:#94a3b8;"></i> كلمة سر المدير العام</h3>
-            <p class="factory-modal-text">أدخل كلمة السر نفسها المستخدمة لتسجيل الدخول كـ <strong>المدير العام</strong> (الحساب الافتراضي admin أو الذي ضبطته من الإعدادات).</p>
+            <h3 id="factory-pwd-title" class="factory-modal-title"><i class="ph-fill ph-key" style="color:#94a3b8;"></i>
+                كلمة سر المدير العام</h3>
+            <p class="factory-modal-text">أدخل كلمة السر نفسها المستخدمة لتسجيل الدخول كـ <strong>المدير العام</strong>
+                (الحساب الافتراضي admin أو الذي ضبطته من الإعدادات).</p>
             <fieldset class="factory-reset-scope-fieldset">
                 <legend>نطاق التصفير</legend>
                 <label class="factory-reset-scope-label">
                     <input type="radio" name="factory-reset-scope" value="local" checked>
-                    <span><strong>هذا الجهاز فقط</strong> — لا يُبلَّغ الأجهزة الأخرى؛ بقية الأجهزة تحتفظ ببياناتها حتى تُصفَّر يدوياً أو تزامن لاحقاً.</span>
+                    <span><strong>هذا الجهاز فقط</strong> — لا يُبلَّغ الأجهزة الأخرى؛ بقية الأجهزة تحتفظ ببياناتها حتى
+                        تُصفَّر يدوياً أو تزامن لاحقاً.</span>
                 </label>
                 <label class="factory-reset-scope-label">
                     <input type="radio" name="factory-reset-scope" value="lan">
-                    <span><strong>كل الأجهزة على الشبكة المحلية</strong> — تُفرَّغ القاعدة على هذا الجهاز ثم تُبلَّغ الأجهزة المتصلة لتسحب نفس القاعدة الفارغة وتُمسح إعداداتها المحلية (مع الإبقاء على بيانات المدير على كل جهاز). يجب أن يبقى هذا الجهاز والشبكة يعملان.</span>
+                    <span><strong>كل الأجهزة على الشبكة المحلية</strong> — تُفرَّغ القاعدة على هذا الجهاز ثم تُبلَّغ
+                        الأجهزة المتصلة لتسحب نفس القاعدة الفارغة وتُمسح إعداداتها المحلية (مع الإبقاء على بيانات المدير
+                        على كل جهاز). يجب أن يبقى هذا الجهاز والشبكة يعملان.</span>
                 </label>
             </fieldset>
-            <input type="password" id="factory-pwd-input" class="input-modern" autocomplete="current-password" placeholder="كلمة السر">
+            <input type="password" id="factory-pwd-input" class="input-modern" autocomplete="current-password"
+                placeholder="كلمة السر">
             <div class="factory-modal-actions" style="margin-top:18px;">
                 <button type="button" id="btn-factory-pwd-cancel" class="factory-btn factory-btn-muted">رجوع</button>
-                <button type="button" id="btn-factory-pwd-submit" class="factory-btn factory-btn-danger"><i class="ph-fill ph-trash"></i> تنفيذ التصفير</button>
+                <button type="button" id="btn-factory-pwd-submit" class="factory-btn factory-btn-danger"><i
+                        class="ph-fill ph-trash"></i> تنفيذ التصفير</button>
             </div>
         </div>
     </div>
@@ -676,25 +897,34 @@
     <!-- نوافذ تصفير العمليات الحسابية فقط -->
     <div id="modal-ops-reset-confirm" class="factory-modal-overlay" aria-hidden="true">
         <div class="factory-modal-box" role="dialog" aria-labelledby="ops-confirm-title" aria-modal="true">
-            <h3 id="ops-confirm-title" class="factory-modal-title"><i class="ph-fill ph-eraser" style="color:#f59e0b;"></i> تأكيد تصفير العمليات</h3>
-            <p class="factory-modal-text">سيتم حذف <strong>جميع العمليات الحسابية</strong> (الطلبات، المبيعات، المشتريات، المرتجعات، المصروفات، السحبيات، حركات المخزون، القيود المحاسبية، الحضور والغياب). لا يمكن التراجع عن هذا الإجراء.</p>
-            <p class="factory-modal-text" style="background:rgba(134,239,172,0.1); border:1px solid rgba(134,239,172,0.3); border-radius:8px; padding:10px; color:#86efac; font-size:13px;">
-                <i class="ph-fill ph-check-circle"></i> <strong>ستبقى كاملةً:</strong> الأصناف، المنتجات، الصور، المنيو، الموردين، الموظفين، رصيد المخزون الحالي، وجميع إعدادات النظام.
+            <h3 id="ops-confirm-title" class="factory-modal-title"><i class="ph-fill ph-eraser"
+                    style="color:#f59e0b;"></i> تأكيد تصفير العمليات</h3>
+            <p class="factory-modal-text">سيتم حذف <strong>جميع العمليات الحسابية</strong> (الطلبات، المبيعات،
+                المشتريات، المرتجعات، المصروفات، السحبيات، حركات المخزون، القيود المحاسبية، الحضور والغياب). لا يمكن
+                التراجع عن هذا الإجراء.</p>
+            <p class="factory-modal-text"
+                style="background:rgba(134,239,172,0.1); border:1px solid rgba(134,239,172,0.3); border-radius:8px; padding:10px; color:#86efac; font-size:13px;">
+                <i class="ph-fill ph-check-circle"></i> <strong>ستبقى كاملةً:</strong> الأصناف، المنتجات، الصور، المنيو،
+                الموردين، الموظفين، رصيد المخزون الحالي، وجميع إعدادات النظام.
             </p>
             <div class="factory-modal-actions">
                 <button type="button" id="btn-ops-confirm-no" class="factory-btn factory-btn-muted">لا، إلغاء</button>
-                <button type="button" id="btn-ops-confirm-yes" class="factory-btn" style="background:#d97706; color:white;">نعم، متأكد</button>
+                <button type="button" id="btn-ops-confirm-yes" class="factory-btn"
+                    style="background:#d97706; color:white;">نعم، متأكد</button>
             </div>
         </div>
     </div>
     <div id="modal-ops-reset-password" class="factory-modal-overlay" aria-hidden="true">
         <div class="factory-modal-box" role="dialog" aria-labelledby="ops-pwd-title" aria-modal="true">
-            <h3 id="ops-pwd-title" class="factory-modal-title"><i class="ph-fill ph-key" style="color:#94a3b8;"></i> تأكيد الهوية — تصفير العمليات</h3>
+            <h3 id="ops-pwd-title" class="factory-modal-title"><i class="ph-fill ph-key" style="color:#94a3b8;"></i>
+                تأكيد الهوية — تصفير العمليات</h3>
             <p class="factory-modal-text">أدخل كلمة سر المدير العام لتأكيد تصفير العمليات الحسابية:</p>
-            <input type="password" id="ops-pwd-input" class="input-modern" autocomplete="current-password" placeholder="كلمة السر">
+            <input type="password" id="ops-pwd-input" class="input-modern" autocomplete="current-password"
+                placeholder="كلمة السر">
             <div class="factory-modal-actions" style="margin-top:18px;">
                 <button type="button" id="btn-ops-pwd-cancel" class="factory-btn factory-btn-muted">رجوع</button>
-                <button type="button" id="btn-ops-pwd-submit" class="factory-btn" style="background:#d97706; color:white;"><i class="ph-fill ph-eraser"></i> تنفيذ التصفير</button>
+                <button type="button" id="btn-ops-pwd-submit" class="factory-btn"
+                    style="background:#d97706; color:white;"><i class="ph-fill ph-eraser"></i> تنفيذ التصفير</button>
             </div>
         </div>
     </div>
@@ -705,4 +935,5 @@
     <script src="db-helper.js"></script>
     <script src="settings.js"></script>
 </body>
+
 </html>

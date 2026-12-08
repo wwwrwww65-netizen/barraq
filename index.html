@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
+
 <head>
     <script src="page-transition.js"></script>
     <script>
@@ -10,61 +11,759 @@
                 var de = document.documentElement;
                 de.setAttribute('data-theme', isLight ? 'light' : 'dark');
                 de.style.backgroundColor = isLight ? '#f1f5f9' : '#0b0f19';
-            } catch (_) {}
+            } catch (_) { }
         })();
-    </script>    <script src="demo-mock.js"></script>
+    </script>
+    <script src="demo-mock.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mister Smart - نظام الكاشير</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="light-theme-fixes.css">
+    <link rel="stylesheet" href="modern-select.css">
+    <link rel="stylesheet" href="modern-date.css">
     <!-- Google Fonts Preload to fix FOUC (Text Size Jumping) -->
-    <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-400-normal.woff2" as="font"
+        type="font/woff2" crossorigin>
+    <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-700-normal.woff2" as="font"
+        type="font/woff2" crossorigin>
     <link rel="stylesheet" href="node_modules/@fontsource/cairo/index.css">
     <!-- Phosphor Icons -->
     <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/regular/style.css">
     <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/fill/style.css">
-    
+
     <style>
         /* Premium Page Transitions - Only animating the content area like staff.html */
         .dashboard-grid {
-            opacity: 0; /* Hidden until fonts load to prevent FOUC */
+            opacity: 0;
+            /* Hidden until fonts load to prevent FOUC */
         }
+
         .dashboard-grid.fonts-loaded {
             animation: fadeIn 0.4s ease-out forwards;
         }
+
         @keyframes fadeIn {
             from {
                 opacity: 0;
                 transform: translateY(10px);
             }
+
             to {
                 opacity: 1;
                 transform: translateY(0);
             }
         }
+
+        /* =========================================================
+           2027 Flagship Bento Command Center — Next-Gen POS UI
+           ========================================================= */
+        body {
+            background-image:
+                radial-gradient(900px circle at 85% -10%, rgba(59, 130, 246, 0.14), transparent 55%),
+                radial-gradient(700px circle at 10% 15%, rgba(16, 185, 129, 0.10), transparent 50%),
+                radial-gradient(600px circle at 50% 100%, rgba(139, 92, 246, 0.08), transparent 55%);
+            background-attachment: fixed;
+        }
+
+        body.light-theme {
+            background-image:
+                radial-gradient(900px circle at 85% -10%, rgba(59, 130, 246, 0.08), transparent 55%),
+                radial-gradient(700px circle at 10% 15%, rgba(16, 185, 129, 0.07), transparent 50%);
+        }
+
+        /* Floating Glass Top Header & Search Bar */
+        .top-header {
+            background: rgba(15, 23, 42, 0.72) !important;
+            backdrop-filter: blur(18px) saturate(160%);
+            -webkit-backdrop-filter: blur(18px) saturate(160%);
+            border: 1px solid rgba(148, 163, 184, 0.14) !important;
+            border-radius: 18px !important;
+            margin: 14px 22px 0 !important;
+            padding: 10px 18px !important;
+            box-shadow: 0 10px 30px rgba(2, 6, 23, 0.25);
+        }
+
+        .top-header .search-bar {
+            background: rgba(2, 6, 23, 0.5) !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            border-radius: 14px !important;
+            padding: 0 14px !important;
+            height: 42px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 280px;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+        }
+
+        .top-header .search-bar i {
+            color: var(--text-muted);
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .top-header .search-bar input {
+            background: transparent !important;
+            border: none !important;
+            outline: none !important;
+            color: var(--text-primary) !important;
+            font-family: 'Cairo', sans-serif;
+            font-size: 0.88rem;
+            width: 100%;
+        }
+
+        .top-header .search-bar input::placeholder {
+            color: var(--text-muted);
+            opacity: 0.85;
+        }
+
+        .top-header .search-bar:focus-within {
+            border-color: rgba(59, 130, 246, 0.65) !important;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+        }
+
+        .dashboard-grid {
+            gap: 20px !important;
+            padding: 18px 22px 30px !important;
+        }
+
+        /* 2027 Executive Hero Bar */
+        .dashboard-grid .dashboard-top-bar {
+            position: relative;
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(30, 41, 59, 0.65) 55%, rgba(15, 23, 42, 0.85) 100%);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: 22px;
+            padding: 20px 24px;
+            box-shadow: 0 18px 44px rgba(2, 6, 23, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            overflow: hidden;
+        }
+
+        .dashboard-grid .dashboard-top-bar::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            right: 0;
+            left: 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.7), rgba(16, 185, 129, 0.7), transparent);
+        }
+
+        .dashboard-grid .dashboard-top-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            width: 100%;
+        }
+
+        .dashboard-grid .hero-title-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            text-align: right;
+            gap: 6px;
+        }
+
+        .dashboard-grid .hero-live-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            width: fit-content;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.12);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+            color: #34d399;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+
+        .dashboard-grid .hero-live-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+            animation: livePulse 2s infinite;
+        }
+
+        @keyframes livePulse {
+            0% {
+                box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65);
+            }
+
+            70% {
+                box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
+            }
+
+            100% {
+                box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+            }
+        }
+
+        .dashboard-grid .page-title {
+            text-align: right;
+        }
+
+        .dashboard-grid .page-title h1 {
+            font-size: 1.6rem;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            margin: 0 0 2px;
+            background: linear-gradient(90deg, #ffffff, #cbd5e1);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .dashboard-grid .page-title p {
+            margin: 0;
+            font-size: 0.86rem;
+            color: var(--text-secondary);
+        }
+
+        .dashboard-grid .hero-controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+        }
+
+        /* Segmented Pill Time Filters */
+        .dashboard-grid .time-filters {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: rgba(2, 6, 23, 0.55);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            padding: 4px;
+            border-radius: 14px;
+        }
+
+        .dashboard-grid .time-filters .filter-btn {
+            border-radius: 10px;
+            padding: 7px 16px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+            cursor: pointer;
+        }
+
+        .dashboard-grid .time-filters .filter-btn:hover {
+            color: #ffffff;
+            background: rgba(148, 163, 184, 0.12);
+        }
+
+        .dashboard-grid .time-filters .filter-btn.active {
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            color: #ffffff;
+            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.4);
+        }
+
+        /* Hero Primary CTA */
+        .dashboard-grid .hero-pos-cta {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 20px;
+            border-radius: 13px;
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #ffffff !important;
+            font-weight: 800;
+            font-size: 0.9rem;
+            text-decoration: none;
+            border: 1px solid rgba(52, 211, 153, 0.4);
+            box-shadow: 0 8px 22px rgba(16, 185, 129, 0.35);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .dashboard-grid .hero-pos-cta:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 28px rgba(16, 185, 129, 0.48);
+        }
+
+        /* Proportional Dual-Zone Command Dock (Sized by Button Count) */
+        .dashboard-grid .top-bar-actions {
+            width: 100%;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: 12px;
+            padding-top: 14px;
+            border-top: 1px solid rgba(148, 163, 184, 0.12);
+        }
+
+        .dashboard-grid .command-zone {
+            background: rgba(2, 6, 23, 0.32);
+            border: 1px solid rgba(148, 163, 184, 0.12);
+            border-radius: 15px;
+            padding: 11px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+
+        .dashboard-grid .command-zone-nav {
+            flex: 1 1 auto;
+        }
+
+        .dashboard-grid .command-zone-shift {
+            flex: 0 1 auto;
+        }
+
+        .dashboard-grid .command-zone-label {
+            font-size: 0.74rem;
+            font-weight: 800;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .dashboard-grid .action-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 7px;
+        }
+
+        .dashboard-grid .action-buttons .btn {
+            border-radius: 10px !important;
+            padding: 7px 12px !important;
+            font-size: 0.81rem !important;
+            font-weight: 700 !important;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(30, 41, 59, 0.65) !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            color: var(--text-primary) !important;
+            transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+        }
+
+        .dashboard-grid .action-buttons .btn:hover {
+            transform: translateY(-2px);
+            background: rgba(51, 65, 85, 0.85) !important;
+            border-color: rgba(96, 165, 250, 0.45) !important;
+            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.25);
+        }
+
+        .dashboard-grid .action-buttons .btn.btn-danger {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.92), rgba(185, 28, 28, 0.92)) !important;
+            border-color: rgba(248, 113, 113, 0.4) !important;
+            color: #ffffff !important;
+        }
+
+        .dashboard-grid .action-buttons .btn.btn-day-close {
+            background: linear-gradient(135deg, #7c3aed, #4f46e5) !important;
+            border-color: rgba(167, 139, 250, 0.45) !important;
+            color: #ffffff !important;
+        }
+
+        /* 2027 Bento KPI Cards — Original Compact Size with Modern Glass Polish */
+        .dashboard-grid .kpi-cards .kpi-card {
+            position: relative;
+            border-radius: 18px !important;
+            border: 1px solid rgba(148, 163, 184, 0.14) !important;
+            background: linear-gradient(165deg, rgba(30, 41, 59, 0.72), rgba(15, 23, 42, 0.92)) !important;
+            box-shadow: 0 10px 26px rgba(2, 6, 23, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease !important;
+            overflow: hidden;
+        }
+
+        .dashboard-grid .kpi-cards .kpi-card:nth-child(1) {
+            background: linear-gradient(155deg, rgba(37, 99, 235, 0.2), rgba(15, 23, 42, 0.92) 65%) !important;
+            border-color: rgba(59, 130, 246, 0.32) !important;
+        }
+
+        .dashboard-grid .kpi-cards .kpi-card:nth-child(2) {
+            background: linear-gradient(155deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.92) 65%) !important;
+            border-color: rgba(16, 185, 129, 0.28) !important;
+        }
+
+        .dashboard-grid .kpi-cards .kpi-card:hover {
+            transform: translateY(-4px) !important;
+            border-color: rgba(96, 165, 250, 0.45) !important;
+            box-shadow: 0 16px 34px rgba(2, 6, 23, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+        }
+
+        .dashboard-grid .kpi-card .kpi-value {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Middle & Bottom Bento Cards */
+        .dashboard-grid .chart-card,
+        .dashboard-grid .top-items-card,
+        .dashboard-grid .recent-orders,
+        .dashboard-grid .inventory-alerts {
+            border-radius: 20px !important;
+            border: 1px solid rgba(148, 163, 184, 0.14) !important;
+            background: linear-gradient(165deg, rgba(30, 41, 59, 0.65), rgba(15, 23, 42, 0.88)) !important;
+            box-shadow: 0 14px 32px rgba(2, 6, 23, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+        }
+
+        .dashboard-grid .card-header {
+            padding-bottom: 14px !important;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important;
+        }
+
+        .dashboard-grid .data-table tbody tr {
+            transition: background 0.16s ease;
+        }
+
+        .dashboard-grid .data-table tbody tr:hover {
+            background: rgba(59, 130, 246, 0.09);
+        }
+
+        /* Modern Dropdowns, Inputs & Modals */
+        .dashboard-grid select.filter-select,
+        .shift-modal input,
+        .shift-modal select {
+            background: rgba(15, 23, 42, 0.85) !important;
+            color: var(--text-primary) !important;
+            border: 1px solid rgba(148, 163, 184, 0.24) !important;
+            border-radius: 11px !important;
+            padding: 7px 12px !important;
+            font-family: 'Cairo', sans-serif !important;
+            font-size: 0.84rem !important;
+            font-weight: 700 !important;
+            outline: none;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .dashboard-grid select.filter-select:focus,
+        .shift-modal input:focus,
+        .shift-modal select:focus {
+            border-color: #3b82f6 !important;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+        }
+
+        .shift-modal {
+            backdrop-filter: blur(8px) !important;
+            -webkit-backdrop-filter: blur(8px) !important;
+        }
+
+        .shift-modal-content {
+            border-radius: 22px !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            box-shadow: 0 28px 65px rgba(2, 6, 23, 0.6) !important;
+        }
+
+        /* Modern Float Modal Input (No Spinner Arrows) & Save Button */
+        .modern-number-input::-webkit-outer-spin-button,
+        .modern-number-input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .modern-number-input {
+            -moz-appearance: textfield;
+            appearance: textfield;
+            width: 100%;
+            padding: 13px 16px !important;
+            border-radius: 14px !important;
+            border: 1px solid rgba(148, 163, 184, 0.25) !important;
+            background: rgba(2, 6, 23, 0.5) !important;
+            color: var(--text-primary) !important;
+            font-family: 'Cairo', sans-serif !important;
+            font-size: 1.15rem !important;
+            font-weight: 800 !important;
+            font-variant-numeric: tabular-nums;
+            text-align: center;
+            outline: none;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+        }
+        .modern-number-input:focus {
+            border-color: #10b981 !important;
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22) !important;
+        }
+        .float-modal-label {
+            display: block;
+            margin-bottom: 10px;
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+        }
+        .float-cancel-btn {
+            border-radius: 12px !important;
+            border: 1px solid rgba(148, 163, 184, 0.24) !important;
+            background: transparent !important;
+            color: var(--text-primary) !important;
+            font-weight: 700 !important;
+        }
+        .float-cancel-btn:hover {
+            background: rgba(148, 163, 184, 0.12) !important;
+        }
+        .float-save-btn {
+            border-radius: 12px !important;
+            background: linear-gradient(135deg, #10b981, #059669) !important;
+            border: none !important;
+            color: #ffffff !important;
+            font-weight: 800 !important;
+            box-shadow: 0 8px 20px rgba(16, 185, 129, 0.34);
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+        }
+        .float-save-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 12px 26px rgba(16, 185, 129, 0.45);
+        }
+        .float-save-btn i {
+            color: #ffffff !important;
+        }
+        body.light-theme .modern-number-input {
+            background: #f8fafc !important;
+            border-color: rgba(15, 23, 42, 0.16) !important;
+            color: #0f172a !important;
+        }
+        body.light-theme .modern-number-input:focus {
+            background: #ffffff !important;
+            border-color: #10b981 !important;
+        }
+        body.light-theme .float-modal-label {
+            color: #334155;
+        }
+        body.light-theme .float-cancel-btn {
+            border-color: rgba(15, 23, 42, 0.16) !important;
+            color: #334155 !important;
+        }
+        body.light-theme .float-cancel-btn:hover {
+            background: #f1f5f9 !important;
+        }
+        body.light-theme .float-save-btn,
+        body.light-theme .float-save-btn i {
+            color: #ffffff !important;
+        }
+
+        /* Light Theme — 2027 Flagship Crisp Mode */
+        body.light-theme .top-header {
+            background: rgba(255, 255, 255, 0.92) !important;
+            border-color: rgba(15, 23, 42, 0.09) !important;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+        }
+
+        body.light-theme .top-header .search-bar {
+            background: #f1f5f9 !important;
+            border-color: rgba(15, 23, 42, 0.12) !important;
+        }
+
+        body.light-theme .top-header .search-bar input {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            outline: none !important;
+            color: #0f172a !important;
+        }
+
+        body.light-theme .top-header .search-bar input::placeholder {
+            color: #64748b !important;
+        }
+
+        body.light-theme .top-header .search-bar i {
+            color: #64748b !important;
+        }
+
+        body.light-theme .top-header .search-bar:focus-within {
+            background: #ffffff !important;
+            border-color: #2563eb !important;
+        }
+
+        body.light-theme .dashboard-grid .dashboard-top-bar {
+            background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+            border-color: rgba(15, 23, 42, 0.09);
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+        }
+
+        body.light-theme .dashboard-grid .hero-live-pill {
+            background: rgba(16, 185, 129, 0.1);
+            border-color: rgba(16, 185, 129, 0.35);
+            color: #047857;
+        }
+
+        body.light-theme .dashboard-grid .page-title h1 {
+            background: linear-gradient(90deg, #0f172a, #1e293b);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        body.light-theme .dashboard-grid .page-title p {
+            color: #475569;
+        }
+
+        body.light-theme .dashboard-grid .command-zone {
+            background: #f8fafc;
+            border-color: rgba(15, 23, 42, 0.08);
+        }
+
+        body.light-theme .dashboard-grid .command-zone-label {
+            color: #475569;
+        }
+
+        body.light-theme .dashboard-grid .action-buttons .btn {
+            background: #ffffff !important;
+            border-color: rgba(15, 23, 42, 0.12) !important;
+            color: #0f172a !important;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+        }
+
+        body.light-theme .dashboard-grid .action-buttons .btn:hover {
+            background: #f1f5f9 !important;
+            border-color: rgba(37, 99, 235, 0.4) !important;
+        }
+
+        body.light-theme .dashboard-grid .action-buttons .btn.btn-danger {
+            background: linear-gradient(135deg, #ef4444, #dc2626) !important;
+            border-color: rgba(220, 38, 38, 0.45) !important;
+            color: #ffffff !important;
+        }
+
+        body.light-theme .dashboard-grid .action-buttons .btn.btn-danger:hover {
+            background: linear-gradient(135deg, #dc2626, #b91c1c) !important;
+        }
+
+        body.light-theme .dashboard-grid .action-buttons .btn.btn-day-close {
+            background: linear-gradient(135deg, #7c3aed, #4f46e5) !important;
+            border-color: rgba(124, 58, 237, 0.45) !important;
+            color: #ffffff !important;
+        }
+
+        body.light-theme .dashboard-grid .action-buttons .btn.btn-day-close:hover {
+            background: linear-gradient(135deg, #6d28d9, #4338ca) !important;
+        }
+
+        body.light-theme .dashboard-grid .action-buttons .btn.btn-danger i,
+        body.light-theme .dashboard-grid .action-buttons .btn.btn-day-close i,
+        body.light-theme .dashboard-grid .hero-pos-cta i {
+            color: #ffffff !important;
+        }
+
+        body.light-theme .dashboard-grid .time-filters {
+            background: #e2e8f0;
+            border-color: rgba(15, 23, 42, 0.08);
+        }
+
+        body.light-theme .dashboard-grid .time-filters .filter-btn {
+            color: #334155 !important;
+        }
+
+        body.light-theme .dashboard-grid .time-filters .filter-btn.active {
+            background: linear-gradient(135deg, #3b82f6, #2563eb) !important;
+            color: #ffffff !important;
+        }
+
+        body.light-theme .top-header .icon-btn,
+        body.light-theme .top-header #theme-toggle-btn {
+            background: #f1f5f9 !important;
+            border: 1px solid rgba(15, 23, 42, 0.1) !important;
+            color: #334155 !important;
+        }
+
+        body.light-theme .top-header .icon-btn i,
+        body.light-theme .top-header #theme-toggle-btn i {
+            color: #334155 !important;
+        }
+
+        body.light-theme .top-header .icon-btn:hover,
+        body.light-theme .top-header #theme-toggle-btn:hover {
+            background: #e2e8f0 !important;
+            color: #2563eb !important;
+        }
+
+        body.light-theme .top-header .icon-btn:hover i,
+        body.light-theme .top-header #theme-toggle-btn:hover i {
+            color: #2563eb !important;
+        }
+
+        body.light-theme .dashboard-grid .kpi-cards .kpi-card,
+        body.light-theme .dashboard-grid .chart-card,
+        body.light-theme .dashboard-grid .top-items-card,
+        body.light-theme .dashboard-grid .recent-orders,
+        body.light-theme .dashboard-grid .inventory-alerts {
+            background: #ffffff !important;
+            border-color: rgba(15, 23, 42, 0.09) !important;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05) !important;
+        }
+
+        body.light-theme .dashboard-grid .kpi-cards .kpi-card:nth-child(1) {
+            background: linear-gradient(155deg, rgba(59, 130, 246, 0.09), #ffffff 65%) !important;
+            border-color: rgba(59, 130, 246, 0.25) !important;
+        }
+
+        body.light-theme .dashboard-grid .kpi-cards .kpi-card:nth-child(2) {
+            background: linear-gradient(155deg, rgba(16, 185, 129, 0.09), #ffffff 65%) !important;
+            border-color: rgba(16, 185, 129, 0.25) !important;
+        }
+
+        body.light-theme .dashboard-grid select.filter-select,
+        body.light-theme .shift-modal input,
+        body.light-theme .shift-modal select {
+            background: #f8fafc !important;
+            color: #0f172a !important;
+            border-color: rgba(15, 23, 42, 0.16) !important;
+        }
+
+        /* Ensure chart-card allows dropdown popover to overflow cleanly */
+        .dashboard-grid .chart-card {
+            overflow: visible !important;
+        }
+
+        body.light-theme .shift-modal-content {
+            background: #ffffff !important;
+            border-color: rgba(15, 23, 42, 0.12) !important;
+        }
+
+        body.light-theme .shift-modal-header h2 {
+            color: #0f172a !important;
+        }
+
+        body.light-theme .db-migration-box {
+            background: #ffffff !important;
+            border-color: rgba(15, 23, 42, 0.1) !important;
+        }
+
+        body.light-theme .db-migration-title {
+            color: #0f172a !important;
+        }
+
+        body.light-theme .db-migration-text {
+            color: #475569 !important;
+        }
+
+        body.light-theme .db-migration-btn-no {
+            color: #334155 !important;
+            border-color: rgba(15, 23, 42, 0.16) !important;
+        }
     </style>
     <script>
         // Wait for Cairo font to load before showing the grid (prevents text jumping)
-        document.fonts.ready.then(function() {
-            requestAnimationFrame(function() {
+        document.fonts.ready.then(function () {
+            requestAnimationFrame(function () {
                 var grid = document.querySelector('.dashboard-grid');
-                if(grid) grid.classList.add('fonts-loaded');
+                if (grid) grid.classList.add('fonts-loaded');
             });
         });
         // Safety fallback in case fonts take too long or fail
-        setTimeout(function() {
+        setTimeout(function () {
             var grid = document.querySelector('.dashboard-grid');
-            if(grid && !grid.classList.contains('fonts-loaded')) {
+            if (grid && !grid.classList.contains('fonts-loaded')) {
                 grid.classList.add('fonts-loaded');
             }
         }, 800);
     </script>
 </head>
+
 <body>
     <script>
-        (function(){
+        (function () {
             var theme = localStorage.getItem('sys_theme') || 'dark';
             document.body.className = theme === 'light' ? 'light-theme' : 'dark-theme';
         })();
@@ -76,56 +775,74 @@
                 <img src="2222.png" alt="شعار Mister Smart" class="restaurant-logo">
                 <span>Mister Smart <span class="highlight">POS</span></span>
             </div>
-            
+
             <nav class="nav-menu">
                 <div class="nav-group">
                     <p class="nav-label">الرئيسية</p>
-                    <a href="index.html" class="nav-item active"><i class="ph ph-squares-four"></i><span>لوحة القيادة</span></a>
-                    <a href="pos.html" class="nav-item"><i class="ph ph-calculator"></i><span>نقطة البيع (الكاشير)</span></a>
+                    <a href="index.html" class="nav-item active"><i class="ph ph-squares-four"></i><span>لوحة
+                            القيادة</span></a>
+                    <a href="pos.html" class="nav-item"><i class="ph ph-calculator"></i><span>نقطة البيع
+                            (الكاشير)</span></a>
                     <a href="promotions.html" class="nav-item"><i class="ph ph-tag"></i><span>عروض الخصومات</span></a>
-                    
-                    
-                    <a href="kitchen-production.html" class="nav-item"><i class="ph ph-cooking-pot"></i><span>المطبخ والإنتاج</span></a>
+
+
+                    <a href="kitchen-production.html" class="nav-item"><i class="ph ph-cooking-pot"></i><span>المطبخ
+                            والإنتاج</span></a>
                 </div>
 
-                
+
                 <div class="nav-group">
                     <p class="nav-label">شركات التوصيل</p>
                     <div id="dynamic-delivery-companies-nav"></div>
                 </div>
                 <div class="nav-group">
                     <p class="nav-label">المبيعات والمنيو</p>
-                    <a href="orders.html" class="nav-item"><i class="ph ph-list-numbers"></i><span>سجل الطلبات</span></a>
-                <a href="sales.html" class="nav-item"><i class="ph ph-chart-line-up"></i><span>المبيعات</span></a>
-                    <a href="menu.html" class="nav-item"><i class="ph ph-list-dashes"></i><span>الأصناف والمنيو</span></a>
+                    <a href="orders.html" class="nav-item"><i class="ph ph-list-numbers"></i><span>سجل
+                            الطلبات</span></a>
+                    <a href="sales.html" class="nav-item"><i class="ph ph-chart-line-up"></i><span>المبيعات</span></a>
+                    <a href="menu.html" class="nav-item"><i class="ph ph-list-dashes"></i><span>الأصناف
+                            والمنيو</span></a>
                 </div>
 
                 <div class="nav-group">
                     <p class="nav-label">العمليات والمخزون</p>
-                    <a href="inventory.html" class="nav-item"><i class="ph ph-package"></i><span>المخازن والمستودعات</span></a>
-                    <a href="purchases.html" class="nav-item"><i class="ph ph-shopping-cart"></i><span>المشتريات والموردين</span></a>
-                    <a href="returns.html" class="nav-item"><i class="ph ph-arrow-u-down-left"></i><span>المرتجعات</span></a>
+                    <a href="inventory.html" class="nav-item"><i class="ph ph-package"></i><span>المخازن
+                            والمستودعات</span></a>
+                    <a href="purchases.html" class="nav-item"><i class="ph ph-shopping-cart"></i><span>المشتريات
+                            والموردين</span></a>
+                    <a href="returns.html" class="nav-item"><i
+                            class="ph ph-arrow-u-down-left"></i><span>المرتجعات</span></a>
                 </div>
 
                 <div class="nav-group">
                     <p class="nav-label">الإدارة والتقارير</p>
                     <a href="staff.html" class="nav-item"><i class="ph ph-users"></i><span>الموظفين والعمال</span></a>
                     <a href="customers.html" class="nav-item"><i class="ph ph-users-three"></i><span>العملاء</span></a>
-                    <a href="accounting.html" class="nav-item"><i class="ph ph-calculator"></i><span>النظام المحاسبي</span></a>
-                    <a href="statistics.html" class="nav-item"><i class="ph ph-chart-pie"></i><span>الإحصائيات</span></a>
-                    <a href="profit-loss.html" class="nav-item"><i class="ph ph-scales"></i><span>الأرباح والخسائر</span></a>
-                    <a href="day-closures.html" class="nav-item"><i class="ph ph-folder-open"></i><span>سجلات الاقفال</span></a>
-                <div class="nav-divider" style="margin: 15px 0; border-top: 1px solid var(--border-color); width: 80%; align-self: center;"></div>
-                <p class="nav-label">مؤسسة الزكاة والضريبة</p>
-                <a href="fatora.html" class="nav-item"><i class="ph ph-link"></i><span>الربط مع منصة فوترة (الزكاة)</span></a>
+                    <a href="accounting.html" class="nav-item"><i class="ph ph-calculator"></i><span>النظام
+                            المحاسبي</span></a>
+                    <a href="statistics.html" class="nav-item"><i
+                            class="ph ph-chart-pie"></i><span>الإحصائيات</span></a>
+                    <a href="profit-loss.html" class="nav-item"><i class="ph ph-scales"></i><span>الأرباح
+                            والخسائر</span></a>
+                    <a href="day-closures.html" class="nav-item"><i class="ph ph-folder-open"></i><span>سجلات
+                            الاقفال</span></a>
+                    <div class="nav-divider"
+                        style="margin: 15px 0; border-top: 1px solid var(--border-color); width: 80%; align-self: center;">
+                    </div>
+                    <p class="nav-label">مؤسسة الزكاة والضريبة</p>
+                    <a href="fatora.html" class="nav-item"><i class="ph ph-link"></i><span>الربط مع منصة فوترة
+                            (الزكاة)</span></a>
                 </div>
 
                 <div class="nav-group">
                     <p class="nav-label">النظام</p>
-                    <a href="delivery-companies.html" class="nav-item"><i class="ph ph-buildings"></i><span>شركات التوصيل</span></a>
+                    <a href="delivery-companies.html" class="nav-item"><i class="ph ph-buildings"></i><span>شركات
+                            التوصيل</span></a>
                     <a href="settings.html" class="nav-item"><i class="ph ph-gear"></i><span>الإعدادات</span></a>
-                    <a href="permissions.html" class="nav-item"><i class="ph ph-shield-check"></i><span>الصلاحيات</span></a>
-                    <a href="login.html" class="nav-item logout"><i class="ph ph-sign-out"></i><span>تسجيل خروج</span></a>
+                    <a href="permissions.html" class="nav-item"><i
+                            class="ph ph-shield-check"></i><span>الصلاحيات</span></a>
+                    <a href="login.html" class="nav-item logout"><i class="ph ph-sign-out"></i><span>تسجيل
+                            خروج</span></a>
                 </div>
             </nav>
         </aside>
@@ -138,7 +855,7 @@
                     <i class="ph ph-magnifying-glass"></i>
                     <input type="text" placeholder="ابحث عن طلب، صنف، أو عميل...">
                 </div>
-                
+
                 <div class="header-actions">
                     <div class="datetime" id="datetime-display">
                         <!-- Time injected via JS -->
@@ -160,35 +877,79 @@
 
             <!-- Dashboard Content -->
             <div class="dashboard-grid">
-                <!-- Dashboard Top Bar: Welcome, Filters, Actions -->
+                <!-- Dashboard Top Bar: 2027 Executive Hero & Dual-Zone Command Dock -->
                 <div class="dashboard-top-bar">
-                    <div class="page-title">
-                        <h1>نظرة عامة على الكاشير</h1>
-                        <p>الوردية الحالية مفتوحة منذ 04:22 ساعة</p>
-                    </div>
-                    
-                    <div class="top-bar-actions">
-                        <div class="time-filters">
-                            <button class="filter-btn active">اليوم</button>
-                            <button class="filter-btn">الأمس</button>
-                            <button class="filter-btn">الـ 7 أيام</button>
+                    <div class="dashboard-top-row">
+                        <div class="hero-title-wrap">
+                            <span class="hero-live-pill">
+                                <span class="hero-live-dot"></span>
+                                <span>النظام نشط • تحديث لحظي</span>
+                            </span>
+                            <div class="page-title">
+                                <h1>نظرة عامة على الكاشير</h1>
+                                <p>الوردية الحالية مفتوحة منذ 04:22 ساعة</p>
+                            </div>
                         </div>
-                        
-                        <div class="action-buttons">
-                            <a href="statistics.html" class="btn btn-outline" style="border-color: #fbbf24; color: #fbbf24; text-decoration: none;"><i class="ph ph-chart-pieSlice"></i> الإحصائيات</a>
-                            <a href="accounting.html" class="btn btn-outline" style="border-color: #34d399; color: #34d399; text-decoration: none;"><i class="ph ph-vault"></i> النظام المحاسبي</a>
-                            <a href="inventory.html" class="btn btn-outline" style="border-color: #60a5fa; color: #60a5fa; text-decoration: none;"><i class="ph ph-packages"></i> المخازن</a>
-                            <a href="returns.html" class="btn btn-outline" style="border-color: #a78bfa; color: #a78bfa; text-decoration: none;"><i class="ph ph-arrow-u-up-left"></i> المرتجعات</a>
-                            <a href="acc-expenses.html" class="btn btn-outline" style="text-decoration: none; border-color:var(--text-secondary); color:var(--text-secondary);"><i class="ph ph-hand-coins"></i> مصروف</a>
-                            <a href="cashier-report.html" class="btn btn-outline" style="text-decoration: none; border-color: #a78bfa; color: #a78bfa;"><i class="ph ph-identification-card"></i> تقارير الكاشيرين</a>
-                            <a href="day-closures.html" class="btn btn-outline" style="text-decoration: none; border-color: #10b981; color: #10b981;"><i class="ph ph-lock-key"></i> سجلات الاقفال</a>
-                            <a href="promotions.html" class="btn btn-outline" style="text-decoration: none; border-color: #f87171; color: #f87171;"><i class="ph ph-tag"></i> عروض الخصومات</a>
-                            <a href="pos.html" class="btn btn-primary" style="text-decoration: none;"><i class="ph ph-plus-circle"></i> طلب جديد</a>
-                            <button class="btn btn-outline" style="border-color: #fcd34d; color: #fcd34d; background: transparent;" onclick="openShiftFloatModal()"><i class="ph ph-money"></i> رصيد مبدئي للدرج</button>
-                            <button class="btn btn-outline" style="border-color: #22c55e; color: #22c55e; background: transparent;" onclick="addExtraDrawerFloat()"><i class="ph ph-plus-circle"></i> إضافة رصيد إضافي للدرج</button>
-                            <button class="btn btn-danger" onclick="openShiftReport()"><i class="ph ph-lock-key"></i> إغلاق الوردية</button>
-                            <button class="btn btn-outline" style="border-color: #6366f1; color: #6366f1; background: transparent; margin-right: 5px;" onclick="openRetroCloseModal()"><i class="ph ph-calendar-dots"></i> إقفال مخصص</button>
-                            <button class="btn btn-danger" style="background: linear-gradient(135deg, #7c3aed, #4f46e5); border:none;" onclick="openDayCloseReport()"><i class="ph ph-moon-stars"></i> اقفال اليوم</button>
+
+                        <div class="hero-controls">
+                            <div class="time-filters">
+                                <button class="filter-btn active">اليوم</button>
+                                <button class="filter-btn">الأمس</button>
+                                <button class="filter-btn">الـ 7 أيام</button>
+                            </div>
+                            <a href="pos.html" class="hero-pos-cta">
+                                <i class="ph-fill ph-plus-circle" style="font-size: 20px;"></i>
+                                <span>طلب جديد</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="top-bar-actions">
+                        <div class="command-zone command-zone-nav">
+                            <div class="command-zone-label">
+                                <i class="ph-fill ph-lightning" style="color: #60a5fa;"></i>
+                                <span>الوصول السريع للأقسام</span>
+                            </div>
+                            <div class="action-buttons">
+                                <a href="statistics.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-chart-pie-slice" style="color: #fbbf24;"></i> الإحصائيات</a>
+                                <a href="accounting.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-vault" style="color: #34d399;"></i> النظام المحاسبي</a>
+                                <a href="inventory.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-package" style="color: #60a5fa;"></i> المخازن</a>
+                                <a href="returns.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-arrow-u-up-left" style="color: #a78bfa;"></i> المرتجعات</a>
+                                <a href="acc-expenses.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-hand-coins" style="color: #f472b6;"></i> مصروف</a>
+                                <a href="cashier-report.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-identification-card" style="color: #c084fc;"></i> تقارير
+                                    الكاشيرين</a>
+                                <a href="day-closures.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-lock-key" style="color: #10b981;"></i> سجلات الاقفال</a>
+                                <a href="promotions.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-tag" style="color: #f87171;"></i> عروض الخصومات</a>
+                            </div>
+                        </div>
+
+                        <div class="command-zone command-zone-shift">
+                            <div class="command-zone-label">
+                                <i class="ph-fill ph-sliders-horizontal" style="color: #34d399;"></i>
+                                <span>إدارة الدرج والوردية</span>
+                            </div>
+                            <div class="action-buttons">
+                                <button class="btn btn-outline" onclick="openShiftFloatModal()"><i
+                                        class="ph-fill ph-money" style="color: #fcd34d;"></i> رصيد مبدئي للدرج</button>
+                                <button class="btn btn-outline" onclick="addExtraDrawerFloat()"><i
+                                        class="ph-fill ph-plus-circle" style="color: #22c55e;"></i> إضافة رصيد إضافي
+                                    للدرج</button>
+                                <button class="btn btn-outline" onclick="openRetroCloseModal()"><i
+                                        class="ph-fill ph-calendar-dots" style="color: #818cf8;"></i> إقفال
+                                    مخصص</button>
+                                <button class="btn btn-danger" onclick="openShiftReport()"><i
+                                        class="ph-fill ph-lock-key"></i> إغلاق الوردية</button>
+                                <button class="btn btn-danger btn-day-close" onclick="openDayCloseReport()"><i
+                                        class="ph-fill ph-moon-stars"></i> اقفال اليوم</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -251,7 +1012,8 @@
                         <div class="kpi-details">
                             <p class="kpi-title">دخل الشبكة</p>
                             <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
-                            <p class="kpi-trend positive"><i class="ph ph-credit-card"></i> إجمالي التحصيل الإلكتروني قبل المصروفات</p>
+                            <p class="kpi-trend positive"><i class="ph ph-credit-card"></i> إجمالي التحصيل الإلكتروني
+                                قبل المصروفات</p>
                         </div>
                     </div>
                     <div class="card kpi-card">
@@ -285,9 +1047,9 @@
                         <div class="card-header">
                             <h2 class="card-title">مؤشر المبيعات (أسبوعي)</h2>
                             <div class="card-actions">
-                                <select class="filter-select">
-                                    <option>هذا الأسبوع</option>
-                                    <option>هذا الشهر</option>
+                                <select class="filter-select" id="sales-chart-period-select" data-modern-select>
+                                    <option value="هذا الأسبوع">هذا الأسبوع</option>
+                                    <option value="هذا الشهر">هذا الشهر</option>
                                 </select>
                             </div>
                         </div>
@@ -300,10 +1062,12 @@
                     <div class="card top-items-card">
                         <div class="card-header">
                             <h2 class="card-title">الأصناف الأكثر مبيعاً</h2>
-                            <a href="analytics-bestsellers.html" class="btn-text" style="text-decoration:none;color:inherit;">عرض الكل</a>
+                            <a href="analytics-bestsellers.html" class="btn-text"
+                                style="text-decoration:none;color:inherit;">عرض الكل</a>
                         </div>
                         <div class="items-list">
-                            <div style="padding:30px; text-align:center; color:var(--text-muted)">لا توجد مبيعات بعد</div>
+                            <div style="padding:30px; text-align:center; color:var(--text-muted)">لا توجد مبيعات بعد
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -367,16 +1131,18 @@
                     <div class="card inventory-alerts">
                         <div class="card-header">
                             <h2 class="card-title">تنبيهات المخزون والمشتريات</h2>
-                            <a href="purchases.html" class="btn-text" style="text-decoration:none;color:inherit;">إدارة المشتريات</a>
+                            <a href="purchases.html" class="btn-text" style="text-decoration:none;color:inherit;">إدارة
+                                المشتريات</a>
                         </div>
                         <div class="alerts-list">
-                            <div style="padding:30px; text-align:center; color:var(--text-muted)">لا توجد تنبيهات حالياً</div>
+                            <div style="padding:30px; text-align:center; color:var(--text-muted)">لا توجد تنبيهات حالياً
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
         </main>
-        
+
         <!-- Modal إغلاق الوردية -->
         <div id="shiftReportModal" class="shift-modal" style="display:none;">
             <div class="shift-modal-content">
@@ -384,19 +1150,20 @@
                     <h2><i class="ph ph-lock-key"></i> معاينة إغلاق الوردية</h2>
                     <button class="close-btn" onclick="closeShiftReport()"><i class="ph ph-x"></i></button>
                 </div>
-                
+
                 <div id="shift-print-area" class="shift-receipt">
                     <!-- Header -->
                     <div class="receipt-header">
                         <img src="2222.png" alt="الشعار" class="restaurant-logo" id="shift-logo">
                         <h3 id="shift-res-name">Mister Smart</h3>
                         <p>تقرير إغلاق الوردية (Z-Report)</p>
-                        <div class="receipt-datetime" style="font-weight:bold;border:none;" id="shift-cashier-name">الكاشير: —</div>
+                        <div class="receipt-datetime" style="font-weight:bold;border:none;" id="shift-cashier-name">
+                            الكاشير: —</div>
                         <div class="receipt-datetime" id="shift-datetime"></div>
                     </div>
-                    
+
                     <div class="receipt-divider"></div>
-                    
+
                     <div class="receipt-row">
                         <span>الرصيد الافتتاحي للدرج (العهدة):</span>
                         <span id="shift-float-cash">0.00 <span class="js-cur-sym">ر.س</span></span>
@@ -414,14 +1181,14 @@
                         <span>إجمال دخل اليوم:</span>
                         <span id="shift-total-income">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
-                    
+
                     <div class="receipt-divider"></div>
-                    
+
                     <div class="receipt-row">
                         <span>إجمالي الضريبة (مشمولة):</span>
                         <span id="shift-tax">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
-                    
+
                     <div class="receipt-divider"></div>
 
                     <div class="receipt-row">
@@ -438,7 +1205,7 @@
                     </div>
 
                     <div class="receipt-divider"></div>
-                    
+
                     <div class="receipt-row bold grand-total">
                         <span>إجمالي المبيعات (الكل):</span>
                         <span id="shift-grand-total">0.00 <span class="js-cur-sym">ر.س</span></span>
@@ -448,11 +1215,14 @@
                         تم إغلاق الوردية وتمت المطابقة شكراً لجهودكم!
                     </div>
                 </div>
-                
+
                 <div class="shift-modal-actions">
-                    <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);" onclick="closeShiftReport()">رجوع</button>
-                    <button class="btn btn-primary" style="background:#10b981; border:none; color:white;" onclick="printShiftReport()"><i class="ph ph-printer"></i> طباعة الفاتورة</button>
-                    <button class="btn btn-danger" style="background:#ef4444; border:none; color:white;" onclick="confirmCloseShift()"><i class="ph ph-lock-key"></i> إغلاق وبدء جديدة</button>
+                    <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);"
+                        onclick="closeShiftReport()">رجوع</button>
+                    <button class="btn btn-primary" style="background:#10b981; border:none; color:white;"
+                        onclick="printShiftReport()"><i class="ph ph-printer"></i> طباعة الفاتورة</button>
+                    <button class="btn btn-danger" style="background:#ef4444; border:none; color:white;"
+                        onclick="confirmCloseShift()"><i class="ph ph-lock-key"></i> إغلاق وبدء جديدة</button>
                 </div>
             </div>
         </div>
@@ -460,7 +1230,8 @@
         <!-- Modal اقفال اليوم الكامل -->
         <div id="dayCloseModal" class="shift-modal" style="display:none;">
             <div class="shift-modal-content" style="width:600px; max-width:96vw; max-height:90vh;">
-                <div class="shift-modal-header" style="background: linear-gradient(135deg, rgba(124,58,237,0.15), rgba(79,70,229,0.15));">
+                <div class="shift-modal-header"
+                    style="background: linear-gradient(135deg, rgba(124,58,237,0.15), rgba(79,70,229,0.15));">
                     <h2 style="color:#a78bfa;"><i class="ph ph-moon-stars"></i> تقرير إقفال اليوم الكامل</h2>
                     <button class="close-btn" onclick="closeDayCloseReport()"><i class="ph ph-x"></i></button>
                 </div>
@@ -471,14 +1242,17 @@
                         <img src="2222.png" alt="الشعار" class="restaurant-logo" id="day-logo">
                         <h3 id="day-res-name">Mister Smart</h3>
                         <p style="font-weight:800; font-size:14px;">تقرير إقفال اليوم الكامل (X-Report)</p>
-                        <div class="receipt-datetime" style="font-weight:bold;border:none;" id="day-cashier-name">المسؤول: —</div>
+                        <div class="receipt-datetime" style="font-weight:bold;border:none;" id="day-cashier-name">
+                            المسؤول: —</div>
                         <div class="receipt-datetime" id="day-datetime"></div>
                     </div>
 
                     <div class="receipt-divider"></div>
 
                     <!-- ملخص اليوم الكامل -->
-                    <div style="text-align:center; background:#f0f0f0; padding:6px 10px; border-radius:6px; font-weight:800; font-size:13px; margin-bottom:10px;">▌ ملخص اليوم الكامل</div>
+                    <div
+                        style="text-align:center; background:#f0f0f0; padding:6px 10px; border-radius:6px; font-weight:800; font-size:13px; margin-bottom:10px;">
+                        ▌ ملخص اليوم الكامل</div>
 
                     <div class="receipt-row">
                         <span>تاريخ اليوم:</span>
@@ -497,13 +1271,17 @@
                     <div class="receipt-divider"></div>
 
                     <!-- تفاصيل الورديات -->
-                    <div style="text-align:center; background:#f0f0f0; padding:6px 10px; border-radius:6px; font-weight:800; font-size:13px; margin-bottom:10px;">▌ تفاصيل الورديات</div>
+                    <div
+                        style="text-align:center; background:#f0f0f0; padding:6px 10px; border-radius:6px; font-weight:800; font-size:13px; margin-bottom:10px;">
+                        ▌ تفاصيل الورديات</div>
                     <div id="day-shifts-breakdown"></div>
 
                     <div class="receipt-divider"></div>
 
                     <!-- الإجماليات الكاملة -->
-                    <div style="text-align:center; background:#f0f0f0; padding:6px 10px; border-radius:6px; font-weight:800; font-size:13px; margin-bottom:10px;">▌ الإجماليات الكاملة لليوم</div>
+                    <div
+                        style="text-align:center; background:#f0f0f0; padding:6px 10px; border-radius:6px; font-weight:800; font-size:13px; margin-bottom:10px;">
+                        ▌ الإجماليات الكاملة لليوم</div>
 
                     <div class="receipt-row">
                         <span>إجمالي الكاش:</span>
@@ -539,7 +1317,8 @@
                         <span>إجمالي المبيعات:</span>
                         <span id="day-total-sales">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
-                    <div class="receipt-row bold" style="background:#f8fafc; padding:8px; border-radius:4px; margin-top:4px; border:1px solid #e2e8f0; color:#1e293b;">
+                    <div class="receipt-row bold"
+                        style="background:#f8fafc; padding:8px; border-radius:4px; margin-top:4px; border:1px solid #e2e8f0; color:#1e293b;">
                         <span id="day-total-with-delivery-label">الإجمالي مع التوصيل:</span>
                         <span id="day-total-with-hs">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
@@ -554,27 +1333,33 @@
                 </div>
 
                 <div class="shift-modal-actions">
-                    <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);" onclick="closeDayCloseReport()">رجوع</button>
-                    <button class="btn btn-primary" style="background:#10b981; border:none; color:white;" onclick="printDayReport()"><i class="ph ph-printer"></i> طباعة التقرير</button>
-                    <button class="btn btn-danger" style="background: linear-gradient(135deg,#7c3aed,#4f46e5); border:none; color:white;" onclick="confirmCloseDay()"><i class="ph ph-moon-stars"></i> تأكيد الاقفال</button>
+                    <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);"
+                        onclick="closeDayCloseReport()">رجوع</button>
+                    <button class="btn btn-primary" style="background:#10b981; border:none; color:white;"
+                        onclick="printDayReport()"><i class="ph ph-printer"></i> طباعة التقرير</button>
+                    <button class="btn btn-danger"
+                        style="background: linear-gradient(135deg,#7c3aed,#4f46e5); border:none; color:white;"
+                        onclick="confirmCloseDay()"><i class="ph ph-moon-stars"></i> تأكيد الاقفال</button>
                 </div>
             </div>
         </div>
 
-        <!-- Modal رصيد مبدئي للدرج -->
+        <!-- Modal رصيد مبدئي للدرج / إضافة رصيد إضافي للدرج -->
         <div id="floatModal" class="shift-modal" style="display:none;">
-            <div class="shift-modal-content" style="width: 350px;">
+            <div class="shift-modal-content float-modal-card" style="width: 400px;">
                 <div class="shift-modal-header">
-                    <h2 id="floatModalTitle"><i class="ph ph-money"></i> رصيد مبدئي للدرج</h2>
+                    <h2 id="floatModalTitle"><i class="ph-fill ph-money" style="color: #10b981;"></i> رصيد مبدئي للدرج</h2>
                     <button class="close-btn" onclick="closeShiftFloatModal()"><i class="ph ph-x"></i></button>
                 </div>
                 <div style="padding: 24px;">
-                    <label id="floatModalLabel" style="display:block; margin-bottom:8px; font-weight:bold; color:var(--text-primary);">أدخل العهدة المبدئية للدرج:</label>
-                    <input type="number" id="floatInput" class="form-input" style="width:100%; padding:10px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-primary); font-size:16px;" placeholder="0.00" min="0" step="0.01">
+                    <label id="floatModalLabel" class="float-modal-label">أدخل العهدة المبدئية للدرج:</label>
+                    <input type="number" id="floatInput" class="form-input modern-number-input"
+                        placeholder="0.00" min="0" step="0.01">
                 </div>
                 <div class="shift-modal-actions">
-                    <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);" onclick="closeShiftFloatModal()">إلغاء</button>
-                    <button id="floatModalSaveBtn" class="btn btn-primary" style="background:#fcd34d; border:none; color:#000; font-weight:bold;" onclick="saveShiftFloatModal()">حفظ الرصيد</button>
+                    <button class="btn btn-outline float-cancel-btn" onclick="closeShiftFloatModal()">إلغاء</button>
+                    <button id="floatModalSaveBtn" class="btn btn-primary float-save-btn"
+                        onclick="saveShiftFloatModal()"><i class="ph-fill ph-check-circle"></i> حفظ الرصيد</button>
                 </div>
             </div>
         </div>
@@ -582,22 +1367,34 @@
         <!-- Modal لاختيار إقفال مخصص ليوم سابق -->
         <div id="retroCloseModal" class="shift-modal" style="display:none;">
             <div class="shift-modal-content" style="width: 380px;">
-                <div class="shift-modal-header" style="background: linear-gradient(135deg, rgba(99,102,241,0.15), rgba(79,70,229,0.15));">
-                    <h2 style="color: #818cf8;"><i class="ph ph-calendar-dots"></i> إقفال يوم מخصص (سابق)</h2>
+                <div class="shift-modal-header"
+                    style="background: linear-gradient(135deg, rgba(99,102,241,0.15), rgba(79,70,229,0.15));">
+                    <h2 style="color: #818cf8;"><i class="ph ph-calendar-dots"></i> إقفال يوم مخصص (سابق)</h2>
                     <button class="close-btn" onclick="closeRetroCloseModal()"><i class="ph ph-x"></i></button>
                 </div>
                 <div style="padding: 24px;">
-                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 15px; line-height: 1.5;">حدد تاريخ اليوم الذي ترغب في تجميع وإقفال مبيعاته. ستُجمع جميع حساباته كـ "إقفال استدراكي" دون أن تتأثر مبيعات أو عهدة اليوم الحالي.</p>
-                    <label style="display:block; margin-bottom:8px; font-weight:bold; color:var(--text-primary);">اختر التاريخ:</label>
-                    <input type="date" id="retroCloseDate" class="form-input" style="width:100%; padding:10px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-primary); font-size:16px;">
-                    <div style="margin-top: 15px; padding: 12px; background: rgba(52, 211, 153, 0.1); border-radius: 8px; border: 1px dashed #34d399;">
-                        <span style="color: #10b981; font-size: 13px; font-weight: bold;"><i class="ph ph-check-circle"></i> النظام ذكي:</span>
-                        <p style="font-size: 12px; color: var(--text-muted); margin-top: 5px; line-height: 1.5;">سيقوم النظام تلقائياً بالبحث في قاعدة البيانات عن أرصدة اليوم السابق، وسيضع العهدة الافتتاحية بشكل صحيح ومتسلسل.</p>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 15px; line-height: 1.5;">حدد
+                        تاريخ اليوم الذي ترغب في تجميع وإقفال مبيعاته. ستُجمع جميع حساباته كـ "إقفال استدراكي" دون أن
+                        تتأثر مبيعات أو عهدة اليوم الحالي.</p>
+                    <label style="display:block; margin-bottom:8px; font-weight:bold; color:var(--text-primary);">اختر
+                        التاريخ:</label>
+                    <input type="date" id="retroCloseDate" class="form-input" data-modern-date
+                        style="width:100%; padding:10px; border-radius:8px; border:1px solid var(--border-color); background:var(--bg-card); color:var(--text-primary); font-size:16px;">
+                    <div
+                        style="margin-top: 15px; padding: 12px; background: rgba(52, 211, 153, 0.1); border-radius: 8px; border: 1px dashed #34d399;">
+                        <span style="color: #10b981; font-size: 13px; font-weight: bold;"><i
+                                class="ph ph-check-circle"></i> النظام ذكي:</span>
+                        <p style="font-size: 12px; color: var(--text-muted); margin-top: 5px; line-height: 1.5;">سيقوم
+                            النظام تلقائياً بالبحث في قاعدة البيانات عن أرصدة اليوم السابق، وسيضع العهدة الافتتاحية بشكل
+                            صحيح ومتسلسل.</p>
                     </div>
                 </div>
                 <div class="shift-modal-actions">
-                    <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);" onclick="closeRetroCloseModal()">إلغاء</button>
-                    <button class="btn btn-primary" style="background:#6366f1; border:none; color:white; font-weight:bold;" onclick="submitRetroClose()">متابعة الإقفال</button>
+                    <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);"
+                        onclick="closeRetroCloseModal()">إلغاء</button>
+                    <button class="btn btn-primary"
+                        style="background:#6366f1; border:none; color:white; font-weight:bold;"
+                        onclick="submitRetroClose()">متابعة الإقفال</button>
                 </div>
             </div>
         </div>
@@ -605,29 +1402,57 @@
         <style>
             /* Shift Modal Styles */
             .shift-modal {
-                position: fixed; inset: 0; z-index: 99999;
-                background: rgba(0,0,0,0.85);
-                display: flex; align-items: center; justify-content: center;
+                position: fixed;
+                inset: 0;
+                z-index: 99999;
+                background: rgba(0, 0, 0, 0.85);
+                display: flex;
+                align-items: center;
+                justify-content: center;
             }
+
             .shift-modal-content {
                 background: var(--bg-card);
                 border: 1px solid var(--border-color);
                 border-radius: 16px;
                 width: 420px;
                 max-width: 95%;
-                display: flex; flex-direction: column;
-                box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+                display: flex;
+                flex-direction: column;
+                box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
                 overflow: hidden;
             }
+
             .shift-modal-header {
-                background: rgba(255,255,255,0.02);
+                background: rgba(255, 255, 255, 0.02);
                 padding: 16px 20px;
                 border-bottom: 1px solid var(--border-color);
-                display: flex; justify-content: space-between; align-items: center;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
             }
-            .shift-modal-header h2 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 0; color: #fff;}
-            .shift-modal-header .close-btn { background: none; border: none; color: var(--text-muted); font-size: 20px; cursor: pointer; }
-            .shift-modal-header .close-btn:hover { color: var(--accent-red); }
+
+            .shift-modal-header h2 {
+                font-size: 16px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                margin: 0;
+                color: #fff;
+            }
+
+            .shift-modal-header .close-btn {
+                background: none;
+                border: none;
+                color: var(--text-muted);
+                font-size: 20px;
+                cursor: pointer;
+            }
+
+            .shift-modal-header .close-btn:hover {
+                color: var(--accent-red);
+            }
 
             /* Receipt Area */
             .shift-receipt {
@@ -636,44 +1461,176 @@
                 color: #000;
                 max-height: 60vh;
                 overflow-y: auto;
-                font-family: inherit; /* will use cairo */
+                font-family: inherit;
+                /* will use cairo */
                 font-size: 14px;
             }
-            .shift-receipt .receipt-header { text-align: center; margin-bottom: 15px; }
-            .shift-receipt .receipt-header img { width: 60px; height: 60px; object-fit: contain; filter: grayscale(100%); margin-bottom: 5px; }
-            .shift-receipt .receipt-header h3 { margin: 0; font-size: 18px; font-weight: 800; font-family: 'Cairo', sans-serif;}
-            .shift-receipt .receipt-header p { margin: 2px 0; font-size: 13px; color: #444; font-weight: 700;}
-            .shift-receipt .receipt-datetime { margin-top: 5px; font-size: 12px; color: #666; border-top: 1px dashed #ccc; padding-top: 5px; }
 
-            .shift-receipt .receipt-divider { border-top: 1px dashed #000; margin: 12px 0; }
+            .shift-receipt .receipt-header {
+                text-align: center;
+                margin-bottom: 15px;
+            }
 
-            .shift-receipt .receipt-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-weight: 600; font-size: 13px;}
-            .shift-receipt .receipt-row.bold { font-weight: 800; font-size: 15px; }
-            .shift-receipt .receipt-row.highlight { background: #f0f0f0; padding: 6px; border-radius: 4px; margin-top: 8px; }
-            .shift-receipt .receipt-row.highlight-drawer { background: #e0eee0; padding: 8px; border: 1px dashed #000; margin-top: 8px; border-radius: 4px;}
-            .shift-receipt .receipt-row.grand-total { background: #000; color: #fff; padding: 10px; border-radius: 4px; font-size: 16px; margin-top: 15px; }
-            .shift-receipt .receipt-row .negative { color: #d00; }
+            .shift-receipt .receipt-header img {
+                width: 60px;
+                height: 60px;
+                object-fit: contain;
+                filter: grayscale(100%);
+                margin-bottom: 5px;
+            }
 
-            .shift-receipt .receipt-footer { text-align: center; font-size: 12px; font-weight:700; margin-top: 20px;}
+            .shift-receipt .receipt-header h3 {
+                margin: 0;
+                font-size: 18px;
+                font-weight: 800;
+                font-family: 'Cairo', sans-serif;
+            }
+
+            .shift-receipt .receipt-header p {
+                margin: 2px 0;
+                font-size: 13px;
+                color: #444;
+                font-weight: 700;
+            }
+
+            .shift-receipt .receipt-datetime {
+                margin-top: 5px;
+                font-size: 12px;
+                color: #666;
+                border-top: 1px dashed #ccc;
+                padding-top: 5px;
+            }
+
+            .shift-receipt .receipt-divider {
+                border-top: 1px dashed #000;
+                margin: 12px 0;
+            }
+
+            .shift-receipt .receipt-row {
+                display: flex;
+                justify-content: space-between;
+                margin-bottom: 8px;
+                font-weight: 600;
+                font-size: 13px;
+            }
+
+            .shift-receipt .receipt-row.bold {
+                font-weight: 800;
+                font-size: 15px;
+            }
+
+            .shift-receipt .receipt-row.highlight {
+                background: #f0f0f0;
+                padding: 6px;
+                border-radius: 4px;
+                margin-top: 8px;
+            }
+
+            .shift-receipt .receipt-row.highlight-drawer {
+                background: #e0eee0;
+                padding: 8px;
+                border: 1px dashed #000;
+                margin-top: 8px;
+                border-radius: 4px;
+            }
+
+            .shift-receipt .receipt-row.grand-total {
+                background: #000;
+                color: #fff;
+                padding: 10px;
+                border-radius: 4px;
+                font-size: 16px;
+                margin-top: 15px;
+            }
+
+            .shift-receipt .receipt-row .negative {
+                color: #d00;
+            }
+
+            .shift-receipt .receipt-footer {
+                text-align: center;
+                font-size: 12px;
+                font-weight: 700;
+                margin-top: 20px;
+            }
 
             .shift-modal-actions {
                 padding: 16px 20px;
-                background: rgba(255,255,255,0.02);
+                background: rgba(255, 255, 255, 0.02);
                 border-top: 1px solid var(--border-color);
-                display: flex; gap: 10px;
+                display: flex;
+                gap: 10px;
             }
-            .shift-modal-actions button { flex: 1; padding: 12px; font-size: 14px; display: flex; justify-content: center; gap: 8px; cursor:pointer;}
+
+            .shift-modal-actions button {
+                flex: 1;
+                padding: 12px;
+                font-size: 14px;
+                display: flex;
+                justify-content: center;
+                gap: 8px;
+                cursor: pointer;
+            }
 
             /* Print Styles */
             @media print {
-                body * { visibility: hidden; }
-                .shift-modal { position: absolute; left: 0; top: 0; background: transparent !important; display:block;}
-                .shift-modal-content { box-shadow:none; border:none; border-radius:0; width: 80mm; max-width:80mm; display:block;}
-                .shift-modal-header, .shift-modal-actions { display: none !important; }
-                #shift-print-area, #shift-print-area * { visibility: visible; }
-                #shift-print-area { position: absolute; left: 0; top: 0; width: 80mm; padding: 0; box-shadow: none; max-height: none; overflow: visible;}
-                #day-print-area, #day-print-area * { visibility: visible; }
-                #day-print-area { position: absolute; left: 0; top: 0; width: 80mm; padding: 0; box-shadow: none; max-height: none; overflow: visible;}
+                body * {
+                    visibility: hidden;
+                }
+
+                .shift-modal {
+                    position: absolute;
+                    left: 0;
+                    top: 0;
+                    background: transparent !important;
+                    display: block;
+                }
+
+                .shift-modal-content {
+                    box-shadow: none;
+                    border: none;
+                    border-radius: 0;
+                    width: 80mm;
+                    max-width: 80mm;
+                    display: block;
+                }
+
+                .shift-modal-header,
+                .shift-modal-actions {
+                    display: none !important;
+                }
+
+                #shift-print-area,
+                #shift-print-area * {
+                    visibility: visible;
+                }
+
+                #shift-print-area {
+                    position: absolute;
+                    left: 0;
+                    top: 0;
+                    width: 80mm;
+                    padding: 0;
+                    box-shadow: none;
+                    max-height: none;
+                    overflow: visible;
+                }
+
+                #day-print-area,
+                #day-print-area * {
+                    visibility: visible;
+                }
+
+                #day-print-area {
+                    position: absolute;
+                    left: 0;
+                    top: 0;
+                    width: 80mm;
+                    padding: 0;
+                    box-shadow: none;
+                    max-height: none;
+                    overflow: visible;
+                }
             }
 
             /* Day shifts breakdown styles */
@@ -684,6 +1641,7 @@
                 padding: 10px;
                 background: #fafafa;
             }
+
             .day-shift-block .shift-block-header {
                 font-weight: 800;
                 font-size: 13px;
@@ -694,20 +1652,198 @@
                 display: flex;
                 justify-content: space-between;
             }
+
             .day-shift-block .receipt-row {
                 font-size: 12px;
                 margin-bottom: 5px;
             }
         </style>
-    <!-- Scripts -->
-    <script src="node_modules/chart.js/dist/chart.umd.js"></script>
-    <script src="currency-helper.js"></script>
-    <script src="thermal-receipt-updated.js"></script>
-<script src="script.js"></script>
-    <script src="db-helper.js"></script>
-    <script src="payment-split.js"></script>
-    <!-- Live Dashboard Injector -->
-    <script src="dashboard.js"></script>
-</body>
-</html>
+        <!-- نافذة جلب ونسخ قاعدة البيانات بعد التنصيب والتسجيل الأول -->
+        <div id="modal-db-migration-prompt" class="db-migration-overlay" aria-hidden="true" style="display:none;">
+            <div class="db-migration-box" role="dialog" aria-modal="true" aria-labelledby="db-migration-title">
+                <div class="db-migration-icon-wrap">
+                    <i class="ph-fill ph-database"></i>
+                </div>
+                <h3 id="db-migration-title" class="db-migration-title">جلب ونسخ قاعدة البيانات</h3>
+                <p class="db-migration-text">
+                    هل ترغب في جلب ونسخ قاعدة بيانات مطعمك من نظامك السابق الى نظامنا؟
+                </p>
+                <div class="db-migration-actions">
+                    <button type="button" id="btn-db-migration-yes" class="db-migration-btn db-migration-btn-yes">
+                        <i class="ph-fill ph-check-circle"></i>
+                        <span>نعم ارغب</span>
+                    </button>
+                    <button type="button" id="btn-db-migration-no" class="db-migration-btn db-migration-btn-no">
+                        <i class="ph-fill ph-x-circle"></i>
+                        <span>لا ارغب</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <style>
+            .db-migration-overlay {
+                position: fixed;
+                inset: 0;
+                background: rgba(2, 6, 23, 0.78);
+                backdrop-filter: blur(6px);
+                z-index: 99999;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 20px;
+                animation: dbMigFadeIn 0.25s ease-out;
+            }
 
+            @keyframes dbMigFadeIn {
+                from {
+                    opacity: 0;
+                }
+
+                to {
+                    opacity: 1;
+                }
+            }
+
+            .db-migration-box {
+                background: var(--bg-card, #0f172a);
+                border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+                border-radius: 20px;
+                width: 100%;
+                max-width: 460px;
+                padding: 32px 28px;
+                text-align: center;
+                box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+                animation: dbMigSlideUp 0.28s ease-out;
+            }
+
+            @keyframes dbMigSlideUp {
+                from {
+                    opacity: 0;
+                    transform: translateY(16px) scale(0.97);
+                }
+
+                to {
+                    opacity: 1;
+                    transform: translateY(0) scale(1);
+                }
+            }
+
+            .db-migration-icon-wrap {
+                width: 68px;
+                height: 68px;
+                margin: 0 auto 18px;
+                border-radius: 50%;
+                background: rgba(16, 185, 129, 0.14);
+                border: 1px solid rgba(16, 185, 129, 0.35);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: #10b981;
+                font-size: 34px;
+            }
+
+            .db-migration-title {
+                margin: 0 0 12px;
+                font-size: 1.3rem;
+                font-weight: 800;
+                color: var(--text-primary, #f8fafc);
+            }
+
+            .db-migration-text {
+                margin: 0 0 26px;
+                font-size: 1rem;
+                line-height: 1.7;
+                color: var(--text-secondary, #cbd5e1);
+                font-weight: 600;
+            }
+
+            .db-migration-actions {
+                display: flex;
+                gap: 12px;
+                justify-content: center;
+            }
+
+            .db-migration-btn {
+                flex: 1;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 8px;
+                padding: 13px 18px;
+                border-radius: 12px;
+                font-family: 'Cairo', sans-serif;
+                font-size: 0.98rem;
+                font-weight: 700;
+                cursor: pointer;
+                transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+            }
+
+            .db-migration-btn:active {
+                transform: scale(0.98);
+            }
+
+            .db-migration-btn-yes {
+                background: linear-gradient(135deg, #10b981, #059669);
+                color: #ffffff;
+                border: none;
+                box-shadow: 0 8px 20px rgba(16, 185, 129, 0.3);
+            }
+
+            .db-migration-btn-yes:hover {
+                box-shadow: 0 10px 24px rgba(16, 185, 129, 0.45);
+            }
+
+            .db-migration-btn-no {
+                background: transparent;
+                color: var(--text-secondary, #cbd5e1);
+                border: 1px solid var(--border-color, rgba(255, 255, 255, 0.16));
+            }
+
+            .db-migration-btn-no:hover {
+                background: rgba(148, 163, 184, 0.12);
+            }
+        </style>
+        <script>
+            (function initDbMigrationPrompt() {
+                document.addEventListener('DOMContentLoaded', function () {
+                    try {
+                        if (localStorage.getItem('show_migration_prompt') !== '1') return;
+                        var modal = document.getElementById('modal-db-migration-prompt');
+                        var btnYes = document.getElementById('btn-db-migration-yes');
+                        var btnNo = document.getElementById('btn-db-migration-no');
+                        if (!modal || !btnYes || !btnNo) return;
+
+                        modal.style.display = 'flex';
+                        modal.setAttribute('aria-hidden', 'false');
+
+                        btnYes.addEventListener('click', function () {
+                            try { localStorage.removeItem('show_migration_prompt'); } catch (_) { }
+                            modal.style.display = 'none';
+                            modal.setAttribute('aria-hidden', 'true');
+                            window.location.href = 'settings.html?tab=page-backup';
+                        });
+
+                        btnNo.addEventListener('click', function () {
+                            try { localStorage.removeItem('show_migration_prompt'); } catch (_) { }
+                            modal.style.display = 'none';
+                            modal.setAttribute('aria-hidden', 'true');
+                        });
+                    } catch (_) { }
+                });
+            })();
+        </script>
+
+        <!-- Scripts -->
+    <script src="modern-select.js"></script>
+    <script src="modern-date.js"></script>
+        <script src="node_modules/chart.js/dist/chart.umd.js"></script>
+        <script src="currency-helper.js"></script>
+        <script src="thermal-receipt-updated.js"></script>
+        <script src="script.js"></script>
+        <script src="db-helper.js"></script>
+        <script src="payment-split.js"></script>
+        <!-- Live Dashboard Injector -->
+        <script src="dashboard.js"></script>
+</body>
+
+</html>

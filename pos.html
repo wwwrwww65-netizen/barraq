@@ -19,6 +19,8 @@
     <link rel="stylesheet" href="light-theme-fixes.css">
     <link rel="stylesheet" href="pos.css">
     <link rel="stylesheet" href="staff.css"> <!-- Modal styles reused here -->
+    <link rel="stylesheet" href="modern-select.css">
+    <link rel="stylesheet" href="pos-2027.css">
     <!-- Google Fonts -->
     
     
@@ -41,19 +43,34 @@
         })();
     </script>
     <div class="pos-layout">
-        <!-- Sidebar Navigation (Slimmer for POS) -->
+        <!-- Sidebar Navigation (2027 Floating Glass Dock) -->
         <aside class="pos-sidebar">
             <div class="logo-mini">
                 <img src="2222.png" alt="Logo" class="restaurant-logo">
             </div>
             <nav class="pos-menu">
-                <a href="index.html" class="pos-nav-item" title="لوحة القيادة"><i class="ph ph-squares-four"></i></a>
-                <a href="pos.html" class="pos-nav-item active" title="الكاشير"><i class="ph ph-calculator"></i></a>
-                <a href="orders.html" class="pos-nav-item" title="الطلبات السابقة"><i class="ph ph-receipt"></i></a>
-                <a href="customers.html" class="pos-nav-item" title="العملاء"><i class="ph ph-users"></i></a>
+                <a href="index.html" class="pos-nav-item" title="لوحة القيادة">
+                    <i class="ph-fill ph-squares-four"></i>
+                    <span class="pos-nav-label">الرئيسية</span>
+                </a>
+                <a href="pos.html" class="pos-nav-item active" title="الكاشير">
+                    <i class="ph-fill ph-calculator"></i>
+                    <span class="pos-nav-label">الكاشير</span>
+                </a>
+                <a href="orders.html" class="pos-nav-item" title="الطلبات السابقة">
+                    <i class="ph-fill ph-receipt"></i>
+                    <span class="pos-nav-label">الطلبات</span>
+                </a>
+                <a href="customers.html" class="pos-nav-item" title="العملاء">
+                    <i class="ph-fill ph-users"></i>
+                    <span class="pos-nav-label">العملاء</span>
+                </a>
             </nav>
             <div class="pos-menu-bottom">
-                <a href="login.html" class="pos-nav-item pos-logout" title="تسجيل خروج"><i class="ph ph-sign-out"></i></a>
+                <a href="login.html" class="pos-nav-item pos-logout" title="تسجيل خروج">
+                    <i class="ph-fill ph-sign-out"></i>
+                    <span class="pos-nav-label">خروج</span>
+                </a>
             </div>
         </aside>
 
@@ -61,10 +78,24 @@
         <main class="pos-main">
             <header class="pos-header">
                 <div class="pos-search-box">
-                    <i class="ph ph-magnifying-glass"></i>
-                    <input type="text" id="product-search" placeholder="ابحث عن وجبة أو مشروب أو رمز الشريطي...">
+                    <span class="pos-search-icon-wrap"><i class="ph-fill ph-magnifying-glass"></i></span>
+                    <input type="text" id="product-search" placeholder="ابحث عن وجبة، مشروب، أو رمز شريطي...">
+                    <button type="button" id="pos-search-clear" class="pos-search-clear-btn" aria-label="مسح البحث"><i class="ph ph-x"></i></button>
                 </div>
                 <div class="pos-top-actions">
+                    <button type="button" id="pos-suspended-orders-btn" class="pos-quick-pill-btn pos-suspended-pill-btn" title="الطلبات المعلقة">
+                        <i class="ph-fill ph-pause-circle"></i>
+                        <span>المعلقة</span>
+                        <span class="pos-suspended-badge" id="pos-suspended-count" style="display:none;">0</span>
+                    </button>
+                    <button type="button" id="pos-quick-tables-btn" class="pos-quick-pill-btn" title="إدارة وحالة الطاولات">
+                        <i class="ph-fill ph-chair"></i>
+                        <span>الطاولات</span>
+                    </button>
+                    <div class="pos-live-clock-pill" id="pos-live-clock">
+                        <i class="ph-fill ph-clock"></i>
+                        <span id="pos-live-clock-text">--:--</span>
+                    </div>
                     <div class="user-profile pos-user" id="pos-user-area">
                         <img src="avatar.svg" alt="User" class="avatar" id="pos-user-avatar">
                         <div class="user-info">
@@ -75,12 +106,22 @@
                 </div>
             </header>
 
-            <!-- Categories -->
+            <!-- Categories & View Mode Toggle -->
             <div class="pos-categories-wrapper">
                 <div class="pos-categories">
                     <button class="category-btn active" data-category="الكل">
                         <div class="cat-icon"><i class="ph ph-squares-four"></i></div>
                         <span>الكل</span>
+                    </button>
+                </div>
+                <div class="pos-view-mode-toggle" id="pos-view-mode-toggle" role="group" aria-label="طريقة عرض الأصناف">
+                    <button type="button" class="pos-view-btn active" data-view="images" title="عرض الأصناف بالصور">
+                        <i class="ph-fill ph-image"></i>
+                        <span>بصور</span>
+                    </button>
+                    <button type="button" class="pos-view-btn" data-view="no-images" title="عرض مضغوط بدون صور">
+                        <i class="ph-fill ph-list-bullets"></i>
+                        <span>بدون صور</span>
                     </button>
                 </div>
             </div>
@@ -95,8 +136,16 @@
         <aside class="pos-cart-panel" id="cart-panel">
             <div class="cart-header">
                 <div class="cart-title">
-                    <h3>تفاصيل الطلب</h3>
-                    <span class="order-id" id="display-order-id">#ORD-1046</span>
+                    <div class="cart-title-right">
+                        <h3>تفاصيل الطلب</h3>
+                        <span class="cart-count-pill" id="cart-items-count-badge">0</span>
+                    </div>
+                    <div class="cart-title-left">
+                        <span class="order-id" id="display-order-id">#ORD-1046</span>
+                        <button type="button" id="btn-clear-cart" class="btn-clear-cart" title="إفراغ السلة" style="display:none;">
+                            <i class="ph ph-trash"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="edit-mode-badge" id="pos-edit-mode-badge" style="display:none;">
                     <i class="ph ph-pencil-simple-line"></i>
@@ -104,18 +153,18 @@
                 </div>
                 
                 <div class="order-type-tabs" id="order-type-tabs">
-                    <button class="type-btn active" data-type="محلي"><i class="ph ph-storefront"></i> محلي</button>
-                    <button class="type-btn" data-type="سفري"><i class="ph ph-bag"></i> سفري</button>
+                    <button class="type-btn active" data-type="محلي"><i class="ph-fill ph-storefront"></i> محلي</button>
+                    <button class="type-btn" data-type="سفري"><i class="ph-fill ph-bag"></i> سفري</button>
                 </div>
 
                 <!-- Section sub-tabs — تظهر فقط عند اختيار محلي -->
                 <div id="section-type-row" class="section-type-row">
-                    <button class="section-btn active" data-section="أفراد"><i class="ph ph-user"></i> أفراد</button>
-                    <button class="section-btn" data-section="عوائل"><i class="ph ph-users-four"></i> عوائل</button>
+                    <button class="section-btn active" data-section="أفراد"><i class="ph-fill ph-user-circle"></i> أفراد</button>
+                    <button class="section-btn" data-section="عوائل"><i class="ph-fill ph-users-three"></i> عوائل</button>
                 </div>
 
                 <div class="table-selector">
-                    <select id="cart-table-select">
+                    <select id="cart-table-select" data-modern-select>
                         <option value="">اختر الطاولة (اختياري)...</option>
                         <!-- Options will be populated by JS -->
                     </select>
@@ -125,8 +174,11 @@
             <!-- Cart Items -->
             <div class="cart-items-list" id="cart-items-container">
                 <div class="empty-cart-msg">
-                    <i class="ph ph-shopping-cart"></i>
-                    <p>السلة فارغة، قم بإضافة منتجات</p>
+                    <div class="empty-cart-icon-circle">
+                        <i class="ph-fill ph-shopping-cart"></i>
+                    </div>
+                    <p class="empty-cart-title">السلة فارغة، قم بإضافة منتجات</p>
+                    <span class="empty-cart-hint">انقر على أي صنف من القائمة لإضافته فوراً</span>
                 </div>
                 <!-- Items will be injected by JS -->
             </div>
@@ -174,7 +226,10 @@
                 <button class="close-modal" id="btn-close-checkout"><i class="ph ph-x"></i></button>
             </div>
             <div class="modal-body text-center">
-                <h1 style="font-size: 36px; color: var(--accent-green); margin-bottom: 20px;" id="checkout-total-display">0.00 <span class="js-cur-sym">ر.س</span></h1>
+                <div class="checkout-total-hero">
+                    <span class="checkout-total-label">الإجمالي المستحق للدفع</span>
+                    <h1 id="checkout-total-display">0.00 <span class="js-cur-sym">ر.س</span></h1>
+                </div>
                 
                 <h4 style="text-align: right; margin-bottom: 10px; color: var(--text-secondary);">طريقة الدفع:</h4>
                 <div class="payment-methods" style="display: flex; gap: 10px; margin-bottom: 20px;">
@@ -219,7 +274,14 @@
                 <div id="cash-calculator" style="display:flex; flex-direction: column; gap: 10px; margin-bottom: 20px; text-align:right;">
                     <label style="color: var(--text-secondary); font-size:14px; font-weight:700;">المبلغ المستلم من العميل (<span class="js-cur-sym">ر.س</span>):</label>
                     <input type="number" id="cash-received" class="input-modern" placeholder="0.00" style="font-size: 20px; text-align: center; font-weight:800; color:var(--accent-green);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(239, 68, 68, 0.1); padding: 12px; border-radius: 8px; border: 1px dashed var(--accent-red);">
+                    <div class="quick-cash-row" id="quick-cash-row">
+                        <button type="button" class="quick-cash-chip" data-cash="exact">المبلغ كامل</button>
+                        <button type="button" class="quick-cash-chip" data-cash="50">50</button>
+                        <button type="button" class="quick-cash-chip" data-cash="100">100</button>
+                        <button type="button" class="quick-cash-chip" data-cash="200">200</button>
+                        <button type="button" class="quick-cash-chip" data-cash="500">500</button>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(239, 68, 68, 0.1); padding: 12px; border-radius: 12px; border: 1px dashed var(--accent-red);">
                         <span style="font-weight: 700; color:var(--text-secondary);">المتبقي للعميل (الصرف):</span>
                         <strong id="cash-change" style="font-size: 20px; color: var(--accent-red);">0.00 <span class="js-cur-sym">ر.س</span></strong>
                     </div>
@@ -324,17 +386,30 @@
         </div>
     </div>
 
+    <!-- Suspended Orders Modal -->
+    <div class="modal-overlay" id="suspended-orders-modal">
+        <div class="modal-content suspended-modal-content" style="max-width: 560px; padding: 0;">
+            <div class="modal-header" style="padding: 18px 22px; border-bottom: 1px solid var(--border-color);">
+                <h3><i class="ph-fill ph-pause-circle" style="color: #f59e0b;"></i> الطلبات المعلقة</h3>
+                <button class="close-modal" id="btn-close-suspended-modal"><i class="ph ph-x"></i></button>
+            </div>
+            <div class="modal-body suspended-modal-body" id="suspended-orders-list" style="padding: 18px; max-height: 62vh; overflow-y: auto;">
+                <!-- JS injected suspended order cards -->
+            </div>
+        </div>
+    </div>
+
     <!-- Tables Customization Modal -->
     <div class="modal-overlay" id="tables-modal">
         <div class="modal-content tables-modal-content" style="max-width: 640px; padding: 0;">
             <div class="modal-header" style="padding: 20px; border-bottom: 1px solid var(--border-color);">
-                <h3><i class="ph ph-squares-four"></i> إدارة وتخصيص الطاولات</h3>
+                <h3><i class="ph-fill ph-chair" style="color: #60a5fa;"></i> إدارة وتخصيص الطاولات</h3>
                 <button class="close-modal" id="btn-close-tables-modal"><i class="ph ph-x"></i></button>
             </div>
             
             <div class="tables-tabs" style="display: flex; border-bottom: 1px solid var(--border-color); background: var(--bg-dark);">
-                <button class="table-tab active" data-target="manage-tables-tab" style="flex: 1; padding: 15px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-family: 'Cairo'; font-weight: 700; font-size: 16px; border-bottom: 3px solid transparent; transition: all 0.3s ease;"><i class="ph ph-gear"></i> إعداد الطاولات</button>
-                <button class="table-tab" data-target="status-tables-tab" style="flex: 1; padding: 15px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-family: 'Cairo'; font-weight: 700; font-size: 16px; border-bottom: 3px solid transparent; transition: all 0.3s ease;"><i class="ph ph-activity"></i> حالة الطاولات (مشغولة / فارغة)</button>
+                <button class="table-tab active" data-target="manage-tables-tab" style="flex: 1; padding: 15px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-family: 'Cairo'; font-weight: 700; font-size: 16px; border-bottom: 3px solid transparent; transition: all 0.3s ease;"><i class="ph-fill ph-sliders-horizontal"></i> إعداد الطاولات</button>
+                <button class="table-tab" data-target="status-tables-tab" style="flex: 1; padding: 15px; background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-family: 'Cairo'; font-weight: 700; font-size: 16px; border-bottom: 3px solid transparent; transition: all 0.3s ease;"><i class="ph-fill ph-chair"></i> حالة الطاولات (مشغولة / فارغة)</button>
             </div>
 
             <div class="modal-body" style="padding: 20px; min-height: 350px; background: #0d1424;">
@@ -344,11 +419,11 @@
                     <div class="add-table-form" style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
                         <input type="text" id="new-table-name" autocomplete="off" spellcheck="false"
                             placeholder="اسم الطاولة (مثال: 01، A1)"
-                            style="flex: 2; min-width: 140px; padding: 12px 15px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #fff; font-family: Cairo, sans-serif; font-size: 15px; outline: none;">
-                        <select id="new-table-section"
-                            style="flex: 1; min-width: 110px; padding: 12px 10px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; color: #fff; font-family: Cairo, sans-serif; font-size: 15px; outline: none; cursor: pointer;">
-                            <option value="أفراد">👤 أفراد</option>
-                            <option value="عوائل">👨‍👩‍👧 عوائل</option>
+                            style="flex: 2; min-width: 140px; padding: 12px 15px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; color: #fff; font-family: Cairo, sans-serif; font-size: 15px; outline: none;">
+                        <select id="new-table-section" data-modern-select
+                            style="flex: 1; min-width: 110px;">
+                            <option value="أفراد">قسم أفراد</option>
+                            <option value="عوائل">قسم عوائل</option>
                         </select>
                         <button id="btn-add-table" style="padding: 0 20px; border-radius: 8px; background: var(--accent-blue); color: white; border: none; font-family: Cairo, sans-serif; font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 6px;"><i class="ph ph-plus"></i> إضافة</button>
                     </div>
@@ -432,6 +507,7 @@
     <script src="script.js"></script>
     <script src="promotion-engine.js"></script>
     <script src="thermal-receipt-updated.js"></script>
+    <script src="modern-select.js"></script>
     <script src="pos.js"></script>
 </body>
 </html>

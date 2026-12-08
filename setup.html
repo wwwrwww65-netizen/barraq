@@ -624,6 +624,7 @@
             localStorage.setItem('setup_complete', '1');
             localStorage.setItem('setup_admin', user);
             localStorage.setItem('admin_fullname', full);
+            localStorage.setItem('show_migration_prompt', '1');
 
             try {
                 const { ipcRenderer } = require('electron');

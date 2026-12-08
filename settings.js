@@ -1679,6 +1679,63 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
         });
+
+        // دعم فتح تبويب محدد مباشرة عبر رابط الصفحة مثل: settings.html?tab=page-backup
+        try {
+            const urlParams = new URLSearchParams(window.location.search);
+            const requestedTab = urlParams.get('tab');
+            if (requestedTab) {
+                const targetTabBtn = document.querySelector(`.settings-tab[data-target="${requestedTab}"]`);
+                if (targetTabBtn) {
+                    targetTabBtn.click();
+                }
+            }
+        } catch (_) {}
+    }
+
+    // --- بطاقة المساعدة في جلب ونسخ قاعدة البيانات من النظام السابق (الإغلاق + زر واتساب) ---
+    const backupMigrationHelpCard = document.getElementById('backup-migration-help-card');
+    const btnCloseBackupHelp = document.getElementById('btn-close-backup-help');
+    if (backupMigrationHelpCard) {
+        try {
+            if (localStorage.getItem('hide_backup_migration_help') === '1') {
+                backupMigrationHelpCard.style.display = 'none';
+            }
+        } catch (_) {}
+
+        if (btnCloseBackupHelp) {
+            btnCloseBackupHelp.addEventListener('click', () => {
+                try {
+                    localStorage.setItem('hide_backup_migration_help', '1');
+                } catch (_) {}
+                backupMigrationHelpCard.style.display = 'none';
+            });
+        }
+    }
+
+    const btnBackupWaSupport = document.getElementById('btn-backup-wa-support');
+    if (btnBackupWaSupport) {
+        btnBackupWaSupport.addEventListener('click', () => {
+            let restaurantName = '';
+            try {
+                const savedSettings = localStorage.getItem('restaurant_settings');
+                if (savedSettings) {
+                    const parsed = JSON.parse(savedSettings);
+                    restaurantName = (parsed.name || '').trim();
+                }
+            } catch (_) {}
+
+            const baseMsg = 'السلام عليكم فريق خدمة العملاء، أرغب في المساعدة لجلب ونسخ قاعدة بيانات مطعمي من النظام السابق إلى نظامكم.';
+            const fullMsg = restaurantName ? `${baseMsg}\nاسم المطعم: ${restaurantName}` : baseMsg;
+            const waUrl = `https://wa.me/967785737088?text=${encodeURIComponent(fullMsg)}`;
+
+            try {
+                const { shell } = require('electron');
+                shell.openExternal(waUrl);
+            } catch (_) {
+                window.open(waUrl, '_blank');
+            }
+        });
     }
 
 });
