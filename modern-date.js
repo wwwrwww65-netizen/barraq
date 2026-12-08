@@ -1,6 +1,7 @@
 /**
- * Modern 2027 Glassmorphic Custom Date Picker (Reusable)
- * Usage: Add `data-modern-date` to any <input type="date">, or call `window.initModernDates()`.
+ * Modern 2027 Glassmorphic Custom Date & 12-Hour (AM/PM) DateTime Picker (Reusable)
+ * Usage: Add `data-modern-date` to any <input type="date"> or <input type="datetime-local">,
+ *        or call `window.initModernDates()`.
  */
 (function () {
     var MONTHS_AR = [
@@ -17,17 +18,43 @@
         return y + '-' + pad(m + 1) + '-' + pad(d);
     }
 
-    function parseIsoDate(str) {
-        if (!str || typeof str !== 'string') return null;
-        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str.trim());
-        if (!m) return null;
-        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    function to12Hour(h24) {
+        var period = h24 >= 12 ? 'PM' : 'AM';
+        var h12 = h24 % 12;
+        if (h12 === 0) h12 = 12;
+        return { h12: h12, period: period };
     }
 
-    function formatArabicDisplay(str) {
-        var dt = parseIsoDate(str);
-        if (!dt) return 'اختر التاريخ';
-        return dt.getDate() + ' ' + MONTHS_AR[dt.getMonth()] + ' ' + dt.getFullYear();
+    function to24Hour(h12, period) {
+        if (period === 'AM') return h12 === 12 ? 0 : h12;
+        return h12 === 12 ? 12 : h12 + 12;
+    }
+
+    function parseValue(str, isDateTime) {
+        if (!str || typeof str !== 'string') return null;
+        var clean = str.trim();
+        var m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(clean);
+        if (!m) return null;
+        return {
+            year: Number(m[1]),
+            month: Number(m[2]) - 1,
+            day: Number(m[3]),
+            hour24: m[4] != null ? Number(m[4]) : 0,
+            minute: m[5] != null ? Number(m[5]) : 0,
+            isoDate: m[1] + '-' + m[2] + '-' + m[3],
+            isDateTime: isDateTime
+        };
+    }
+
+    function formatArabicDisplay(str, isDateTime) {
+        var p = parseValue(str, isDateTime);
+        if (!p) return isDateTime ? 'اختر التاريخ والوقت' : 'اختر التاريخ';
+        var base = p.day + ' ' + MONTHS_AR[p.month] + ' ' + p.year;
+        if (isDateTime) {
+            var t12 = to12Hour(p.hour24);
+            return base + ' • ' + pad(t12.h12) + ':' + pad(p.minute) + ' ' + t12.period;
+        }
+        return base;
     }
 
     var activePopover = null;
@@ -47,6 +74,7 @@
     function buildModernDate(nativeInput) {
         if (!nativeInput || nativeInput.dataset.modernDateInitialized === '1') return;
         nativeInput.dataset.modernDateInitialized = '1';
+        var isDateTime = nativeInput.type === 'datetime-local';
         nativeInput.style.display = 'none';
         nativeInput.setAttribute('aria-hidden', 'true');
 
@@ -78,22 +106,39 @@
 
         nativeInput.parentNode.insertBefore(wrap, nativeInput.nextSibling);
 
-        // Popover attached to body so it never clips inside modals
         var popover = document.createElement('div');
         popover.className = 'modern-date-popover';
         document.body.appendChild(popover);
 
         var viewYear = new Date().getFullYear();
         var viewMonth = new Date().getMonth();
+        var draftDateIso = '';
+        var draftHour12 = 12;
+        var draftMinute = 0;
+        var draftPeriod = 'PM';
 
         function syncLabel() {
-            label.textContent = formatArabicDisplay(nativeInput.value);
+            label.textContent = formatArabicDisplay(nativeInput.value, isDateTime);
+        }
+
+        function currentDateTimeIso() {
+            if (!draftDateIso) return '';
+            var h24 = to24Hour(draftHour12, draftPeriod);
+            return draftDateIso + 'T' + pad(h24) + ':' + pad(draftMinute);
+        }
+
+        function emitValue(val, shouldClose) {
+            nativeInput.value = val;
+            nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
+            nativeInput.dispatchEvent(new Event('change', { bubbles: true }));
+            syncLabel();
+            if (shouldClose) closeAllPopovers();
         }
 
         function renderCalendar() {
-            var selectedIso = nativeInput.value || '';
             var today = new Date();
             var todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
+            var selectedIso = draftDateIso || (parseValue(nativeInput.value, isDateTime) || {}).isoDate || '';
 
             var firstDay = new Date(viewYear, viewMonth, 1).getDay();
             var daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
@@ -119,12 +164,48 @@
                 if (iso === selectedIso) cls += ' selected';
                 html += '<button type="button" class="' + cls + '" data-iso="' + iso + '">' + d + '</button>';
             }
+            html += '</div>';
 
-            html += '</div>' +
-                '<div class="modern-date-footer">' +
-                    '<button type="button" class="modern-date-today-btn" data-today="1">اليوم</button>' +
-                    '<span style="font-size:0.75rem; color:var(--text-muted, #94a3b8);" dir="ltr">' + (selectedIso || '') + '</span>' +
-                '</div>';
+            if (isDateTime) {
+                html += '' +
+                    '<div class="modern-date-time-row">' +
+                        '<div class="modern-date-time-top">' +
+                            '<span class="modern-date-time-label"><i class="ph-fill ph-clock" style="color:#60a5fa;"></i> الوقت</span>' +
+                            '<div class="modern-date-ampm-toggle">' +
+                                '<button type="button" class="modern-date-ampm-btn' + (draftPeriod === 'AM' ? ' active' : '') + '" data-ampm="AM">AM</button>' +
+                                '<button type="button" class="modern-date-ampm-btn' + (draftPeriod === 'PM' ? ' active' : '') + '" data-ampm="PM">PM</button>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="modern-date-steppers">' +
+                            '<div class="modern-time-box">' +
+                                '<button type="button" class="modern-time-step-btn" data-step="hour-dec" aria-label="تقليل الساعة"><i class="ph ph-minus"></i></button>' +
+                                '<span class="modern-time-val" data-time-display="hour">' + pad(draftHour12) + '</span>' +
+                                '<button type="button" class="modern-time-step-btn" data-step="hour-inc" aria-label="زيادة الساعة"><i class="ph ph-plus"></i></button>' +
+                            '</div>' +
+                            '<span class="modern-date-time-sep">:</span>' +
+                            '<div class="modern-time-box">' +
+                                '<button type="button" class="modern-time-step-btn" data-step="min-dec" aria-label="تقليل الدقيقة"><i class="ph ph-minus"></i></button>' +
+                                '<span class="modern-time-val" data-time-display="min">' + pad(draftMinute) + '</span>' +
+                                '<button type="button" class="modern-time-step-btn" data-step="min-inc" aria-label="زيادة الدقيقة"><i class="ph ph-plus"></i></button>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="modern-time-presets">' +
+                            [0, 15, 30, 45].map(function (m) {
+                                return '<button type="button" class="modern-time-preset-btn' + (draftMinute === m ? ' active' : '') + '" data-min-preset="' + m + '">:' + pad(m) + '</button>';
+                            }).join('') +
+                        '</div>' +
+                    '</div>';
+            }
+
+            html += '<div class="modern-date-footer">' +
+                '<div style="display:flex; gap:6px;">' +
+                    '<button type="button" class="modern-date-today-btn" data-today="1">' + (isDateTime ? 'الآن' : 'اليوم') + '</button>' +
+                    (isDateTime ? '<button type="button" class="modern-date-clear-btn" data-clear="1">مسح</button>' : '') +
+                '</div>' +
+                (isDateTime
+                    ? '<button type="button" class="modern-date-apply-btn" data-apply="1">تأكيد</button>'
+                    : '<span style="font-size:0.75rem; color:var(--text-muted, #94a3b8);" dir="ltr">' + (selectedIso || '') + '</span>') +
+            '</div>';
 
             popover.innerHTML = html;
 
@@ -143,28 +224,129 @@
             popover.querySelector('[data-today="1"]').addEventListener('click', function (e) {
                 e.stopPropagation();
                 var now = new Date();
-                setValue(toIsoDate(now.getFullYear(), now.getMonth(), now.getDate()));
+                var isoToday = toIsoDate(now.getFullYear(), now.getMonth(), now.getDate());
+                if (isDateTime) {
+                    draftDateIso = isoToday;
+                    var t12 = to12Hour(now.getHours());
+                    draftHour12 = t12.h12;
+                    draftPeriod = t12.period;
+                    draftMinute = now.getMinutes();
+                    emitValue(currentDateTimeIso(), true);
+                } else {
+                    emitValue(isoToday, true);
+                }
             });
+
+            var clearBtn = popover.querySelector('[data-clear="1"]');
+            if (clearBtn) {
+                clearBtn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    draftDateIso = '';
+                    emitValue('', true);
+                });
+            }
+
+            var applyBtn = popover.querySelector('[data-apply="1"]');
+            if (applyBtn) {
+                applyBtn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    if (!draftDateIso) {
+                        var now = new Date();
+                        draftDateIso = toIsoDate(now.getFullYear(), now.getMonth(), now.getDate());
+                    }
+                    emitValue(currentDateTimeIso(), true);
+                });
+            }
+
+            // AM / PM toggle buttons
+            popover.querySelectorAll('[data-ampm]').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    draftPeriod = btn.getAttribute('data-ampm');
+                    if (draftDateIso) emitValue(currentDateTimeIso(), false);
+                    renderCalendar();
+                });
+            });
+
+            // Hour & Minute tactile steppers (supports both single tap & press-and-hold auto-repeat!)
+            function syncTimeDisplayInPlace() {
+                var hDisp = popover.querySelector('[data-time-display="hour"]');
+                var mDisp = popover.querySelector('[data-time-display="min"]');
+                if (hDisp) hDisp.textContent = pad(draftHour12);
+                if (mDisp) mDisp.textContent = pad(draftMinute);
+                popover.querySelectorAll('[data-min-preset]').forEach(function (pBtn) {
+                    pBtn.classList.toggle('active', Number(pBtn.getAttribute('data-min-preset')) === draftMinute);
+                });
+                if (draftDateIso) emitValue(currentDateTimeIso(), false);
+            }
+
+            function applyStepAction(action) {
+                if (action === 'hour-inc') draftHour12 = draftHour12 >= 12 ? 1 : draftHour12 + 1;
+                else if (action === 'hour-dec') draftHour12 = draftHour12 <= 1 ? 12 : draftHour12 - 1;
+                else if (action === 'min-inc') draftMinute = draftMinute >= 59 ? 0 : draftMinute + 1;
+                else if (action === 'min-dec') draftMinute = draftMinute <= 0 ? 59 : draftMinute - 1;
+                syncTimeDisplayInPlace();
+            }
+
+            popover.querySelectorAll('[data-step]').forEach(function (btn) {
+                var holdTimeout = null;
+                var holdInterval = null;
+                var action = btn.getAttribute('data-step');
+
+                function stopHold() {
+                    if (holdTimeout) { clearTimeout(holdTimeout); holdTimeout = null; }
+                    if (holdInterval) { clearInterval(holdInterval); holdInterval = null; }
+                }
+
+                btn.addEventListener('pointerdown', function (e) {
+                    if (e.button && e.button !== 0) return;
+                    e.stopPropagation();
+                    e.preventDefault();
+                    stopHold();
+                    applyStepAction(action);
+                    holdTimeout = setTimeout(function () {
+                        holdInterval = setInterval(function () {
+                            applyStepAction(action);
+                        }, 75);
+                    }, 340);
+                });
+
+                btn.addEventListener('pointerup', stopHold);
+                btn.addEventListener('pointerleave', stopHold);
+                btn.addEventListener('pointercancel', stopHold);
+                btn.addEventListener('click', function (e) { e.stopPropagation(); });
+            });
+
+            // Quick Minute Presets (:00 / :15 / :30 / :45)
+            popover.querySelectorAll('[data-min-preset]').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    draftMinute = Number(btn.getAttribute('data-min-preset')) || 0;
+                    if (draftDateIso) emitValue(currentDateTimeIso(), false);
+                    renderCalendar();
+                });
+            });
+
+            // Calendar Days
             popover.querySelectorAll('.modern-date-day[data-iso]').forEach(function (btn) {
                 btn.addEventListener('click', function (e) {
                     e.stopPropagation();
-                    setValue(btn.getAttribute('data-iso'));
+                    var pickedIso = btn.getAttribute('data-iso');
+                    if (isDateTime) {
+                        draftDateIso = pickedIso;
+                        emitValue(currentDateTimeIso(), false);
+                        renderCalendar();
+                    } else {
+                        emitValue(pickedIso, true);
+                    }
                 });
             });
-        }
-
-        function setValue(iso) {
-            nativeInput.value = iso;
-            nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
-            nativeInput.dispatchEvent(new Event('change', { bubbles: true }));
-            syncLabel();
-            closeAllPopovers();
         }
 
         function positionPopover() {
             var rect = trigger.getBoundingClientRect();
             var popW = 296;
-            var popH = 330;
+            var popH = isDateTime ? 445 : 330;
             var left = rect.left + (rect.width - popW) / 2;
             if (left < 12) left = 12;
             if (left + popW > window.innerWidth - 12) left = window.innerWidth - popW - 12;
@@ -182,9 +364,15 @@
             var wasOpen = popover.classList.contains('open');
             closeAllPopovers();
             if (!wasOpen) {
-                var parsed = parseIsoDate(nativeInput.value) || new Date();
-                viewYear = parsed.getFullYear();
-                viewMonth = parsed.getMonth();
+                var parsed = parseValue(nativeInput.value, isDateTime);
+                var now = new Date();
+                viewYear = parsed ? parsed.year : now.getFullYear();
+                viewMonth = parsed ? parsed.month : now.getMonth();
+                draftDateIso = parsed ? parsed.isoDate : '';
+                var t12 = to12Hour(parsed ? parsed.hour24 : now.getHours());
+                draftHour12 = t12.h12;
+                draftPeriod = t12.period;
+                draftMinute = parsed ? parsed.minute : now.getMinutes();
                 renderCalendar();
                 positionPopover();
                 popover.classList.add('open');
@@ -201,7 +389,7 @@
 
     function initModernDates(root) {
         var scope = root || document;
-        scope.querySelectorAll('input[type="date"][data-modern-date]').forEach(buildModernDate);
+        scope.querySelectorAll('input[type="date"][data-modern-date], input[type="datetime-local"][data-modern-date]').forEach(buildModernDate);
     }
 
     document.addEventListener('click', function (e) {

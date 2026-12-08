@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="node_modules/@fontsource/cairo/index.css">
   <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/regular/style.css">
   <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/fill/style.css">
+  <link rel="stylesheet" href="modern-select.css">
+  <link rel="stylesheet" href="modern-date.css">
   <link rel="stylesheet" href="promotions.css">
 </head>
 <body>
@@ -34,19 +36,19 @@
   </aside>
   <main class="main-content promotions-main">
     <header class="top-header promotions-header">
-      <div><span class="eyebrow">إدارة التسعير والحملات</span><h1>عروض الخصومات</h1><p>أنشئ عروضاً زمنية للأقسام أو أصناف محددة، وتُطبّق تلقائياً في نقطة البيع.</p></div>
-      <a class="btn btn-outline" href="index.html"><i class="ph ph-arrow-right"></i> الرئيسية</a>
+      <div><span class="eyebrow"><i class="ph-fill ph-sparkle"></i> إدارة التسعير والحملات</span><h1>عروض الخصومات</h1><p>أنشئ عروضاً زمنية للأقسام أو أصناف محددة، وتُطبّق تلقائياً في نقطة البيع.</p></div>
+      <a class="btn btn-outline promo-back-btn" href="index.html"><i class="ph ph-arrow-right"></i> الرئيسية</a>
     </header>
 
     <section class="promotion-stats">
-      <article class="stat-card"><span class="stat-icon purple"><i class="ph ph-tag"></i></span><div><small>إجمالي العروض</small><strong id="stat-total">0</strong></div></article>
-      <article class="stat-card"><span class="stat-icon green"><i class="ph ph-check-circle"></i></span><div><small>عروض فعّالة الآن</small><strong id="stat-active">0</strong></div></article>
-      <article class="stat-card"><span class="stat-icon orange"><i class="ph ph-calendar-clock"></i></span><div><small>عروض مجدولة</small><strong id="stat-scheduled">0</strong></div></article>
+      <article class="stat-card"><span class="stat-icon purple"><i class="ph-fill ph-tag"></i></span><div><small>إجمالي العروض</small><strong id="stat-total">0</strong></div></article>
+      <article class="stat-card"><span class="stat-icon green"><i class="ph-fill ph-check-circle"></i></span><div><small>عروض فعّالة الآن</small><strong id="stat-active">0</strong></div></article>
+      <article class="stat-card"><span class="stat-icon orange"><i class="ph-fill ph-calendar-blank"></i></span><div><small>عروض مجدولة</small><strong id="stat-scheduled">0</strong></div></article>
     </section>
 
     <section class="promotion-layout">
       <section class="panel promotion-form-panel">
-        <div class="panel-heading"><div><span class="step-label">إعداد العرض</span><h2 id="form-title">إنشاء عرض جديد</h2></div><span class="heading-icon"><i class="ph ph-sparkle"></i></span></div>
+        <div class="panel-heading"><div><span class="step-label">إعداد العرض</span><h2 id="form-title">إنشاء عرض جديد</h2></div><span class="heading-icon"><i class="ph-fill ph-sparkle"></i></span></div>
         <form id="promotion-form">
           <input type="hidden" id="promotion-id">
           <div class="field"><label for="promotion-name">اسم العرض</label><input id="promotion-name" required maxlength="90" placeholder="مثال: عروض نهاية الأسبوع"></div>
@@ -54,30 +56,53 @@
 
           <div class="field"><label>نطاق تطبيق العرض</label>
             <div class="scope-options">
-              <label class="scope-option"><input type="radio" name="promotion-scope" value="all" checked><span><i class="ph ph-storefront"></i><b>كل الأصناف</b><small>جميع المنتجات المتاحة</small></span></label>
-              <label class="scope-option"><input type="radio" name="promotion-scope" value="category"><span><i class="ph ph-folders"></i><b>أقسام محددة</b><small>قسم أو عدة أقسام أو جميعها</small></span></label>
-              <label class="scope-option"><input type="radio" name="promotion-scope" value="products"><span><i class="ph ph-selection-all"></i><b>أصناف محددة</b><small>اختيار منتجات بعينها</small></span></label>
+              <label class="scope-option"><input type="radio" name="promotion-scope" value="all" checked><span><i class="ph-fill ph-storefront"></i><b>كل الأصناف</b><small>جميع المنتجات المتاحة</small></span></label>
+              <label class="scope-option"><input type="radio" name="promotion-scope" value="category"><span><i class="ph-fill ph-folders"></i><b>أقسام محددة</b><small>قسم أو عدة أقسام أو جميعها</small></span></label>
+              <label class="scope-option"><input type="radio" name="promotion-scope" value="products"><span><i class="ph-fill ph-package"></i><b>أصناف محددة</b><small>اختيار منتجات بعينها</small></span></label>
             </div>
           </div>
 
           <div class="field conditional-field" id="category-field" hidden><label>اختر الأقسام <span id="selected-categories-count">0 محدد</span></label><div class="category-picker-toolbar"><label class="category-select-all"><input type="checkbox" id="select-all-categories"> <b>تحديد جميع الأقسام</b></label><input id="category-search" placeholder="ابحث عن قسم..."></div><div id="promotion-categories" class="category-picker"></div></div>
           <div class="field conditional-field" id="products-field" hidden><label>اختر الأصناف <span id="selected-products-count">0 محدد</span></label><input id="product-search" placeholder="ابحث عن صنف..."><div id="promotion-products" class="product-picker"></div></div>
 
-          <div class="field"><label for="discount-value" id="discount-value-label">نسبة الخصم (%)</label><div class="value-input"><input id="discount-value" type="number" min="0.01" max="100" step="0.01" required placeholder="10"><span id="discount-value-suffix">%</span></div><small id="discount-help">أدخل نسبة الخصم المئوية من 0.01 إلى 100% من سعر الصنف الأصلي.</small></div>
+          <div class="field">
+            <label for="discount-value" id="discount-value-label">نسبة الخصم (%)</label>
+            <div class="value-input"><input id="discount-value" type="number" min="0.01" max="100" step="0.01" required placeholder="10"><span id="discount-value-suffix">%</span></div>
+            <div class="discount-presets-row" id="discount-presets-row">
+              <button type="button" class="discount-preset-chip" data-pct="5">5%</button>
+              <button type="button" class="discount-preset-chip" data-pct="10">10%</button>
+              <button type="button" class="discount-preset-chip" data-pct="15">15%</button>
+              <button type="button" class="discount-preset-chip" data-pct="20">20%</button>
+              <button type="button" class="discount-preset-chip" data-pct="25">25%</button>
+              <button type="button" class="discount-preset-chip" data-pct="50">50%</button>
+            </div>
+            <small id="discount-help">أدخل نسبة الخصم المئوية من 0.01 إلى 100% من سعر الصنف الأصلي.</small>
+          </div>
 
           <div class="date-grid">
-            <div class="field"><label for="promotion-start">بداية العرض</label><input id="promotion-start" type="datetime-local"></div>
-            <div class="field"><label for="promotion-end">نهاية العرض</label><input id="promotion-end" type="datetime-local"></div>
+            <div class="field"><label for="promotion-start">بداية العرض</label><input id="promotion-start" type="datetime-local" data-modern-date></div>
+            <div class="field"><label for="promotion-end">نهاية العرض</label><input id="promotion-end" type="datetime-local" data-modern-date></div>
           </div>
           <div class="status-toggle"><div><b>تفعيل العرض</b><small>سيُطبّق تلقائياً خلال الفترة المحددة فقط.</small></div><label class="switch"><input id="promotion-active" type="checkbox" checked><span class="slider round"></span></label></div>
-          <div class="form-actions"><button type="submit" class="btn btn-primary" id="save-promotion"><i class="ph ph-floppy-disk"></i> حفظ العرض</button><button type="button" class="btn btn-outline" id="reset-promotion">تفريغ الحقول</button></div>
+          <div class="form-actions"><button type="submit" class="btn btn-primary" id="save-promotion"><i class="ph-fill ph-floppy-disk"></i> حفظ العرض</button><button type="button" class="btn btn-outline" id="reset-promotion">تفريغ الحقول</button></div>
           <p id="form-message" class="form-message" role="status"></p>
         </form>
       </section>
 
       <section class="panel promotion-list-panel">
         <div class="panel-heading list-heading"><div><span class="step-label">المحفوظ في قاعدة البيانات</span><h2>العروض الحالية</h2></div><button class="btn btn-outline" id="refresh-promotions"><i class="ph ph-arrows-clockwise"></i> تحديث</button></div>
-        <div class="list-toolbar"><input id="promotion-filter" placeholder="ابحث باسم العرض..."><select id="status-filter"><option value="all">كل الحالات</option><option value="active">فعّال الآن</option><option value="scheduled">مجدول</option><option value="inactive">متوقف / منتهي</option></select></div>
+        <div class="list-toolbar">
+          <div class="promo-search-wrap">
+            <i class="ph ph-magnifying-glass"></i>
+            <input id="promotion-filter" placeholder="ابحث باسم العرض...">
+          </div>
+          <select id="status-filter" data-modern-select>
+            <option value="all">كل الحالات</option>
+            <option value="active">فعّال الآن</option>
+            <option value="scheduled">مجدول</option>
+            <option value="inactive">متوقف / منتهي</option>
+          </select>
+        </div>
         <div id="promotions-list" class="promotions-list"><div class="empty-state"><i class="ph ph-spinner-gap ph-spin"></i><p>جاري تحميل العروض...</p></div></div>
       </section>
     </section>
@@ -86,6 +111,8 @@
 </div>
 <script src="currency-helper.js"></script>
 <script src="script.js"></script>
+<script src="modern-select.js"></script>
+<script src="modern-date.js"></script>
 <script src="promotions.js"></script>
 </body>
 </html>

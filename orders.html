@@ -18,6 +18,8 @@
     <title>سجل الطلبات - Mister Smart</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="light-theme-fixes.css">
+    <link rel="stylesheet" href="modern-select.css">
+    <link rel="stylesheet" href="modern-date.css">
     <link rel="stylesheet" href="orders.css">
     <!-- Preload Fonts to prevent FOUC -->
     <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -78,7 +80,7 @@
         <!-- Main Content -->
         <main class="main-content">
             <!-- Header -->
-            <header class="top-header">`n    <script src="page-transition.js"></script>
+            <header class="top-header">
                 <div class="header-left">
                     <div class="breadcrumbs pt-0">
                         <h2>سجل الطلبات</h2>
@@ -99,19 +101,51 @@
             </header>
 
             <div class="orders-container">
+                <!-- Live Orders Summary KPI Strip -->
+                <section class="orders-kpi-strip">
+                    <article class="orders-kpi-card kpi-blue">
+                        <span class="orders-kpi-icon"><i class="ph-fill ph-receipt"></i></span>
+                        <div>
+                            <small>إجمالي الطلبات</small>
+                            <strong id="orders-stat-count">0</strong>
+                        </div>
+                    </article>
+                    <article class="orders-kpi-card kpi-emerald">
+                        <span class="orders-kpi-icon"><i class="ph-fill ph-wallet"></i></span>
+                        <div>
+                            <small>إجمالي المبيعات</small>
+                            <strong id="orders-stat-total">0.00</strong>
+                        </div>
+                    </article>
+                    <article class="orders-kpi-card kpi-green">
+                        <span class="orders-kpi-icon"><i class="ph-fill ph-check-circle"></i></span>
+                        <div>
+                            <small>طلبات مكتملة</small>
+                            <strong id="orders-stat-done">0</strong>
+                        </div>
+                    </article>
+                    <article class="orders-kpi-card kpi-red">
+                        <span class="orders-kpi-icon"><i class="ph-fill ph-arrow-u-down-left"></i></span>
+                        <div>
+                            <small>طلبات مسترجعة</small>
+                            <strong id="orders-stat-returned">0</strong>
+                        </div>
+                    </article>
+                </section>
+
                 <!-- Search and Filters -->
                 <div class="orders-toolbar">
                     <div class="search-box">
-                        <i class="ph ph-magnifying-glass"></i>
+                        <span class="orders-search-icon-wrap"><i class="ph-fill ph-magnifying-glass"></i></span>
                         <input type="text" id="order-search" placeholder="ابحث برقم الطلب، اسم العميل، طريقة الدفع...">
                     </div>
                     <div class="filter-box">
-                        <select id="order-type-filter">
+                        <select id="order-type-filter" data-modern-select>
                             <option value="all">جميع أنواع الطلبات</option>
                             <option value="محلي">محلي</option>
                             <option value="سفري">سفري</option>
                         </select>
-                        <select id="order-period-filter">
+                        <select id="order-period-filter" data-modern-select>
                             <option value="today" selected>اليوم</option>
                             <option value="yesterday">الأمس</option>
                             <option value="week">آخر 7 أيام</option>
@@ -119,9 +153,12 @@
                             <option value="all">جميع الأوقات</option>
                             <option value="custom">تاريخ مخصص...</option>
                         </select>
-                        <input type="date" id="order-date-filter" style="display: none;">
-                        <button class="btn btn-outline" onclick="window.exportTableToCSV('orders.csv')"><i class="ph ph-export"></i> تصدير (Excel)</button><button class="btn btn-outline" style="font-size:13px; margin-right:10px; border-color:#e11d48; color:#e11d48;" onclick="window.exportPageToPDF('تقرير_مستر_كاشير.pdf')"><i class="ph ph-file-pdf"></i> تصدير (PDF)</button>
-                        <button class="btn btn-outline" onclick="window.print()"><i class="ph ph-printer"></i> طباعة</button>
+                        <div id="order-date-filter-wrap" class="order-date-filter-wrap" style="display: none;">
+                            <input type="date" id="order-date-filter" data-modern-date>
+                        </div>
+                        <button type="button" class="btn btn-outline orders-tool-btn btn-excel" onclick="window.exportTableToCSV('orders.csv')"><i class="ph-fill ph-file-xls"></i> Excel</button>
+                        <button type="button" class="btn btn-outline orders-tool-btn btn-pdf" onclick="window.exportPageToPDF('تقرير_مستر_كاشير.pdf')"><i class="ph-fill ph-file-pdf"></i> PDF</button>
+                        <button type="button" class="btn btn-outline orders-tool-btn btn-print-page" onclick="window.print()"><i class="ph-fill ph-printer"></i> طباعة</button>
                     </div>
                 </div>
 
@@ -190,6 +227,8 @@
     <script src="currency-helper.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
+    <script src="modern-select.js"></script>
+    <script src="modern-date.js"></script>
     <script src="orders.js"></script>
 </body>
 </html>

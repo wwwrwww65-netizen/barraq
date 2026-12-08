@@ -52,7 +52,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const supported = p.discountType === 'percentage';
       const status = supported ? statusOf(p) : 'inactive';
       const typeText = supported ? Number(p.discountValue) + '%' : 'غير متاح';
-      const period = [p.startsAt ? new Date(p.startsAt).toLocaleString('ar') : 'فوري', p.endsAt ? new Date(p.endsAt).toLocaleString('ar') : 'بدون تاريخ نهاية'].join(' — ');
+      const period = [p.startsAt ? new Date(p.startsAt).toLocaleString('ar-SA-u-nu-latn') : 'فوري', p.endsAt ? new Date(p.endsAt).toLocaleString('ar-SA-u-nu-latn') : 'بدون تاريخ نهاية'].join(' — ');
       const actions = supported
         ? `<button data-action="edit" data-id="${esc(p.id)}"><i class="ph ph-pencil-simple"></i> تعديل</button><button data-action="toggle" data-id="${esc(p.id)}">${p.isActive ? 'إيقاف العرض' : 'تفعيل العرض'}</button>`
         : '<span>عرض قديم غير مدعوم</span>';
@@ -65,6 +65,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.querySelector('input[name="promotion-scope"][value="all"]').checked = true;
     selectedProducts = new Set(); selectedCategories = new Set(); $('category-search').value = ''; $('form-title').textContent = 'إنشاء عرض جديد'; $('save-promotion').innerHTML = '<i class="ph ph-floppy-disk"></i> حفظ العرض';
     $('form-message').textContent = ''; $('form-message').className = 'form-message';
+    if (typeof $('promotion-start')?.refreshModernDate === 'function') $('promotion-start').refreshModernDate();
+    if (typeof $('promotion-end')?.refreshModernDate === 'function') $('promotion-end').refreshModernDate();
     updateScopeFields(); renderPicker($('product-search').value);
   }
   function editPromotion(id) {
@@ -76,6 +78,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('promotion-active').checked = p.isActive === true; selectedProducts = new Set((p.productIds || []).map(String));
     $('form-title').textContent = 'تعديل العرض'; $('save-promotion').innerHTML = '<i class="ph ph-check"></i> حفظ التعديلات';
     $('form-message').textContent = ''; $('form-message').className = 'form-message';
+    if (typeof $('promotion-start')?.refreshModernDate === 'function') $('promotion-start').refreshModernDate();
+    if (typeof $('promotion-end')?.refreshModernDate === 'function') $('promotion-end').refreshModernDate();
     updateScopeFields(); renderPicker($('product-search').value);
     $('promotion-form').scrollIntoView({behavior:'smooth',block:'start'});
   }
@@ -109,6 +113,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('product-search').addEventListener('input', () => renderPicker($('product-search').value));
   $('promotion-filter').addEventListener('input', renderPromotions); $('status-filter').addEventListener('change', renderPromotions);
   $('refresh-promotions').addEventListener('click', loadData); $('reset-promotion').addEventListener('click', resetForm);
+  const presetsRow = $('discount-presets-row');
+  if (presetsRow) {
+    presetsRow.addEventListener('click', e => {
+      const chip = e.target.closest('.discount-preset-chip');
+      if (!chip) return;
+      const val = chip.dataset.pct;
+      if (val && $('discount-value')) {
+        $('discount-value').value = val;
+        $('discount-value').focus();
+      }
+    });
+  }
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -135,7 +151,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btn = e.target.closest('button[data-action]'); if (!btn) return;
     const id = btn.dataset.id, action = btn.dataset.action;
     if (action === 'edit') return editPromotion(id);
-    if (action === 'delete' && !confirm('هل تريد حذف هذا العرض نهائياً؟')) return;
+    if (action === 'delete') {
+      const ok = (window.ModernDialog && typeof window.ModernDialog.confirm === 'function')
+        ? await window.ModernDialog.confirm('هل تريد حذف هذا العرض نهائياً؟')
+        : confirm('هل تريد حذف هذا العرض نهائياً؟');
+      if (!ok) return;
+    }
     const promo = promotions.find(p => String(p.id) === String(id)); if (!promo) return;
     if (action === 'toggle') {
       const result = await ipcRenderer.invoke('db-save-promotion', { ...promo, isActive: !promo.isActive, updatedAt: Date.now() });

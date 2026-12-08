@@ -443,3 +443,673 @@ body.light-theme .order-modal-actions {
     .order-card { padding: 14px; }
     .order-modal-content { max-height: 95vh; }
 }
+
+
+/* ============================================================================
+   Mister Smart — Orders History 2027 Flagship Bento UI
+   Full Dark + Light Mode Support, Directly inside orders.css
+   ============================================================================ */
+
+body {
+    background-image:
+        radial-gradient(900px circle at 85% -8%, rgba(59, 130, 246, 0.14), transparent 55%),
+        radial-gradient(700px circle at 10% 85%, rgba(16, 185, 129, 0.10), transparent 52%) !important;
+    background-attachment: fixed !important;
+}
+
+body.light-theme {
+    background-image:
+        radial-gradient(900px circle at 85% -8%, rgba(59, 130, 246, 0.08), transparent 55%),
+        radial-gradient(700px circle at 10% 85%, rgba(16, 185, 129, 0.06), transparent 52%) !important;
+}
+
+/* Floating Glass Header */
+.top-header {
+    background: rgba(15, 23, 42, 0.76) !important;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(148, 163, 184, 0.14) !important;
+    border-radius: 18px !important;
+    margin: 14px 22px 0 !important;
+    padding: 12px 20px !important;
+    box-shadow: 0 10px 28px rgba(2, 6, 23, 0.25);
+}
+
+.orders-container {
+    padding: 20px 22px 32px !important;
+}
+
+/* ── 1. Live Orders Summary KPI Strip ────────────────────────────────────── */
+.orders-kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+@media (max-width: 1100px) {
+    .orders-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 560px) {
+    .orders-kpi-strip { grid-template-columns: 1fr; }
+}
+
+.orders-kpi-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 18px;
+    border-radius: 18px;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: linear-gradient(165deg, rgba(30, 41, 59, 0.72), rgba(15, 23, 42, 0.92));
+    box-shadow: 0 10px 26px rgba(2, 6, 23, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.orders-kpi-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 16px 34px rgba(2, 6, 23, 0.36);
+}
+
+.orders-kpi-card.kpi-blue {
+    background: linear-gradient(155deg, rgba(59, 130, 246, 0.18), rgba(15, 23, 42, 0.92) 65%);
+    border-color: rgba(59, 130, 246, 0.3);
+}
+
+.orders-kpi-card.kpi-emerald {
+    background: linear-gradient(155deg, rgba(16, 185, 129, 0.18), rgba(15, 23, 42, 0.92) 65%);
+    border-color: rgba(16, 185, 129, 0.3);
+}
+
+.orders-kpi-card.kpi-green {
+    background: linear-gradient(155deg, rgba(34, 197, 94, 0.15), rgba(15, 23, 42, 0.92) 65%);
+    border-color: rgba(34, 197, 94, 0.26);
+}
+
+.orders-kpi-card.kpi-red {
+    background: linear-gradient(155deg, rgba(239, 68, 68, 0.15), rgba(15, 23, 42, 0.92) 65%);
+    border-color: rgba(239, 68, 68, 0.26);
+}
+
+.orders-kpi-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+    flex-shrink: 0;
+}
+
+.kpi-blue .orders-kpi-icon { background: rgba(59, 130, 246, 0.18); color: #60a5fa; }
+.kpi-emerald .orders-kpi-icon { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+.kpi-green .orders-kpi-icon { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+.kpi-red .orders-kpi-icon { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+
+.orders-kpi-card small {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    margin-bottom: 2px;
+}
+
+.orders-kpi-card strong {
+    font-size: 20px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+}
+
+/* ── 2. 2027 Glass Command Toolbar ───────────────────────────────────────── */
+.orders-toolbar {
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.84), rgba(30, 41, 59, 0.62)) !important;
+    border: 1px solid rgba(148, 163, 184, 0.16) !important;
+    border-radius: 20px !important;
+    padding: 14px 18px !important;
+    margin-bottom: 20px !important;
+    box-shadow: 0 14px 34px rgba(2, 6, 23, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    gap: 12px !important;
+    position: relative;
+    z-index: 30;
+}
+
+.orders-toolbar .search-box {
+    height: 44px;
+    padding: 0 8px 0 14px !important;
+    border-radius: 999px !important;
+    background: rgba(2, 6, 23, 0.5) !important;
+    border: 1.5px solid rgba(148, 163, 184, 0.18) !important;
+    gap: 10px;
+    min-width: 260px !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.orders-toolbar .search-box:focus-within {
+    border-color: #3b82f6 !important;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+.orders-search-icon-wrap {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.16);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.orders-search-icon-wrap i {
+    margin: 0 !important;
+    font-size: 15px !important;
+    color: #60a5fa !important;
+}
+
+.orders-toolbar .search-box input {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+.orders-toolbar .filter-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px !important;
+}
+
+.orders-toolbar .modern-select-wrap {
+    min-width: 152px;
+}
+
+.orders-toolbar .modern-select-trigger,
+.orders-toolbar .modern-date-trigger {
+    height: 42px;
+    border-radius: 12px;
+    font-size: 13px;
+}
+
+.order-date-filter-wrap {
+    min-width: 170px;
+}
+
+.orders-tool-btn {
+    height: 42px;
+    padding: 0 14px !important;
+    border-radius: 12px !important;
+    background: rgba(30, 41, 59, 0.7) !important;
+    border: 1px solid rgba(148, 163, 184, 0.2) !important;
+    color: #e2e8f0 !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.18s ease;
+}
+
+.orders-tool-btn:hover {
+    transform: translateY(-2px);
+}
+
+.orders-tool-btn.btn-excel i { color: #34d399 !important; }
+.orders-tool-btn.btn-excel:hover {
+    background: rgba(16, 185, 129, 0.16) !important;
+    border-color: rgba(16, 185, 129, 0.5) !important;
+    color: #34d399 !important;
+}
+
+.orders-tool-btn.btn-pdf i { color: #fb7185 !important; }
+.orders-tool-btn.btn-pdf:hover {
+    background: rgba(225, 29, 72, 0.16) !important;
+    border-color: rgba(244, 63, 94, 0.5) !important;
+    color: #fb7185 !important;
+}
+
+.orders-tool-btn.btn-print-page i { color: #60a5fa !important; }
+.orders-tool-btn.btn-print-page:hover {
+    background: rgba(59, 130, 246, 0.16) !important;
+    border-color: rgba(59, 130, 246, 0.5) !important;
+    color: #60a5fa !important;
+}
+
+/* ── 3. 2027 Bento Order Cards ───────────────────────────────────────────── */
+.orders-grid {
+    gap: 16px !important;
+}
+
+.order-card {
+    border-radius: 20px !important;
+    padding: 18px !important;
+    background: linear-gradient(165deg, rgba(30, 41, 59, 0.74), rgba(15, 23, 42, 0.94)) !important;
+    border: 1px solid rgba(148, 163, 184, 0.15) !important;
+    box-shadow: 0 12px 28px rgba(2, 6, 23, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.order-card:hover {
+    transform: translateY(-4px) !important;
+    border-color: rgba(96, 165, 250, 0.48) !important;
+    box-shadow: 0 18px 38px rgba(2, 6, 23, 0.42) !important;
+}
+
+.oc-header {
+    padding-bottom: 12px !important;
+    margin-bottom: 12px !important;
+    border-bottom: 1px dashed rgba(148, 163, 184, 0.18) !important;
+}
+
+.oc-id {
+    font-variant-numeric: tabular-nums;
+    font-size: 15.5px !important;
+    font-weight: 900 !important;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.28);
+    color: #60a5fa !important;
+}
+
+.oc-status {
+    padding: 4px 11px !important;
+    border-radius: 999px !important;
+    font-size: 11.5px !important;
+    font-weight: 800 !important;
+}
+
+.oc-status.done {
+    background: rgba(16, 185, 129, 0.14) !important;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    color: #34d399 !important;
+}
+
+.oc-status.returned {
+    background: rgba(239, 68, 68, 0.14) !important;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: #f87171 !important;
+}
+
+.oc-body p span.price {
+    font-variant-numeric: tabular-nums;
+    color: #34d399 !important;
+    font-size: 16.5px !important;
+}
+
+.oc-items img {
+    width: 42px !important;
+    height: 42px !important;
+    border-radius: 10px !important;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.oc-more-items {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    background: rgba(148, 163, 184, 0.14);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #cbd5e1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.orders-pg-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 22px 0 6px;
+    flex-wrap: wrap;
+}
+
+.orders-pg-info {
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 700;
+    margin-left: 8px;
+    font-variant-numeric: tabular-nums;
+}
+
+.orders-pg-btn {
+    min-width: 38px;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 11px;
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
+    font-family: inherit;
+    font-weight: 800;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.orders-pg-btn:hover:not(:disabled) {
+    border-color: rgba(96, 165, 250, 0.55);
+    color: #ffffff;
+    transform: translateY(-1px);
+}
+
+.orders-pg-btn.active {
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+    border-color: #3b82f6;
+    color: #ffffff;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
+}
+
+.orders-pg-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.oc-footer {
+    border-top: 1px dashed rgba(148, 163, 184, 0.18) !important;
+    padding-top: 12px !important;
+    margin-top: 12px !important;
+}
+
+.btn-card-edit,
+.btn-card-return {
+    border-radius: 10px !important;
+    padding: 7px 12px !important;
+    font-size: 12.5px !important;
+}
+
+/* ── 4. 2027 Glass Order Details Modal ───────────────────────────────────── */
+.order-modal {
+    backdrop-filter: blur(10px) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+    background: rgba(2, 6, 23, 0.72) !important;
+}
+
+.order-modal-content {
+    border-radius: 24px !important;
+    border: 1px solid rgba(148, 163, 184, 0.2) !important;
+    background: linear-gradient(180deg, #111827, #0b1120) !important;
+    box-shadow: 0 30px 70px rgba(2, 6, 23, 0.72) !important;
+    overflow: hidden;
+}
+
+.order-modal-header {
+    padding: 16px 22px !important;
+}
+
+.order-modal-header .close-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: rgba(148, 163, 184, 0.12) !important;
+    border: 1px solid rgba(148, 163, 184, 0.18) !important;
+    color: #cbd5e1 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px !important;
+    transition: all 0.18s ease;
+}
+
+.order-modal-header .close-btn:hover {
+    background: rgba(239, 68, 68, 0.18) !important;
+    border-color: rgba(239, 68, 68, 0.4) !important;
+    color: #f87171 !important;
+}
+
+.om-status-bar,
+.om-summary {
+    border-radius: 15px !important;
+    background: rgba(30, 41, 59, 0.5) !important;
+    border: 1px solid rgba(148, 163, 184, 0.14) !important;
+}
+
+.om-item-row {
+    background: rgba(30, 41, 59, 0.35) !important;
+}
+
+.order-modal-actions .btn {
+    border-radius: 12px !important;
+    padding: 10px 18px !important;
+    font-weight: 800 !important;
+}
+
+/* ── Light Theme — 2027 Crisp Flagship Mode ──────────────────────────────── */
+body.light-theme .top-header {
+    background: rgba(255, 255, 255, 0.92) !important;
+    border-color: rgba(15, 23, 42, 0.09) !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+body.light-theme .orders-kpi-card {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.09);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+body.light-theme .orders-kpi-card.kpi-blue {
+    background: linear-gradient(155deg, rgba(59, 130, 246, 0.09), #ffffff 65%);
+    border-color: rgba(59, 130, 246, 0.24);
+}
+body.light-theme .orders-kpi-card.kpi-emerald {
+    background: linear-gradient(155deg, rgba(16, 185, 129, 0.09), #ffffff 65%);
+    border-color: rgba(16, 185, 129, 0.24);
+}
+body.light-theme .orders-kpi-card.kpi-green {
+    background: linear-gradient(155deg, rgba(34, 197, 94, 0.09), #ffffff 65%);
+    border-color: rgba(34, 197, 94, 0.24);
+}
+body.light-theme .orders-kpi-card.kpi-red {
+    background: linear-gradient(155deg, rgba(239, 68, 68, 0.08), #ffffff 65%);
+    border-color: rgba(239, 68, 68, 0.22);
+}
+
+body.light-theme .kpi-blue .orders-kpi-icon i { color: #2563eb !important; }
+body.light-theme .kpi-emerald .orders-kpi-icon i { color: #059669 !important; }
+body.light-theme .kpi-green .orders-kpi-icon i { color: #16a34a !important; }
+body.light-theme .kpi-red .orders-kpi-icon i { color: #dc2626 !important; }
+
+body.light-theme .orders-toolbar {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.09) !important;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05) !important;
+}
+
+body.light-theme .orders-toolbar .search-box {
+    background: #f8fafc !important;
+    border-color: rgba(15, 23, 42, 0.14) !important;
+}
+
+body.light-theme .orders-toolbar .search-box:focus-within {
+    background: #ffffff !important;
+    border-color: #2563eb !important;
+}
+
+body.light-theme .orders-toolbar .search-box input {
+    background: transparent !important;
+    border: none !important;
+    color: #0f172a !important;
+}
+
+body.light-theme .orders-search-icon-wrap {
+    background: #eff6ff;
+}
+
+body.light-theme .orders-search-icon-wrap i {
+    color: #2563eb !important;
+}
+
+body.light-theme .orders-tool-btn {
+    background: #f8fafc !important;
+    border-color: rgba(15, 23, 42, 0.12) !important;
+    color: #1e293b !important;
+}
+
+body.light-theme .orders-tool-btn.btn-excel i { color: #059669 !important; }
+body.light-theme .orders-tool-btn.btn-excel:hover {
+    background: rgba(16, 185, 129, 0.12) !important;
+    border-color: rgba(16, 185, 129, 0.45) !important;
+    color: #059669 !important;
+}
+body.light-theme .orders-tool-btn.btn-pdf i { color: #e11d48 !important; }
+body.light-theme .orders-tool-btn.btn-pdf:hover {
+    background: rgba(225, 29, 72, 0.1) !important;
+    border-color: rgba(225, 29, 72, 0.42) !important;
+    color: #e11d48 !important;
+}
+body.light-theme .orders-tool-btn.btn-print-page i { color: #2563eb !important; }
+body.light-theme .orders-tool-btn.btn-print-page:hover {
+    background: rgba(37, 99, 235, 0.1) !important;
+    border-color: rgba(37, 99, 235, 0.42) !important;
+    color: #2563eb !important;
+}
+
+body.light-theme .order-card {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.09) !important;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05) !important;
+}
+
+body.light-theme .oc-id {
+    background: #eff6ff;
+    border-color: rgba(37, 99, 235, 0.24);
+    color: #2563eb !important;
+}
+
+body.light-theme .oc-body p span.price {
+    color: #059669 !important;
+}
+
+body.light-theme .oc-more-items {
+    background: #f1f5f9;
+    border-color: rgba(15, 23, 42, 0.12);
+    color: #475569;
+}
+
+body.light-theme .orders-pg-btn {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.12) !important;
+    color: #334155 !important;
+}
+
+body.light-theme .orders-pg-btn:hover:not(:disabled) {
+    background: #f8fafc !important;
+    border-color: #2563eb !important;
+    color: #2563eb !important;
+}
+
+body.light-theme .orders-pg-btn.active {
+    background: linear-gradient(135deg, #2563eb, #1d4ed8) !important;
+    border-color: #2563eb !important;
+    color: #ffffff !important;
+}
+
+body.light-theme .btn-card-edit {
+    background: rgba(37, 99, 235, 0.08) !important;
+    border-color: rgba(37, 99, 235, 0.26) !important;
+    color: #2563eb !important;
+}
+
+body.light-theme .btn-card-edit i {
+    color: #2563eb !important;
+}
+
+body.light-theme .btn-card-edit:hover {
+    background: #2563eb !important;
+    color: #ffffff !important;
+}
+
+body.light-theme .btn-card-edit:hover i {
+    background: transparent !important;
+    color: #ffffff !important;
+}
+
+body.light-theme .btn-card-return {
+    background: rgba(239, 68, 68, 0.08) !important;
+    border-color: rgba(239, 68, 68, 0.26) !important;
+    color: #dc2626 !important;
+}
+
+body.light-theme .btn-card-return i {
+    color: #dc2626 !important;
+}
+
+body.light-theme .btn-card-return:hover:not(:disabled) {
+    background: #ef4444 !important;
+    color: #ffffff !important;
+}
+
+body.light-theme .btn-card-return:hover:not(:disabled) i {
+    background: transparent !important;
+    color: #ffffff !important;
+}
+
+body.light-theme .order-modal-content {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+body.light-theme .order-modal-header .close-btn {
+    background: #f1f5f9 !important;
+    border-color: rgba(15, 23, 42, 0.1) !important;
+    color: #475569 !important;
+}
+
+body.light-theme .order-modal-header .close-btn i {
+    color: #475569 !important;
+}
+
+body.light-theme .order-modal-header .close-btn:hover {
+    background: rgba(239, 68, 68, 0.12) !important;
+    border-color: rgba(239, 68, 68, 0.35) !important;
+    color: #dc2626 !important;
+}
+
+body.light-theme .order-modal-header .close-btn:hover i {
+    color: #dc2626 !important;
+}
+
+body.light-theme .om-status-bar,
+body.light-theme .om-summary,
+body.light-theme .om-item-row {
+    background: #f8fafc !important;
+    border-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+body.light-theme .order-modal-actions .btn-outline {
+    background: #f8fafc !important;
+    border-color: rgba(15, 23, 42, 0.14) !important;
+    color: #1e293b !important;
+}
+
+body.light-theme .order-modal-actions .btn-outline:hover {
+    background: #eff6ff !important;
+    border-color: rgba(37, 99, 235, 0.4) !important;
+    color: #2563eb !important;
+}
+
+body.light-theme .order-modal-actions .btn-outline:hover i {
+    color: #2563eb !important;
+}
+
+body.light-theme .order-modal-actions .btn-danger {
+    background: linear-gradient(135deg, #ef4444, #dc2626) !important;
+    border-color: #dc2626 !important;
+    color: #ffffff !important;
+}
+
+body.light-theme .order-modal-actions .btn-danger i {
+    background: transparent !important;
+    color: #ffffff !important;
+}

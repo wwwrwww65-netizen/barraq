@@ -91,6 +91,29 @@ document.addEventListener('DOMContentLoaded', async () => {
         const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
         if (currentPage > totalPages) currentPage = totalPages;
 
+        // تحديث شريط الإحصائيات الحي للطلبات المفلترة
+        const statCountEl = document.getElementById('orders-stat-count');
+        const statTotalEl = document.getElementById('orders-stat-total');
+        const statDoneEl = document.getElementById('orders-stat-done');
+        const statRetEl = document.getElementById('orders-stat-returned');
+        if (statCountEl || statTotalEl || statDoneEl || statRetEl) {
+            let sumSales = 0;
+            let doneCount = 0;
+            let retCount = 0;
+            filtered.forEach(o => {
+                if (returnedIds.has(o.orderId)) {
+                    retCount++;
+                } else {
+                    doneCount++;
+                    sumSales += Number(o.total) || 0;
+                }
+            });
+            if (statCountEl) statCountEl.textContent = String(total);
+            if (statTotalEl) statTotalEl.textContent = xf(sumSales);
+            if (statDoneEl) statDoneEl.textContent = String(doneCount);
+            if (statRetEl) statRetEl.textContent = String(retCount);
+        }
+
         const start   = (currentPage - 1) * PAGE_SIZE;
         const pageItems = filtered.slice(start, start + PAGE_SIZE);
 
@@ -116,10 +139,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     itemsHtml += `<img src="${img}" title="${itm.name} (x${itm.qty})" onerror="this.src='placeholder.svg'">`;
                 });
                 if (o.items.length > 4)
-                    itemsHtml += `<div style="width:40px;height:40px;border-radius:8px;background:rgba(255,255,255,0.05);display:flex;align-items:center;justify-content:center;font-size:12px;color:gray">+${o.items.length - 4}</div>`;
+                    itemsHtml += `<div class="oc-more-items">+${o.items.length - 4}</div>`;
             }
 
-            const tStr = o.date || new Date(o.timestamp).toLocaleString('ar-SA');
+            const tStr = o.date || new Date(o.timestamp).toLocaleString('ar-SA-u-nu-latn');
             const card = document.createElement('div');
             card.className = 'order-card';
             card.innerHTML = `
@@ -157,32 +180,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!bar) {
             bar = document.createElement('div');
             bar.id = 'orders-pagination-bar';
-            bar.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:8px;padding:20px 0;flex-wrap:wrap;';
+            bar.className = 'orders-pg-bar';
             grid.parentElement.appendChild(bar);
         }
         if (totalPages <= 1) { bar.innerHTML = ''; return; }
 
         const start = (page - 1) * PAGE_SIZE + 1;
         const end   = Math.min(page * PAGE_SIZE, total);
-        const btnStyle = (active) => `
-            background:${active ? 'var(--accent-blue)' : 'var(--bg-card)'};
-            color:${active ? '#fff' : 'var(--text-secondary)'};
-            border:1px solid ${active ? 'var(--accent-blue)' : 'var(--border-color)'};
-            border-radius:8px; padding:6px 14px; cursor:pointer;
-            font-family:inherit; font-weight:700; font-size:13px;
-            transition:background-color 0.15s ease, color 0.15s ease;
-        `;
 
-        let html = `<span style="color:var(--text-muted);font-size:13px;margin-left:8px">صفحة ${page}/${totalPages} (تسجيل ${start}–${end} من ${total})</span>`;
-        html += `<button style="${btnStyle(false)}" id="pg-first" ${page===1?'disabled':''}>&#171;</button>`;
-        html += `<button style="${btnStyle(false)}" id="pg-prev"  ${page===1?'disabled':''}>‹</button>`;
+        let html = `<span class="orders-pg-info">صفحة ${page}/${totalPages} (عرض ${start}–${end} من ${total})</span>`;
+        html += `<button type="button" class="orders-pg-btn" id="pg-first" ${page===1?'disabled':''}>&#171;</button>`;
+        html += `<button type="button" class="orders-pg-btn" id="pg-prev"  ${page===1?'disabled':''}>‹</button>`;
 
         const range = 2;
         for (let i = Math.max(1, page - range); i <= Math.min(totalPages, page + range); i++)
-            html += `<button style="${btnStyle(i===page)}" class="pg-num" data-p="${i}">${i}</button>`;
+            html += `<button type="button" class="orders-pg-btn pg-num${i===page?' active':''}" data-p="${i}">${i}</button>`;
 
-        html += `<button style="${btnStyle(false)}" id="pg-next" ${page===totalPages?'disabled':''}>›</button>`;
-        html += `<button style="${btnStyle(false)}" id="pg-last" ${page===totalPages?'disabled':''}>&#187;</button>`;
+        html += `<button type="button" class="orders-pg-btn" id="pg-next" ${page===totalPages?'disabled':''}>›</button>`;
+        html += `<button type="button" class="orders-pg-btn" id="pg-last" ${page===totalPages?'disabled':''}>&#187;</button>`;
 
         bar.innerHTML = html;
         bar.querySelector('#pg-first')?.addEventListener('click', () => { currentPage = 1; renderOrders(); });
@@ -203,7 +218,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const modal = document.getElementById('orderDetailsModal');
         
         document.getElementById('mod-order-id').innerText = order.orderId;
-        document.getElementById('mod-date').innerText = order.date || new Date(order.timestamp).toLocaleString('ar-SA');
+        document.getElementById('mod-date').innerText = order.date || new Date(order.timestamp).toLocaleString('ar-SA-u-nu-latn');
         document.getElementById('mod-method').innerText = order.paymentMethod || 'غير محدد';
         document.getElementById('mod-cashier').innerText = order.emp || 'الكاشير الرئيسي';
         document.getElementById('mod-type').innerText = order.type || 'عام';
@@ -337,7 +352,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 orderType: currentModalOrder.type || 'محلي',
                 tableText: currentModalOrder.table ? 'لـ: ' + currentModalOrder.table : '',
                 orderId: '#' + (currentModalOrder.orderId || ''),
-                date: currentModalOrder.date || new Date(currentModalOrder.timestamp || Date.now()).toLocaleString('ar-SA'),
+                date: currentModalOrder.date || new Date(currentModalOrder.timestamp || Date.now()).toLocaleString('ar-SA-u-nu-latn'),
                 itemsHtml: itemsHtml,
                 subtotalText: formatCurrency(subtotal),
                 totalText: formatCurrency(total),
@@ -378,17 +393,29 @@ document.addEventListener('DOMContentLoaded', async () => {
         _ordersSearchTimer = setTimeout(() => { currentPage = 1; renderOrders(); }, 300);
     });
     typeFilter.addEventListener('change', () => { currentPage = 1; renderOrders(); });
+    const dateFilterWrap = document.getElementById('order-date-filter-wrap');
     if (periodFilter) {
         periodFilter.addEventListener('change', (e) => {
-            if (e.target.value === 'custom') {
-                dateFilter.style.display = 'inline-block';
-            } else {
-                dateFilter.style.display = 'none';
+            const isCustom = e.target.value === 'custom';
+            if (dateFilterWrap) {
+                dateFilterWrap.style.display = isCustom ? 'inline-block' : 'none';
+            } else if (dateFilter) {
+                dateFilter.style.display = isCustom ? 'inline-block' : 'none';
+            }
+            if (isCustom && dateFilter && typeof dateFilter.refreshModernDate === 'function') {
+                dateFilter.refreshModernDate();
             }
             currentPage = 1; renderOrders();
         });
     }
     dateFilter.addEventListener('change', () => { currentPage = 1; renderOrders(); });
+
+    const detailsModalEl = document.getElementById('orderDetailsModal');
+    if (detailsModalEl) {
+        detailsModalEl.addEventListener('click', (e) => {
+            if (e.target === detailsModalEl) window.closeOrderDetails();
+        });
+    }
 
     // Initial
     loadData();

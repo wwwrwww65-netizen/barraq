@@ -200,6 +200,235 @@
     color: #ffffff;
 }
 
+.modern-date-clear-btn {
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    background: rgba(239, 68, 68, 0.1);
+    color: #f87171;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.modern-date-clear-btn:hover {
+    background: #ef4444;
+    color: #ffffff;
+}
+
+.modern-date-apply-btn {
+    padding: 5px 12px;
+    border-radius: 8px;
+    border: none;
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+    color: #ffffff !important;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.76rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.modern-date-time-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 10px;
+    border-radius: 13px;
+    background: rgba(30, 41, 59, 0.58);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.modern-date-time-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.modern-date-time-label {
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: #cbd5e1;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.modern-date-ampm-toggle {
+    display: inline-flex;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(2, 6, 23, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.modern-date-ampm-btn {
+    padding: 3px 9px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: #94a3b8;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.modern-date-ampm-btn.active {
+    background: linear-gradient(135deg, #3b82f6, #2563eb);
+    color: #ffffff !important;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.35);
+}
+
+.modern-date-steppers {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    direction: ltr;
+}
+
+.modern-time-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(2, 6, 23, 0.5);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.modern-time-step-btn {
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 7px;
+    background: rgba(51, 65, 85, 0.55);
+    color: #e2e8f0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.modern-time-step-btn:hover {
+    background: #3b82f6;
+    color: #ffffff !important;
+}
+
+.modern-time-val {
+    min-width: 30px;
+    text-align: center;
+    font-size: 0.95rem;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: #f8fafc;
+}
+
+.modern-date-time-sep {
+    font-weight: 900;
+    font-size: 1rem;
+    color: #94a3b8;
+}
+
+.modern-time-presets {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+    direction: ltr;
+}
+
+.modern-time-preset-btn {
+    padding: 4px 0;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: rgba(15, 23, 42, 0.55);
+    color: #94a3b8;
+    font-family: 'Cairo', sans-serif;
+    font-size: 0.72rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+
+.modern-time-preset-btn:hover,
+.modern-time-preset-btn.active {
+    background: rgba(59, 130, 246, 0.2);
+    border-color: rgba(96, 165, 250, 0.5);
+    color: #93c5fd;
+}
+
+body.light-theme .modern-date-time-row {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.1);
+}
+
+body.light-theme .modern-date-time-label {
+    color: #334155;
+}
+
+body.light-theme .modern-date-ampm-toggle,
+body.light-theme .modern-time-box {
+    background: #e2e8f0;
+    border-color: rgba(15, 23, 42, 0.08);
+}
+
+body.light-theme .modern-date-ampm-btn {
+    color: #475569 !important;
+}
+
+body.light-theme .modern-date-ampm-btn.active {
+    color: #ffffff !important;
+}
+
+body.light-theme .modern-time-step-btn {
+    background: #ffffff;
+    color: #0f172a !important;
+}
+
+body.light-theme .modern-time-step-btn i {
+    color: #0f172a !important;
+}
+
+body.light-theme .modern-time-step-btn:hover,
+body.light-theme .modern-time-step-btn:hover i {
+    background: #2563eb;
+    color: #ffffff !important;
+}
+
+body.light-theme .modern-time-val {
+    color: #0f172a;
+}
+
+body.light-theme .modern-time-preset-btn {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.12);
+    color: #475569 !important;
+}
+
+body.light-theme .modern-time-preset-btn:hover,
+body.light-theme .modern-time-preset-btn.active {
+    background: #eff6ff;
+    border-color: #2563eb;
+    color: #2563eb !important;
+}
+
+body.light-theme .modern-date-clear-btn {
+    color: #dc2626 !important;
+}
+
+body.light-theme .modern-date-clear-btn:hover {
+    color: #ffffff !important;
+}
+
 /* Light Theme Support */
 body.light-theme .modern-date-trigger {
     background: #f8fafc;
