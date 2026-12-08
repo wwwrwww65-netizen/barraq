@@ -1,0 +1,17 @@
+                                    <div class="settings-card" id="firebase-device-approval-card" style="grid-column: 1 / -1;">
+                                        <div class="sc-header">
+                                            <i class="ph-fill ph-devices" style="color:var(--accent-green);"></i>
+                                            <h3>اعتماد أجهزة الموظفين</h3>
+                                        </div>
+                                        <p style="color:var(--text-muted);font-size:0.9rem;margin-bottom:16px;">
+                                            الأجهزة الجديدة لا تدخل إلى بيانات المطعم حتى يوافق المدير على طلبها. الأجهزة المعتمدة سابقاً تستمر بالعمل.
+                                        </p>
+                                        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+                                            <span id="firebase-device-approval-status" style="color:var(--text-muted);font-size:0.85rem;">اضغط تحديث لعرض الطلبات.</span>
+                                            <button type="button" class="btn btn-primary" id="btn-firebase-device-requests-refresh">
+                                                <i class="ph ph-arrows-clockwise"></i> تحديث الطلبات
+                                            </button>
+                                        </div>
+                                        <div id="firebase-device-requests-list" style="display:grid;gap:10px;"></div>
+                                    </div>
+

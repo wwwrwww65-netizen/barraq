@@ -1,0 +1,10 @@
+'use strict';
+const fs = require('node:fs');
+const file = 'E:\\barraq\\firebase-test\\firestore.rules';
+const source = fs.readFileSync(file, 'utf8');
+const block = fs.readFileSync('E:\\barraq\\scratch\\device-request-rules.txt', 'utf8');
+const marker = '    match /restaurants/{restaurantId}/devices/{deviceId} {';
+if (!source.includes(marker)) throw new Error('Device rules marker not found; no changes made.');
+if (source.includes('match /restaurants/{restaurantId}/deviceRequests/{deviceId}')) throw new Error('Device request rules already exist; refusing duplicate insertion.');
+fs.writeFileSync(file, source.replace(marker, block + marker), 'utf8');
+console.log('Added pending device request rules to local emulator rules only.');

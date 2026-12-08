@@ -1,0 +1,27 @@
+
+    match /restaurants/{restaurantId}/deviceRequests/{deviceId} {
+      allow get: if signedIn()
+        && accountBelongsTo(restaurantId)
+        && resource.data.requestedByUid == request.auth.uid;
+      allow list: if isManager(restaurantId);
+      allow create: if activeMember(restaurantId)
+        && !exists(devicePath(restaurantId, deviceId))
+        && request.resource.data.keys().hasOnly([
+          'deviceId', 'requestedByUid', 'deviceName', 'appVersion', 'status', 'requestedAt'
+        ])
+        && request.resource.data.deviceId == deviceId
+        && request.resource.data.requestedByUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.deviceName is string
+        && request.resource.data.deviceName.size() <= 100
+        && request.resource.data.appVersion is string
+        && request.resource.data.appVersion.size() <= 32
+        && request.resource.data.requestedAt is timestamp;
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/deviceRequestHistory/{historyId} {
+      allow read: if isManager(restaurantId);
+      allow create, update, delete: if false;
+    }
+

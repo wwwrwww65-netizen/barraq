@@ -1,0 +1,13 @@
+'use strict';
+const fs = require('node:fs');
+const file = 'E:\\barraq\\settings.html';
+let source = fs.readFileSync(file, 'utf8');
+const anchor = source.indexOf('<h3>المزامنة المحلية (LAN / Wi-Fi)</h3>');
+if (anchor < 0) throw new Error('LAN settings anchor not found; no changes made.');
+const insertAt = source.indexOf('<div class="settings-card" style="grid-column: 1 / -1;">', anchor);
+if (insertAt < 0) throw new Error('Settings card insertion point not found; no changes made.');
+if (source.includes('id="firebase-device-approval-card"')) throw new Error('Device approval card already exists.');
+const card = fs.readFileSync('E:\\barraq\\scratch\\device-approval-card.html', 'utf8');
+source = source.slice(0, insertAt) + card + source.slice(insertAt);
+fs.writeFileSync(file, source, 'utf8');
+console.log('Added manager device approval panel to Settings.');

@@ -1,0 +1,14 @@
+'use strict';
+const fs = require('node:fs');
+const file = 'E:\\barraq\\firebase-admin-service.js';
+const source = fs.readFileSync(file, 'utf8');
+const block = fs.readFileSync('E:\\barraq\\scratch\\device-approval-service.txt', 'utf8');
+const marker = 'module.exports = {';
+if (!source.includes(marker)) throw new Error('Export marker not found; no changes made.');
+if (source.includes('async function listDeviceRequests(')) throw new Error('Approval service already exists; refusing duplicate insertion.');
+const next = source.replace(marker, block + '\n' + marker);
+const oldExport = '  getStatus, bootstrapOwner, provisionEmployee, usernameToAuthEmail, normalizeUsername,\n  licenseIsUsable, resolveLicense';
+const newExport = '  getStatus, bootstrapOwner, provisionEmployee, usernameToAuthEmail, normalizeUsername,\n  licenseIsUsable, resolveLicense, listDeviceRequests, approveDeviceRequest, rejectDeviceRequest';
+if (!next.includes(oldExport)) throw new Error('Expected export list not found; no changes made.');
+fs.writeFileSync(file, next.replace(oldExport, newExport), 'utf8');
+console.log('Added trusted manager-side device request review functions.');

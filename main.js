@@ -7,11 +7,10 @@ const {
   screen,
   globalShortcut,
   Menu,
-  safeStorage,
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
+const { pathToFileURL } = require('url');
 
 // ══════════════════════════════════════════════════════════════════════
 // الرسوميات والأداء (يجب قبل app.whenReady())
@@ -709,7 +708,6 @@ function setupHTTPServer() {
   const dbPath = path.join(app.getPath('userData'), 'pos_database.json');
 
   httpServer = http.createServer((req, res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
     if (req.method === 'POST' && req.url === '/wa-relay') {
@@ -735,9 +733,21 @@ function setupHTTPServer() {
     }
 
     if (req.method === 'GET' && req.url === '/database') {
+      const rawIp = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+      const octets = rawIp.split('.').map(Number);
+      const privateIPv4 = octets.length === 4 && octets.every(n => Number.isInteger(n) && n >= 0 && n <= 255) &&
+        (octets[0] === 10 || octets[0] === 127 || (octets[0] === 192 && octets[1] === 168) ||
+         (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
+         (octets[0] === 169 && octets[1] === 254));
+      const loopbackIPv6 = rawIp === '::1';
+      if (!privateIPv4 && !loopbackIPv6) {
+        res.writeHead(403);
+        res.end(JSON.stringify({ ok: false, error: 'private_network_only' }));
+        return;
+      }
       try {
         const dbAPI = require('./sql-database');
-        const dbData = dbAPI.readFull();
+        const dbData = stripEmployeeCredentials(dbAPI.readFull());
         res.writeHead(200);
         res.end(JSON.stringify(dbData));
       } catch (e) {
@@ -774,7 +784,15 @@ function setupNetworkSync() {
 
   server.on('message', (msg, rinfo) => {
     try {
+      const rawIp = String(rinfo.address || '').replace(/^::ffff:/, '');
+      const octets = rawIp.split('.').map(Number);
+      const privateSource = octets.length === 4 && octets.every(n => Number.isInteger(n) && n >= 0 && n <= 255) &&
+        (octets[0] === 10 || octets[0] === 127 || (octets[0] === 192 && octets[1] === 168) ||
+         (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) || (octets[0] === 169 && octets[1] === 254));
+      if (!privateSource || msg.length > 60000) return;
       const data = JSON.parse(msg.toString());
+      if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
+      if (data.type !== LICENSE_KICK_UDP_TYPE && (typeof data.instanceId !== 'string' || data.instanceId.length > 128)) return;
       if (data.instanceId === myInstanceId) return; // ignore self
 
       if (data.type === 'sync_request') {
@@ -814,7 +832,12 @@ function setupNetworkSync() {
         });
 
       } else if (data.type === LICENSE_KICK_UDP_TYPE) {
-        licenseManager.executeKillSwitch(data.reason || 'blocked');
+        const expectedHubId = licenseManager.cache.hubDeviceId || '';
+        if (expectedHubId && data.hubDeviceId === expectedHubId) {
+          licenseManager.executeKillSwitch(data.reason || 'blocked');
+        } else {
+          console.warn('[License] Ignored unauthenticated LAN kick packet');
+        }
 
       } else if (data.type === 'peer_pong') {
         // A peer announced it has data — tell renderer (sync wizard)
@@ -1149,6 +1172,59 @@ ipcMain.on('get-db-path', (event) => {
 // === Database IPC Handlers ===
 const dbAPI = require('./sql-database');
 
+function stripEmployeeCredentials(data) {
+  if (!data || typeof data !== 'object') return data;
+  const safe = JSON.parse(JSON.stringify(data));
+  const scrub = (rows) => Array.isArray(rows) ? rows.map((row) => {
+    if (!row || typeof row !== 'object') return row;
+    const clean = { ...row };
+    delete clean.password;
+    delete clean.passwordHash;
+    return clean;
+  }) : rows;
+  if (Array.isArray(safe.employees)) safe.employees = scrub(safe.employees);
+  if (Array.isArray(safe.system_roles)) safe.system_roles = scrub(safe.system_roles);
+  return safe;
+}
+
+ipcMain.handle('auth-employee-login', async (event, credentials) => {
+  const result = dbAPI.authenticateEmployee(credentials && credentials.username, credentials && credentials.password);
+  if (!result || !result.success) return { success: false };
+  return result;
+});
+
+ipcMain.handle('shell-open-external', async (event, rawUrl) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return { success: false, error: 'forbidden' };
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    if (!['https:', 'mailto:'].includes(parsed.protocol)) return { success: false, error: 'unsupported_protocol' };
+    await shell.openExternal(parsed.href);
+    return { success: true };
+  } catch (e) { return { success: false, error: e.message }; }
+});
+
+ipcMain.handle('safe-app-image-read', async (event, rawPath) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return '';
+  try {
+    const requested = String(rawPath || '').trim();
+    if (!requested || requested.startsWith('data:')) return '';
+    const roots = [app.getAppPath(), app.getPath('userData')].map(p => path.resolve(p));
+    const allowedExt = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+    for (const root of roots) {
+      const candidate = path.resolve(root, requested);
+      const relative = path.relative(root, candidate);
+      if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue;
+      if (!allowedExt.has(path.extname(candidate).toLowerCase())) continue;
+      const stat = fs.statSync(candidate);
+      if (!stat.isFile() || stat.size > 8 * 1024 * 1024) continue;
+      const mime = path.extname(candidate).toLowerCase() === '.jpg' || path.extname(candidate).toLowerCase() === '.jpeg' ? 'image/jpeg' :
+        (path.extname(candidate).toLowerCase() === '.webp' ? 'image/webp' : 'image/png');
+      return 'data:' + mime + ';base64,' + fs.readFileSync(candidate).toString('base64');
+    }
+  } catch (_) {}
+  return '';
+});
+
 ipcMain.handle('db-save-order', async (event, data) => {
   const result = dbAPI.saveOrder(data);
 
@@ -1235,6 +1311,25 @@ app.whenReady().then(async () => {
   
   const sqlMigrator = require('./sql-migrator');
   await sqlMigrator.migrate(_dbPath);
+  const credentialMigrationOk = dbAPI.migrateEmployeePasswords();
+  if (!credentialMigrationOk) console.error('[Security] Employee password migration failed');
+  try {
+    if (credentialMigrationOk && fs.existsSync(_dbPath)) {
+      const legacy = JSON.parse(fs.readFileSync(_dbPath, 'utf8'));
+      let changed = false;
+      for (const employee of Array.isArray(legacy.employees) ? legacy.employees : []) {
+        if (employee && ('password' in employee || 'passwordHash' in employee)) {
+          delete employee.password; delete employee.passwordHash; changed = true;
+        }
+      }
+      for (const role of Array.isArray(legacy.system_roles) ? legacy.system_roles : []) {
+        if (role && ('password' in role || 'passwordHash' in role)) {
+          delete role.password; delete role.passwordHash; changed = true;
+        }
+      }
+      if (changed) fs.writeFileSync(_dbPath, JSON.stringify(legacy, null, 2), 'utf8');
+    }
+  } catch (e) { console.warn('[Security] Legacy credential cleanup skipped:', e.message); }
 
   if (effectiveWeakHost) {
     console.log('[MisterCasherPOS] Low-power mode: safe graphics, compact DB writes, background throttling.');
@@ -1288,7 +1383,7 @@ ipcMain.handle('db-read-day-closures', async () => {
 });
 
 ipcMain.handle('db-read-slice', async (event, keys) => {
-  return dbAPI.readSlice(keys);
+  return stripEmployeeCredentials(dbAPI.readSlice(keys));
 });
 
 ipcMain.handle('db-update-order', async (event, orderData) => {
@@ -1309,12 +1404,193 @@ ipcMain.handle('db-read-day-closure-detail', async (event, closureId) => {
   return dbAPI.getDayClosureDetail(closureId);
 });
 
+ipcMain.handle('sync-outbox-status', async () => {
+  return dbAPI.getSyncOutboxStatus();
+});
+
+ipcMain.handle('sync-outbox-pending', async (_event, limit) => {
+  return dbAPI.getPendingSyncEvents(limit);
+});
+
+ipcMain.handle('sync-outbox-ack', async (_event, eventIds) => {
+  const removed = dbAPI.acknowledgeSyncEvents(eventIds);
+  return { success: true, acknowledged: removed };
+});
+
+ipcMain.handle('sync-outbox-retry', async (_event, eventId, reason) => {
+  return { success: dbAPI.retrySyncEvent(eventId, reason) };
+});
+
+ipcMain.handle('sync-cloud-status', async () => {
+  const engine = require('./firebase-sync-engine');
+  return { ...engine.status(dbAPI), auth: require('./firebase-auth-client').getStatus() };
+});
+
+ipcMain.handle('sync-cloud-now', async () => {
+  return require('./firebase-sync-engine').syncOnce(dbAPI, () => setImmediate(() => broadcastDBChanged()));
+});
+
+function getFirebaseAdminOptions() {
+  return { userDataPath: app.getPath('userData'), projectRoot: __dirname, isPackaged: app.isPackaged };
+}
+
+function getFirebaseDeviceId() {
+  try {
+    // Reuse the existing hardware-derived installation identity so reinstalling the app
+    // does not silently create another licensed device slot.
+    const info = licenseManager.getPublicInfo();
+    const id = String(info && info.deviceId || licenseManager.cache.deviceId || '').trim();
+    if (/^[A-Za-z0-9_-]{16,128}$/.test(id)) return id;
+  } catch (_) {}
+  const deviceFile = path.join(app.getPath('userData'), 'firebase-device-id.txt');
+  try {
+    let id = String(fs.readFileSync(deviceFile, 'utf8') || '').trim();
+    if (/^[A-Za-z0-9-]{16,128}$/i.test(id)) return id;
+    id = require('crypto').randomUUID();
+    fs.writeFileSync(deviceFile, id, { encoding: 'utf8', flag: 'w' });
+    return id;
+  } catch (_) {
+    return '';
+  }
+}
+
+async function getLocalSystemAdmin(event) {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  try {
+    return await event.sender.executeJavaScript(`(() => {
+      let current = null;
+      try { current = JSON.parse(localStorage.getItem('currentUser') || 'null'); } catch (_) {}
+      return {
+        username: localStorage.getItem('admin_username') || '',
+        password: localStorage.getItem('admin_pwd') || '',
+        name: localStorage.getItem('admin_fullname') || (current && current.username) || 'مدير النظام',
+        role: current && current.role || ''
+      };
+    })()`, true);
+  } catch (_) { return null; }
+}
+
+async function requireLocalSystemAdmin(event) {
+  const manager = await getLocalSystemAdmin(event);
+  if (manager && manager.username && manager.password && ['owner', 'manager'].includes(String(manager.role || '').trim().toLowerCase())) return manager;
+  if (!manager || !manager.username || !manager.password ||
+      !['المدير العام', 'مدير نظام'].includes(String(manager.role))) return null;
+  return manager;
+}
+
+
+async function getFirebaseDeviceApprovalContext(event) {
+  if (!mainWindow || !event || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
+  const manager = await requireLocalSystemAdmin(event);
+  if (!manager) return { success: false, code: 'system_admin_required' };
+  const options = getFirebaseAdminOptions();
+  const hubDeviceId = licenseManager.cache.hubDeviceId || licenseManager.cache.deviceId || licenseManager.getPublicInfo().deviceId;
+  if (!hubDeviceId) return { success: false, code: 'device_id_unavailable' };
+  const service = require('./firebase-admin-service');
+  const status = service.getStatus(options);
+  if (!status.configured) return { success: false, code: status.reason || 'admin_not_configured' };
+  const managerAuth = await service.validateManagerAccess(manager.username, hubDeviceId, options);
+  if (!managerAuth.success) return managerAuth;
+  return { success: true, service, options, hubDeviceId, managerUid: managerAuth.uid };
+}
+
+ipcMain.handle('firebase-auth-status', async () => {
+  return require('./firebase-auth-client').getStatus();
+});
+
+ipcMain.handle('firebase-admin-status', async () => {
+  return require('./firebase-admin-service').getStatus(getFirebaseAdminOptions());
+});
+
+ipcMain.handle('firebase-admin-provision-employee', async (event, employee) => {
+  const manager = await requireLocalSystemAdmin(event);
+  if (!manager) return { success: false, code: 'system_admin_required', message: 'يجب تنفيذ إنشاء الحساب من جلسة المدير العام على جهازه.' };
+  const service = require('./firebase-admin-service');
+  const options = getFirebaseAdminOptions();
+  const deviceId = getFirebaseDeviceId();
+  const licenseHubDeviceId = licenseManager.cache.hubDeviceId || licenseManager.cache.deviceId || licenseManager.getPublicInfo().deviceId;
+  if (!deviceId || !licenseHubDeviceId) return { success: false, code: 'device_id_unavailable' };
+  const owner = await service.bootstrapOwner({
+    username: manager.username,
+    password: manager.password,
+    name: manager.name,
+    deviceId,
+    licenseHubDeviceId
+  }, options);
+  if (!owner.success) {
+    const code = ['restaurant_license_missing_or_inactive', 'device_limit_reached'].includes(owner.code)
+      ? owner.code : 'manager_cloud_bootstrap_failed';
+    return { success: false, code, detail: owner.code };
+  }
+  return service.provisionEmployee({
+    username: employee && employee.username,
+    password: employee && employee.password,
+    name: employee && employee.name,
+    role: employee && employee.role,
+    localRoleName: employee && employee.localRoleName,
+    permissions: employee && employee.permissions,
+    localEmployeeId: employee && employee.localEmployeeId,
+    licenseHubDeviceId
+  }, options);
+});
+
+ipcMain.handle('firebase-admin-list-device-requests', async (event) => {
+  const context = await getFirebaseDeviceApprovalContext(event);
+  if (!context.success) return context;
+  return context.service.listDeviceRequests(context.hubDeviceId, context.options);
+});
+
+ipcMain.handle('firebase-admin-approve-device', async (event, requestId) => {
+  const context = await getFirebaseDeviceApprovalContext(event);
+  if (!context.success) return context;
+  return context.service.approveDeviceRequest(context.hubDeviceId, requestId, context.managerUid, context.options);
+});
+
+ipcMain.handle('firebase-admin-reject-device', async (event, requestId) => {
+  const context = await getFirebaseDeviceApprovalContext(event);
+  if (!context.success) return context;
+  return context.service.rejectDeviceRequest(context.hubDeviceId, requestId, context.managerUid, context.options);
+});
+
+ipcMain.handle('firebase-employee-sign-in', async (event, credentials) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
+  const client = require('./firebase-auth-client');
+  const deviceId = getFirebaseDeviceId();
+  if (!deviceId) return { success: false, code: 'device_id_unavailable' };
+  try {
+    const result = await client.signInAndEnroll(credentials && credentials.username, credentials && credentials.password, {
+      deviceId,
+      deviceName: require('os').hostname(),
+      appVersion: app.getVersion()
+    });
+    if (result && result.success) require('./firebase-sync-engine').start(dbAPI, 15000, () => setImmediate(() => broadcastDBChanged()));
+    return result;
+  } catch (error) {
+    console.error('[Firebase Auth] employee sign-in/enrollment failed:', error && error.message);
+    return { success: false, code: 'auth_service_unavailable' };
+  }
+});
+
+ipcMain.handle('firebase-device-enrollment-status', async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
+  return { success: true, status: 'approval_required' };
+});
+
+ipcMain.handle('firebase-device-enrollment-request', async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
+  return { success: false, code: 'device_approval_is_requested_during_employee_login' };
+});
+
 ipcMain.handle('db-read-full', async () => {
-  return dbAPI.readFull();
+  return stripEmployeeCredentials(dbAPI.readFull());
 });
 
 ipcMain.handle('db-read-ui', async () => {
-  return dbAPI.readUI();
+  return stripEmployeeCredentials(dbAPI.readUI());
+});
+
+ipcMain.handle('db-read-restaurant-settings', async () => {
+  return dbAPI.getSystemDataValue('restaurantSettings') || null;
 });
 
 ipcMain.handle('db-write-full', async (event, data, opts) => {
@@ -1322,6 +1598,27 @@ ipcMain.handle('db-write-full', async (event, data, opts) => {
   const broadcast = !opts || opts.broadcast !== false;
   if (success && broadcast) setImmediate(() => broadcastDBChanged());
   return success;
+});
+
+ipcMain.handle('firebase-sync-restaurant-settings', async (event, data) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || !data || typeof data !== 'object') {
+    return { success: false, code: 'forbidden' };
+  }
+  const allowed = ['name', 'branch', 'phone', 'tax', 'footer', 'logo', 'whatsapp', 'taxRate', 'currencyPreset', 'currencySymbol', 'currencyLabel'];
+  const settings = {};
+  for (const key of allowed) {
+    if (data[key] === undefined || data[key] === null) continue;
+    if (typeof data[key] === 'string') settings[key] = data[key].slice(0, key === 'logo' ? 360000 : 500);
+    else if (typeof data[key] === 'number' && Number.isFinite(data[key]) && key === 'taxRate') settings[key] = data[key];
+  }
+  if (typeof settings.logo === 'string' && settings.logo.startsWith('data:image/') && settings.logo.length > 360000) {
+    return { success: false, code: 'logo_too_large' };
+  }
+  const current = dbAPI.getSystemDataValue('restaurantSettings');
+  if (JSON.stringify(current) === JSON.stringify(settings)) return { success: true, unchanged: true };
+  const success = dbAPI.writeFull({ restaurantSettings: settings });
+  if (success) setImmediate(() => broadcastDBChanged());
+  return { success, unchanged: false, code: success ? null : 'settings_sync_write_failed' };
 });
 
 // بث أمر تصفير التخزين المحلي على الأجهزة الأخرى (بعد أن تُكتب القاعدة الفارغة على الجهاز المرسل)
@@ -1542,15 +1839,38 @@ ipcMain.handle('restore-backup-execute', async (event, options) => {
 
     // === Case 1: SQLite file exists in backup (direct copy - fastest) ===
     if (fs.existsSync(sqliteFile)) {
+      const sqlDbPath = path.join(app.getPath('userData'), 'pos_database.db');
+      const safetyCopy = sqlDbPath + '.before-restore-' + Date.now();
+      const dbFiles = ['', '-wal', '-shm'];
+      const savedDbFiles = [];
       try {
-        const sqlDbPath = path.join(app.getPath('userData'), 'pos_database.db');
-        // Close DB, copy, reopen
         dbAPI.closeDb();
+        // Preserve the closed SQLite database and its sidecar files for rollback.
+        for (const suffix of dbFiles) {
+          const current = sqlDbPath + suffix;
+          const saved = safetyCopy + suffix;
+          if (fs.existsSync(current)) {
+            fs.copyFileSync(current, saved);
+            savedDbFiles.push(suffix);
+            fs.unlinkSync(current);
+          }
+        }
         fs.copyFileSync(sqliteFile, sqlDbPath);
         dbAPI.initDb(sqlDbPath);
         console.log('[Restore] Restored from SQLite file directly');
         writeAuditLog('DATABASE_RESTORED_SQLITE', { from: backupFolder });
       } catch (e) {
+        try {
+          dbAPI.closeDb();
+          for (const suffix of dbFiles) {
+            const current = sqlDbPath + suffix;
+            if (fs.existsSync(current)) fs.unlinkSync(current);
+          }
+          for (const suffix of savedDbFiles) fs.copyFileSync(safetyCopy + suffix, sqlDbPath + suffix);
+          if (fs.existsSync(sqlDbPath)) dbAPI.initDb(sqlDbPath);
+        } catch (rollbackErr) {
+          console.error('[Restore] Rollback failed:', rollbackErr.message);
+        }
         return { success: false, error: 'فشل استعادة ملف SQLite:\n' + e.message };
       }
     }
@@ -1569,18 +1889,24 @@ ipcMain.handle('restore-backup-execute', async (event, options) => {
       }
 
       // Clear all existing SQLite data then write backup
+      const sqlDbPath = path.join(app.getPath('userData'), 'pos_database.db');
+      const safetyCopy = sqlDbPath + '.before-restore-' + Date.now();
+      const dbFiles = ['', '-wal', '-shm'];
+      const savedDbFiles = [];
       try {
-        const sqlDbPath = path.join(app.getPath('userData'), 'pos_database.db');
         dbAPI.closeDb();
-        // Delete old SQLite and create fresh one
-        if (fs.existsSync(sqlDbPath)) fs.unlinkSync(sqlDbPath);
-        const walPath = sqlDbPath + '-wal';
-        const shmPath = sqlDbPath + '-shm';
-        if (fs.existsSync(walPath)) fs.unlinkSync(walPath);
-        if (fs.existsSync(shmPath)) fs.unlinkSync(shmPath);
+        // Preserve a rollback copy of the closed database before replacing it.
+        for (const suffix of dbFiles) {
+          const current = sqlDbPath + suffix;
+          if (fs.existsSync(current)) {
+            fs.copyFileSync(current, safetyCopy + suffix);
+            savedDbFiles.push(suffix);
+            fs.unlinkSync(current);
+          }
+        }
         dbAPI.initDb(sqlDbPath);
 
-        const success = dbAPI.writeFull(backupDb);
+        const success = dbAPI.writeFull(backupDb, { replaceAll: true });
         if (!success) throw new Error('writeFull returned false');
 
         console.log('[Restore] Restored from JSON to SQLite:', Object.keys(backupDb).length, 'keys');
@@ -1591,6 +1917,17 @@ ipcMain.handle('restore-backup-execute', async (event, options) => {
         });
       } catch (writeErr) {
         console.error('[Restore] Failed to write to SQLite:', writeErr.message);
+        try {
+          dbAPI.closeDb();
+          for (const suffix of dbFiles) {
+            const current = sqlDbPath + suffix;
+            if (fs.existsSync(current)) fs.unlinkSync(current);
+          }
+          for (const suffix of savedDbFiles) fs.copyFileSync(safetyCopy + suffix, sqlDbPath + suffix);
+          if (fs.existsSync(sqlDbPath)) dbAPI.initDb(sqlDbPath);
+        } catch (rollbackErr) {
+          console.error('[Restore] JSON rollback failed:', rollbackErr.message);
+        }
         return { success: false, error: 'فشل كتابة قاعدة البيانات:\n' + writeErr.message };
       }
     }
@@ -1707,14 +2044,26 @@ function createWindow() {
     autoHideMenuBar: false,
     icon: path.join(__dirname, '2222.png'),
     webPreferences: {
-      nodeIntegration: true,
-      contextIsolation: false,
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
       // على الأجهزة الضعيفة: تبطئة الخلفية لتوفير المعالج — الميزات كاملة
       backgroundThrottling: effectiveWeakHost,
       enableWebSQL: false,
       spellcheck: false,
     }
   });
+
+  const trustedAppRoot = pathToFileURL(path.join(app.getAppPath(), path.sep)).href.toLowerCase();
+  win.webContents.on('will-navigate', (event, targetUrl) => {
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.protocol !== 'file:' || !parsed.href.toLowerCase().startsWith(trustedAppRoot)) event.preventDefault();
+    } catch (_) { event.preventDefault(); }
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   // 🛡️ Disable menu bar completely to prevent Alt key glitch
   Menu.setApplicationMenu(null);
@@ -1850,151 +2199,6 @@ function setupLicenseIpc() {
   });
 }
 
-function setupCloudAuthCacheIpc() {
-  const cacheFile = path.join(app.getPath('userData'), 'cloud-auth-cache.enc');
-  const { normalizeUsername } = require('./cloud/username-identity');
-
-  function readCache() {
-    if (!fs.existsSync(cacheFile)) return { version: 1, accounts: {} };
-    const encrypted = fs.readFileSync(cacheFile);
-    const parsed = JSON.parse(safeStorage.decryptString(encrypted));
-    if (!parsed || parsed.version !== 1 || !parsed.accounts || typeof parsed.accounts !== 'object') {
-      throw new Error('ملف الدخول المحلي غير صالح.');
-    }
-    return parsed;
-  }
-
-  function writeCache(data) {
-    const encrypted = safeStorage.encryptString(JSON.stringify(data));
-    const tempFile = cacheFile + '.tmp';
-    fs.writeFileSync(tempFile, encrypted);
-    try { fs.rmSync(cacheFile, { force: true }); } catch (_) {}
-    fs.renameSync(tempFile, cacheFile);
-  }
-
-  function accountKey(tenantId, username) {
-    return crypto.createHash('sha256')
-      .update(String(tenantId))
-      .update('\0')
-      .update(String(username))
-      .digest('hex');
-  }
-
-  ipcMain.handle('cloud-cache-credentials', async (_event, payload = {}) => {
-    try {
-      if (!safeStorage.isEncryptionAvailable()) {
-        return { ok: false, code: 'encryption-unavailable' };
-      }
-
-      const username = normalizeUsername(payload.username);
-      const password = String(payload.password ?? '');
-      const profile = payload.profile && typeof payload.profile === 'object' ? payload.profile : {};
-      const tenantId = String(profile.tenantId ?? '').trim();
-
-      if (!password || password.length > 128 || !tenantId || !profile.uid) {
-        return { ok: false, code: 'invalid-payload' };
-      }
-      if (!['manager', 'employee'].includes(profile.role)) {
-        return { ok: false, code: 'invalid-role' };
-      }
-
-      const salt = crypto.randomBytes(16);
-      const hash = crypto.scryptSync(password, salt, 64, {
-        N: 1 << 15,
-        r: 8,
-        p: 1,
-        maxmem: 64 * 1024 * 1024,
-      });
-      const safeProfile = {
-        uid: String(profile.uid),
-        tenantId,
-        username,
-        displayName: String(profile.displayName || username).slice(0, 100),
-        role: profile.role,
-        jobRole: String(profile.jobRole || '').slice(0, 80),
-        employeeId: String(profile.employeeId || '').slice(0, 80),
-        permissions: profile.permissions && typeof profile.permissions === 'object'
-          ? profile.permissions
-          : {},
-        status: 'active',
-      };
-
-      const data = readCache();
-      data.accounts[accountKey(tenantId, username)] = {
-        username,
-        tenantId,
-        salt: salt.toString('base64'),
-        hash: hash.toString('base64'),
-        profile: safeProfile,
-        cachedAt: Date.now(),
-      };
-
-      const entries = Object.entries(data.accounts)
-        .sort((a, b) => Number(b[1].cachedAt || 0) - Number(a[1].cachedAt || 0))
-        .slice(0, 100);
-      data.accounts = Object.fromEntries(entries);
-      writeCache(data);
-
-      return { ok: true, cachedAt: Date.now() };
-    } catch (error) {
-      console.error('[Cloud auth cache] Save failed:', error.message);
-      return { ok: false, code: 'cache-save-failed' };
-    }
-  });
-
-  ipcMain.handle('cloud-offline-authenticate', async (_event, payload = {}) => {
-    try {
-      if (!safeStorage.isEncryptionAvailable() || !fs.existsSync(cacheFile)) {
-        return { ok: false, reason: 'not-cached' };
-      }
-
-      const username = normalizeUsername(payload.username);
-      const tenantId = String(payload.tenantId ?? '').trim();
-      const password = String(payload.password ?? '');
-      if (!tenantId || !password) return { ok: false, reason: 'invalid' };
-
-      const data = readCache();
-      const record = data.accounts[accountKey(tenantId, username)];
-      if (!record || record.profile.status !== 'active') {
-        return { ok: false, reason: 'not-cached' };
-      }
-
-      const salt = Buffer.from(record.salt, 'base64');
-      const expected = Buffer.from(record.hash, 'base64');
-      const actual = crypto.scryptSync(password, salt, expected.length, {
-        N: 1 << 15,
-        r: 8,
-        p: 1,
-        maxmem: 64 * 1024 * 1024,
-      });
-
-      if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
-        return { ok: false, reason: 'invalid' };
-      }
-
-      return {
-        ok: true,
-        offline: true,
-        cachedAt: Number(record.cachedAt || 0),
-        profile: record.profile,
-      };
-    } catch (error) {
-      console.warn('[Cloud auth cache] Offline verification failed:', error.message);
-      return { ok: false, reason: 'cache-unavailable' };
-    }
-  });
-
-  ipcMain.handle('cloud-clear-auth-cache', async () => {
-    try {
-      fs.rmSync(cacheFile, { force: true });
-      fs.rmSync(cacheFile + '.tmp', { force: true });
-      return true;
-    } catch (_) {
-      return false;
-    }
-  });
-}
-
 app.on('before-quit', () => {
   try {
     licenseManager.recordShutdown();
@@ -2004,7 +2208,6 @@ app.on('before-quit', () => {
 
 app.whenReady().then(() => {
   setupLicenseIpc();
-  setupCloudAuthCacheIpc();
 
   // ══════════════════════════════════════════════════════════════
   // 🚀 استراتيجية الفتح السريع — نفس نهج VS Code و Spotify و Discord

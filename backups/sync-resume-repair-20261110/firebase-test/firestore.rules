@@ -1,0 +1,247 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function accountPath() {
+      return /databases/$(database)/documents/EmployeeAccounts/$(request.auth.uid);
+    }
+
+    function accountBelongsTo(restaurantId) {
+      return signedIn()
+        && exists(accountPath())
+        && get(accountPath()).data.status == 'active'
+        && get(accountPath()).data.licenseDocId == restaurantId;
+    }
+
+    function licensePath(restaurantId) {
+      return /databases/$(database)/documents/Licenses/$(restaurantId);
+    }
+
+    function licenseActive(restaurantId) {
+      return exists(licensePath(restaurantId))
+        && get(licensePath(restaurantId)).data.status in ['active', 'trial']
+        && get(licensePath(restaurantId)).data.allowedClients is int
+        && get(licensePath(restaurantId)).data.allowedClients >= 1
+        && (
+          get(licensePath(restaurantId)).data.status != 'trial'
+          || (
+            'trialEndsAt' in get(licensePath(restaurantId)).data
+            && get(licensePath(restaurantId)).data.trialEndsAt > request.time
+          )
+        )
+        && (
+          !('expiresAt' in get(licensePath(restaurantId)).data)
+          || get(licensePath(restaurantId)).data.expiresAt > request.time
+        )
+        && (
+          !('expiryDate' in get(licensePath(restaurantId)).data)
+          || get(licensePath(restaurantId)).data.expiryDate > request.time
+        )
+        && (
+          !('validUntil' in get(licensePath(restaurantId)).data)
+          || get(licensePath(restaurantId)).data.validUntil > request.time
+        );
+    }
+
+    function memberPath(restaurantId) {
+      return /databases/$(database)/documents/restaurants/$(restaurantId)/members/$(request.auth.uid);
+    }
+
+    function activeMember(restaurantId) {
+      return accountBelongsTo(restaurantId)
+        && exists(memberPath(restaurantId))
+        && get(memberPath(restaurantId)).data.status == 'active'
+        && get(memberPath(restaurantId)).data.licenseDocId == restaurantId
+        && licenseActive(restaurantId);
+    }
+
+    function memberRole(restaurantId) {
+      return get(memberPath(restaurantId)).data.role;
+    }
+
+    function isManager(restaurantId) {
+      return activeMember(restaurantId) && memberRole(restaurantId) in ['owner', 'manager'];
+    }
+
+    function isStaff(restaurantId) {
+      return activeMember(restaurantId)
+        && memberRole(restaurantId) in ['owner', 'manager', 'cashier', 'kitchen', 'inventory'];
+    }
+
+    function counterPath(restaurantId) {
+      return /databases/$(database)/documents/restaurants/$(restaurantId)/deviceCounters/registration;
+    }
+
+    function devicePath(restaurantId, deviceId) {
+      return /databases/$(database)/documents/restaurants/$(restaurantId)/devices/$(deviceId);
+    }
+
+    function validDeviceCounterIncrement(restaurantId, deviceId) {
+      return exists(counterPath(restaurantId))
+        && get(counterPath(restaurantId)).data.registeredCount is int
+        && getAfter(counterPath(restaurantId)).data.registeredCount
+          == get(counterPath(restaurantId)).data.registeredCount + 1
+        && getAfter(counterPath(restaurantId)).data.registeredCount
+          <= get(licensePath(restaurantId)).data.allowedClients
+        && getAfter(counterPath(restaurantId)).data.lastDeviceId == deviceId
+        && getAfter(devicePath(restaurantId, deviceId)).data.registeredByUid == request.auth.uid;
+    }
+
+    match /EmployeeAccounts/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /Licenses/{licenseId} {
+      allow get: if accountBelongsTo(licenseId);
+      allow list, create, update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/members/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid && accountBelongsTo(restaurantId);
+      allow list: if isManager(restaurantId);
+      allow create, update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/devices/{deviceId} {
+      allow get: if activeMember(restaurantId);
+      allow list: if isManager(restaurantId);
+      allow create: if activeMember(restaurantId)
+        && licenseActive(restaurantId)
+        && request.resource.data.registeredByUid == request.auth.uid
+        && request.resource.data.status == 'registered'
+        && request.resource.data.deviceName is string
+        && request.resource.data.keys().hasOnly([
+          'registeredByUid', 'status', 'deviceName', 'appVersion', 'createdAt'
+        ])
+        && validDeviceCounterIncrement(restaurantId, deviceId);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/deviceCounters/{counterId} {
+      allow get: if activeMember(restaurantId) && counterId == 'registration';
+      allow list: if false;
+      allow update: if activeMember(restaurantId)
+        && licenseActive(restaurantId)
+        && counterId == 'registration'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registeredCount', 'updatedAt', 'lastDeviceId'])
+        && request.resource.data.registeredCount == resource.data.registeredCount + 1
+        && request.resource.data.registeredCount <= get(licensePath(restaurantId)).data.allowedClients
+        && request.resource.data.lastDeviceId is string
+        && !exists(devicePath(restaurantId, request.resource.data.lastDeviceId))
+        && getAfter(devicePath(restaurantId, request.resource.data.lastDeviceId)).data.registeredByUid == request.auth.uid;
+      allow create, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/orders/{orderId} {
+      allow read: if isStaff(restaurantId);
+      allow create, update: if isStaff(restaurantId);
+      allow delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/products/{productId} {
+      allow read: if isStaff(restaurantId);
+      allow create, update, delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/categories/{categoryId} {
+      allow read: if isStaff(restaurantId);
+      allow create, update, delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/inventoryMovements/{movementId} {
+      allow read: if isStaff(restaurantId);
+      allow create: if isStaff(restaurantId);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/dayClosures/{closureId} {
+      allow read: if isStaff(restaurantId);
+      allow create: if isManager(restaurantId);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/customers/{customerId} {
+      allow read, create, update: if isStaff(restaurantId);
+      allow delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/suppliers/{supplierId} {
+      allow read, create, update: if isStaff(restaurantId);
+      allow delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/financeEntries/{entryId} {
+      allow read, create: if isManager(restaurantId);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/settings/{settingId} {
+      allow read, write: if isManager(restaurantId);
+    }
+
+    function validSyncEvent(restaurantId, eventId) {
+      return request.resource.data.keys().hasOnly([
+          'eventId', 'actorUid', 'actorDeviceId', 'entityType', 'entityId',
+          'operation', 'payloadJson', 'createdAt'
+        ])
+        && request.resource.data.eventId == eventId
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorDeviceId is string
+        && request.resource.data.actorDeviceId.size() > 0
+        && request.resource.data.actorDeviceId.size() <= 128
+        && exists(devicePath(restaurantId, request.resource.data.actorDeviceId))
+        && get(devicePath(restaurantId, request.resource.data.actorDeviceId)).data.status == 'registered'
+        && request.resource.data.entityId is string
+        && request.resource.data.operation in ['upsert', 'delete']
+        && request.resource.data.payloadJson is string
+        && request.resource.data.payloadJson.size() <= 850000
+        && request.resource.data.createdAt is timestamp;
+    }
+
+    match /restaurants/{restaurantId}/syncEvents/{eventId} {
+      allow read: if isStaff(restaurantId);
+      allow create: if isStaff(restaurantId)
+        && validSyncEvent(restaurantId, eventId)
+        && request.resource.data.entityType in ['order', 'product', 'category', 'inventory', 'kitchenTx', 'systemData']
+        && (!(request.resource.data.entityType in ['product', 'category']) || isManager(restaurantId))
+        && (request.resource.data.operation != 'delete' || isManager(restaurantId))
+        && (request.resource.data.entityType != 'systemData'
+          || request.resource.data.entityId in ['customers', 'systemNotifications', 'inventoryAlertState']);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/managerSyncEvents/{eventId} {
+      allow read: if isManager(restaurantId);
+      allow create: if isManager(restaurantId)
+        && validSyncEvent(restaurantId, eventId)
+        && request.resource.data.entityType in ['employee', 'dayClosure', 'systemData']
+        && (request.resource.data.entityType != 'systemData'
+          || request.resource.data.entityId in [
+            'purchases', 'suppliers', 'inventoryTx', 'returns', 'expenses',
+            'bankTransfers', 'hrExpenses', 'otherIncome', 'attendance',
+            'penaltyRules', 'chartOfAccounts', 'journalEntries',
+            'deliveryCompanies', 'restaurantSettings'
+          ]);
+      allow update, delete: if false;
+    }
+
+
+    match /Licenses/{document=**} {
+      allow read, write: if false;
+    }
+    match /Activation_Requests/{document=**} {
+      allow read, write: if false;
+    }
+    match /System_Tests/{document=**} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

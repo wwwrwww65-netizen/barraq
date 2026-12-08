@@ -1,0 +1,153 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function memberPath(restaurantId) {
+      return /databases/$(database)/documents/restaurants/$(restaurantId)/members/$(request.auth.uid);
+    }
+
+    function devicePath(restaurantId) {
+      return /databases/$(database)/documents/restaurants/$(restaurantId)/devices/$(request.auth.token.device_id);
+    }
+
+    function activeMember(restaurantId) {
+      return signedIn()
+        && exists(memberPath(restaurantId))
+        && get(memberPath(restaurantId)).data.status == 'active';
+    }
+
+    function approvedDevice(restaurantId) {
+      return signedIn()
+        && request.auth.token.device_id is string
+        && exists(devicePath(restaurantId))
+        && get(devicePath(restaurantId)).data.uid == request.auth.uid
+        && get(devicePath(restaurantId)).data.status == 'approved';
+    }
+
+    function hasRestaurantAccess(restaurantId) {
+      return activeMember(restaurantId) && approvedDevice(restaurantId);
+    }
+
+    function role(restaurantId) {
+      return get(memberPath(restaurantId)).data.role;
+    }
+
+    function isManager(restaurantId) {
+      return hasRestaurantAccess(restaurantId)
+        && role(restaurantId) in ['owner', 'manager'];
+    }
+
+    function isStaff(restaurantId) {
+      return hasRestaurantAccess(restaurantId)
+        && role(restaurantId) in ['owner', 'manager', 'cashier', 'kitchen', 'inventory'];
+    }
+
+    match /restaurants/{restaurantId}/members/{uid} {
+      allow read: if hasRestaurantAccess(restaurantId)
+        && (request.auth.uid == uid || isManager(restaurantId));
+      allow create, update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/devices/{deviceId} {
+      allow read: if hasRestaurantAccess(restaurantId)
+        && (request.auth.token.device_id == deviceId || isManager(restaurantId));
+      allow create, update, delete: if false;
+    }
+
+    // Employees may submit a pending request for their own new device only.
+    // Only the trusted manager-side Admin SDK can approve or reject it.
+    match /restaurants/{restaurantId}/deviceEnrollmentRequests/{requestId} {
+      allow create: if activeMember(restaurantId)
+        && signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.deviceId is string
+        && request.resource.data.deviceName is string
+        && request.resource.data.appVersion is string
+        && request.resource.data.createdAt is string
+        && request.resource.data.keys().hasOnly([
+          'uid', 'deviceId', 'deviceName', 'appVersion', 'status', 'createdAt'
+        ]);
+      allow get: if signedIn()
+        && (requestId.matches('^' + request.auth.uid + '_.*$') || isManager(restaurantId));
+      allow list: if isManager(restaurantId);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/orders/{orderId} {
+      allow read: if isStaff(restaurantId);
+      allow create, update: if isStaff(restaurantId);
+      allow delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/products/{productId} {
+      allow read: if isStaff(restaurantId);
+      allow create, update, delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/categories/{categoryId} {
+      allow read: if isStaff(restaurantId);
+      allow create, update, delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/inventoryMovements/{movementId} {
+      allow read: if isStaff(restaurantId);
+      allow create: if isStaff(restaurantId);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/dayClosures/{closureId} {
+      allow read: if isStaff(restaurantId);
+      allow create: if isManager(restaurantId);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/customers/{customerId} {
+      allow read, create, update: if isStaff(restaurantId);
+      allow delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/suppliers/{supplierId} {
+      allow read, create, update: if isStaff(restaurantId);
+      allow delete: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/financeEntries/{entryId} {
+      allow read: if isManager(restaurantId);
+      allow create: if isManager(restaurantId);
+      allow update, delete: if false;
+    }
+
+    match /restaurants/{restaurantId}/settings/{settingId} {
+      allow read, write: if isManager(restaurantId);
+    }
+
+    match /restaurants/{restaurantId}/syncEvents/{eventId} {
+      allow read: if hasRestaurantAccess(restaurantId);
+      allow create: if hasRestaurantAccess(restaurantId)
+        && request.resource.data.eventId == eventId
+        && request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Existing licensing collections are intentionally not exposed to client SDKs.
+    // The legacy licensing flow is outside this emulator ruleset and must be preserved separately.
+    match /Licenses/{document=**} {
+      allow read, write: if false;
+    }
+    match /Activation_Requests/{document=**} {
+      allow read, write: if false;
+    }
+    match /System_Tests/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Default deny: no other path is client-accessible.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -507,6 +507,23 @@ html[data-theme='dark'] body {
     gap: 12px;
 }
 
+/* سحب وإعادة ترتيب شرائح لوحة القيادة بالماوس */
+.kpi-card[draggable="true"] {
+    cursor: grab;
+    user-select: none;
+}
+.kpi-card[draggable="true"]:active {
+    cursor: grabbing;
+}
+.kpi-card.kpi-dragging {
+    opacity: 0.42;
+    outline: 2px dashed var(--accent-blue);
+    transform: scale(0.98);
+}
+.kpi-cards > .kpi-card {
+    transition: opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
 .kpi-icon {
     width: 48px;
     height: 48px;

@@ -1,0 +1,23 @@
+async function enrollDevice(deviceId, details, accountFields, memberFields, licenseFields) {
+  const tenantId = String(str(accountFields, 'licenseDocId') || str(memberFields, 'licenseDocId') || '').trim();
+  if (!tenantId || !/^[A-Za-z0-9_-]{1,150}$/.test(tenantId)) return { success: false, code: 'restaurant_binding_invalid' };
+  if (String(str(memberFields, 'status') || '') !== 'active') return { success: false, code: 'employee_disabled' };
+  if (!licenseUsable(licenseFields)) return { success: false, code: 'restaurant_license_inactive' };
+
+  const devicePath = 'restaurants/' + tenantId + '/devices/' + deviceId;
+  const existing = await firestoreGet(devicePath);
+  if (existing.success) {
+    const fields = fieldsOf(existing.data);
+    if (!['approved', 'registered'].includes(String(str(fields, 'status')))) {
+      return { success: false, code: 'device_disabled' };
+    }
+    return { success: true, status: 'approved_device', employee: {
+      uid: currentSession.uid,
+      id: String(str(memberFields, 'localEmployeeId') || ''),
+      name: String(str(memberFields, 'displayName') || ''),
+      role: String(str(memberFields, 'role') || 'cashier')
+    }, allowedClients: num(licenseFields, 'allowedClients', 1) };
+  }
+  if (existing.code !== 'not_found') return existing;
+  return requestDeviceApproval(tenantId, deviceId, details);
+}

@@ -75,7 +75,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return total;
     }
 
-    const { getReceiptFooterLine, escapeHtmlPrint } = require('./thermal-receipt-updated.js');
+    const { getReceiptFooterLine, escapeHtmlPrint } = window.MisterCasherReceipt;
 
     const kpiValues = document.querySelectorAll('.kpi-card .kpi-value');
     if(!kpiValues || kpiValues.length < 6) return; // Not on index page
@@ -84,14 +84,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // هذا يمنع ظهور ... ويعرض الأرقام الأخيرة فوراً على الأجهزة الضعيفة
     try {
         const snap = JSON.parse(localStorage.getItem('_dashboard_kpi_snap') || 'null');
-        if (snap && Array.isArray(snap.kpis) && snap.kpis.length >= 6) {
+        if (snap && Array.isArray(snap.kpis) && snap.kpis.length >= 8) {
             snap.kpis.forEach((html, i) => { if(kpiValues[i]) kpiValues[i].innerHTML = html; });
         }
-        // Restore dynamic cards from snapshot
-        if (snap && snap.deliveryHtml) {
-            const container = document.getElementById('dynamic-delivery-kpi-container');
-            if (container) container.innerHTML = snap.deliveryHtml;
-        }
+        // لا تستعد شرائح شركات التوصيل من لقطة قديمة؛
+        // تُنشأ فقط بعد قراءة قائمة الشركات المسجلة حالياً من قاعدة البيانات.
         // Restore recent orders and top items
         if (snap && snap.recentOrdersHtml) {
             const tbody = document.querySelector('.recent-orders tbody');
@@ -264,15 +261,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    // Drawer balance: جلسة اليوم الحالية (بعد آخر Z أو إقفال يوم)
-    let shiftCashFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
-    // ⚠️ إصلاح تلقائي: إذا كانت العهدة المحفوظة سالبة (ناتجة عن خلل سابق)، نُصفّرها
-    // لأن العهدة الأصلية لا يمكن أن تكون سالبة أبداً
-    if (shiftCashFloat < 0) {
-        console.warn('[Dashboard] shift_cash_float was negative (' + shiftCashFloat + '), auto-resetting to 0');
-        shiftCashFloat = 0;
-        localStorage.setItem('shift_cash_float', '0');
-    }
+    // الأرصدة التراكمية المحمولة بين الورديات والفترات؛ لا تُصفّر عند الإغلاق.
+    // المصروفات وحدها تخصم من وسيلتها، وتُرحّل النتيجة إلى الوردية التالية.
+    const shiftCashFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
+    const shiftNetworkFloat = parseFloat(localStorage.getItem('shift_network_float')) || 0;
     let shiftOrders;
     let shiftReturns;
     let shiftExpenses;
@@ -297,11 +289,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     let shiftCashSales = 0;
+    let shiftNetworkSales = 0;
     let deliveryStats = {}; // { 'HungerStation': { amount: 0, count: 0 } }
     
     shiftOrders.forEach(o => {
         const pay = splitOrderAmounts(o);
         shiftCashSales += pay.cash;
+        shiftNetworkSales += pay.network;
         
         if (pay.hungerStation > 0 && pay.deliveryBreakdown) {
             for (const [comp, amt] of Object.entries(pay.deliveryBreakdown)) {
@@ -322,23 +316,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     // NOTE: Returns are NOT subtracted here because returned orders are already excluded from shiftOrders
 
     let shiftTotalExp = 0;
-    // Only subtract CASH expenses from drawer — bank/network transfers do NOT touch the cash drawer
+    let shiftNetworkExp = 0;
+    // فصل المصروفات حسب وسيلة الدفع: الكاش لا يؤثر على الشبكة والعكس.
     shiftExpenses.forEach(h => {
-        const pm = String(h.pMethod || 'cash').trim();
-        if (pm !== 'bank' && pm !== 'network' && pm !== 'شبكة' && pm !== 'card') {
-            shiftTotalExp += Number(h.amount) || 0;
+        const pm = String(h.pMethod || 'cash').trim().toLowerCase();
+        const amount = Number(h.amount) || 0;
+        if (['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm)) {
+            shiftNetworkExp += amount;
+        } else {
+            shiftTotalExp += amount;
         }
     });
 
-    // Drawer balance: opening float + cash sales - cash-only expenses
+    // الأرصدة التراكمية: رصيد ما قبل الوردية + تحصيل الوردية - مصروفات الوسيلة.
+    // لا يعتمد الرصيد على فلتر الفترة المحدد في لوحة القيادة.
     const drawerBalance = shiftCashFloat + shiftCashSales - shiftTotalExp;
+    const networkBalance = shiftNetworkFloat + shiftNetworkSales - shiftNetworkExp;
 
-    window.__dashboardData = { dailySales, cashSales, networkSales, totalTax, totalReturnsAmt, totalExp, shiftCashFloat, drawerBalance, shiftHungerStationUnpaid, shiftDeliveryBreakdown };
+    window.__dashboardData = { dailySales, cashSales, networkSales, totalTax, totalReturnsAmt, totalExp, shiftCashFloat, drawerBalance, networkBalance, shiftCashSales, shiftNetworkSales, shiftTotalExp, shiftNetworkExp, shiftHungerStationUnpaid, shiftDeliveryBreakdown };
 
     document.querySelectorAll('.kpi-cards .kpi-card').forEach((card, idx) => {
         const titleEl = card.querySelector('.kpi-title');
         if (!titleEl) return;
-        const defaults = ['مبيعات اليوم', 'الطلبات المنجزة', 'نواقص المخزن', 'المصروفات (الخوارج)', 'الرصيد في الدرج', 'رصيد الشبكة'];
+        const defaults = ['مبيعات اليوم', 'الطلبات المنجزة', 'نواقص المخزن', 'المصروفات (الخوارج)', 'رصيد الكاش', 'دخل الشبكة'];
         if (idx < 6 && defaults[idx]) {
             titleEl.textContent = defaults[idx];
         }
@@ -369,9 +369,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     dBalEl.innerHTML = `${curNum(drawerBalance)}<span class="currency">${curSym()}</span>`;
     if(drawerBalance < 0) dBalEl.style.color = 'var(--accent-red)';
 
-    // Network Balance Card (kpiValues[5])
+    // دخل الشبكة (إجمالي التحصيل قبل المصروفات)
     const networkEl = kpiValues[5];
     networkEl.innerHTML = `${curNum(networkSales)}<span class="currency">${curSym()}</span>`;
+
+    // دخل الكاش (إجمالي التحصيل قبل المصروفات)
+    if (kpiValues[6]) {
+        kpiValues[6].innerHTML = `${curNum(cashSales)}<span class="currency">${curSym()}</span>`;
+    }
+
+    // رصيد الشبكة بعد خصم المصروفات المدفوعة من الشبكة/البنك فقط
+    if (kpiValues[7]) {
+        kpiValues[7].innerHTML = `${curNum(networkBalance)}<span class="currency">${curSym()}</span>`;
+        if (networkBalance < 0) kpiValues[7].style.color = 'var(--accent-red)';
+    }
 
     // --- Dynamic Trend Percentages ---
     if (period === 'today') {
@@ -425,37 +436,123 @@ document.addEventListener('DOMContentLoaded', async () => {
         formatTrend(totalExp, yExp, 'trend-expenses', true); // Inverse logic: more expenses = negative color
     }
     
-    // 6. Dynamic Delivery Company Cards
+    // 6. Dynamic Delivery Company Income Cards
+    // Show every configured company (including zero-income companies) and
+    // aggregate each eligible delivery order exactly once for the active period.
     const deliveryContainer = document.getElementById('dynamic-delivery-kpi-container');
     if (deliveryContainer) {
-        const companies = db.deliveryCompanies || [{ name: 'هنقرستيشن', isActive: true }];
-        let cardsHtml = '';
-        
-        companies.forEach(c => {
-            if (c.isActive === false) return; // Skip inactive
-            
-            const stats = dailyDeliveryStats[c.name] || { amount: 0, count: 0 };
+        const companies = Array.isArray(db.deliveryCompanies) ? db.deliveryCompanies : [];
+        const incomeStats = new Map();
+
+        // إنشاء الشرائح للشركات المسجلة يدوياً فقط؛ لا ننشئ شركات افتراضية
+        // ولا نضيف شركة لمجرد ظهور اسمها داخل طلب قديم.
+        companies.forEach(company => {
+            if (!company || !company.name || company.isActive === false) return;
+            const companyName = String(company.name).trim();
+            if (companyName && !incomeStats.has(companyName)) {
+                incomeStats.set(companyName, { amount: 0, count: 0 });
+            }
+        });
+
+        // تجميع الطلبات للشركات المسجلة فقط، مع إبقاء الشريحة بصفر عند عدم وجود طلبات.
+        orders.forEach(order => {
+            const isDeliveryOrder = order.hungerStation === true ||
+                order.orderType === 'توصيل' || !!order.deliveryCompany;
+            if (!isDeliveryOrder) return;
+
+            const companyName = String(order.deliveryCompany ||
+                (order.hungerStation === true ? 'هنقرستيشن' : '')).trim();
+            if (!companyName || !incomeStats.has(companyName)) return;
+
+            const stats = incomeStats.get(companyName);
+            stats.amount += Number(order.total) || 0;
+            stats.count += 1;
+        });
+
+        const escapeCardText = value => String(value).replace(/[&<>"']/g, ch => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[ch]);
+
+        const cardsHtml = Array.from(incomeStats.entries()).map(([companyName, stats]) => {
             const amountStr = curNum(stats.amount);
-            const countStr = stats.count;
-            const glowStyle = stats.amount > 0 ? 'style="color: var(--accent-orange); text-shadow: 0 0 10px rgba(245, 158, 11, 0.5);"' : '';
-            
-            cardsHtml += `
+            const glowStyle = stats.amount > 0
+                ? 'style="color: var(--accent-orange); text-shadow: 0 0 10px rgba(245, 158, 11, 0.5);"'
+                : '';
+            return `
                 <div class="card kpi-card">
                     <div class="kpi-icon orange">
                         <i class="ph-fill ph-motorcycle"></i>
                     </div>
                     <div class="kpi-details">
-                        <p class="kpi-title">اجمالي ${c.name}</p>
+                        <p class="kpi-title">دخل ${escapeCardText(companyName)}</p>
                         <h3 class="kpi-value" ${glowStyle}>${amountStr}<span class="currency">${curSym()}</span></h3>
                         <div class="kpi-count-sub text-sm" style="color: var(--text-secondary); margin-top: -4px; margin-bottom: 4px; opacity: 0.8;">
-                            <i class="ph ph-list-numbers" style="vertical-align: middle; margin-left: 4px;"></i> ${countStr} طلبات
+                            <i class="ph ph-list-numbers" style="vertical-align: middle; margin-left: 4px;"></i> ${stats.count} طلبات
                         </div>
-                        <p class="kpi-trend negative"><i class="ph ph-clock"></i> في انتظار التسوية</p>
+                        <p class="kpi-trend"><i class="ph ph-chart-line-up"></i> إجمالي قيمة الطلبات للفترة</p>
                     </div>
                 </div>
             `;
-        });
+        }).join('');
         deliveryContainer.innerHTML = cardsHtml;
+
+        // اجعل جميع شرائح المؤشرات عناصر مباشرة في الشبكة حتى يمكن سحبها
+        // وترتيبها معاً، بما فيها شرائح شركات التوصيل المضافة ديناميكياً.
+        const kpiGrid = document.querySelector('.kpi-cards');
+        if (kpiGrid) {
+            Array.from(deliveryContainer.querySelectorAll(':scope > .kpi-card')).forEach(card => kpiGrid.appendChild(card));
+            const getKpiKey = card => {
+                const title = card.querySelector('.kpi-title');
+                return title ? title.textContent.trim() : '';
+            };
+            let savedOrder = [];
+            try { savedOrder = JSON.parse(localStorage.getItem('dashboard_kpi_order') || '[]'); } catch (_) {}
+            if (Array.isArray(savedOrder) && savedOrder.length) {
+                const cards = Array.from(kpiGrid.querySelectorAll(':scope > .kpi-card'));
+                cards.sort((a, b) => {
+                    const ai = savedOrder.indexOf(getKpiKey(a));
+                    const bi = savedOrder.indexOf(getKpiKey(b));
+                    return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
+                }).forEach(card => kpiGrid.appendChild(card));
+            }
+            if (!kpiGrid.dataset.dragReady) {
+                kpiGrid.dataset.dragReady = '1';
+                let draggedCard = null;
+                kpiGrid.addEventListener('dragstart', event => {
+                    const card = event.target.closest('.kpi-card');
+                    if (!card || card.parentElement !== kpiGrid) return;
+                    draggedCard = card;
+                    card.classList.add('kpi-dragging');
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', getKpiKey(card));
+                });
+                kpiGrid.addEventListener('dragover', event => {
+                    if (!draggedCard) return;
+                    const target = event.target.closest('.kpi-card');
+                    if (!target || target === draggedCard || target.parentElement !== kpiGrid) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                });
+                kpiGrid.addEventListener('drop', event => {
+                    const target = event.target.closest('.kpi-card');
+                    if (!draggedCard || !target || target === draggedCard || target.parentElement !== kpiGrid) return;
+                    event.preventDefault();
+                    const rect = target.getBoundingClientRect();
+                    // اتجاه الصفحة RTL: النصف الأيسر يعني وضع الشريحة بعد الهدف.
+                    kpiGrid.insertBefore(draggedCard, event.clientX < rect.left + rect.width / 2 ? target.nextSibling : target);
+                    const order = Array.from(kpiGrid.querySelectorAll(':scope > .kpi-card')).map(getKpiKey);
+                    try { localStorage.setItem('dashboard_kpi_order', JSON.stringify(order)); } catch (_) {}
+                });
+                kpiGrid.addEventListener('dragend', () => {
+                    if (draggedCard) draggedCard.classList.remove('kpi-dragging');
+                    draggedCard = null;
+                });
+            }
+            kpiGrid.querySelectorAll(':scope > .kpi-card').forEach(card => {
+                card.draggable = true;
+                card.title = 'اسحب لتحريك الشريحة وتغيير ترتيبها';
+            });
+        }
     }
 
     // ⚡ حفظ لقطة (Snapshot) للأرقام واللوائح في LocalStorage لعرضها فوراً المرة القادمة
@@ -463,7 +560,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const tbody = document.querySelector('.recent-orders tbody');
         const itemsContainer = document.querySelector('.items-list');
         const snap = { 
-            kpis: Array.from(kpiValues).slice(0,6).map(el => el.innerHTML),
+            kpis: Array.from(kpiValues).slice(0,8).map(el => el.innerHTML),
             deliveryHtml: deliveryContainer ? deliveryContainer.innerHTML : '',
             recentOrdersHtml: tbody ? tbody.innerHTML : '',
             topItemsHtml: itemsContainer ? itemsContainer.innerHTML : ''
@@ -889,7 +986,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Separate cash vs bank expenses — only cash affects the drawer
         shiftExpenses.forEach(e => {
             const pm = String(e.pMethod || 'cash').trim();
-            if (pm === 'bank' || pm === 'network' || pm === 'شبكة' || pm === 'card') {
+            if (['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm.toLowerCase())) {
                 shiftBankExp += Number(e.amount) || 0;
             } else {
                 shiftExp += Number(e.amount) || 0;
@@ -897,8 +994,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
         
         const currentFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
-        // Drawer balance only deducts cash expenses — bank transfer expenses bypass the drawer
+        const currentNetworkFloat = parseFloat(localStorage.getItem('shift_network_float')) || 0;
+        // ترحيل رصيد الكاش والشبكة كاملاً إلى الوردية التالية دون تصفير.
         const shiftDrawerBalance = currentFloat + shiftCash - shiftExp;
+        const shiftNetworkBalance = currentNetworkFloat + shiftNetwork - shiftBankExp;
 
         // حفظ سجل الوردية في قاعدة البيانات (للتاريخ والتقارير المستقبلية)
         if (!db.shift_history) db.shift_history = [];
@@ -916,6 +1015,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             hungerStationUnpaid: shiftHSUnpaid,
             deliveryBreakdown: shiftDeliveryBreakdown,
             drawerBalance: shiftDrawerBalance,
+            networkBalance: shiftNetworkBalance,
+            networkExpenses: shiftBankExp,
             ordersCount: shiftOrders.length,
             closedAt: closeTime
         });
@@ -927,13 +1028,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Mark current time as start of new shift - carry full drawer balance to next shift
         localStorage.setItem('last_z_report_time', String(closeTime));
-        // حفظ رصيد الدرج الحقيقي (عهدة + كاش - مصروفات) كرصيد افتتاحي للوردية الجديدة
-        // الحد الأدنى 0 لمنع تخزين قيمة سالبة (في حالة مصروفات أكبر من الكاش)
-        const safeDrawerBalance = Math.max(0, shiftDrawerBalance);
-        localStorage.setItem('shift_cash_float', String(safeDrawerBalance));
+        // حفظ الرصيدين الفعليين كما هما؛ لا يتم تصفيرهما عند إغلاق الوردية.
+        // إذا تجاوزت المصروفات الرصيد يبقى العجز ظاهراً ولا يُمحى تلقائياً.
+        localStorage.setItem('shift_cash_float', String(shiftDrawerBalance));
+        localStorage.setItem('shift_network_float', String(shiftNetworkBalance));
         try { localStorage.removeItem('_dashboard_kpi_snap'); } catch (e) {}
 
-        alert(`تم إغلاق الوردية بنجاح.\n\nملخص الوردية:\n- المبيعات: ${curPlain(shiftTotal)}\n- كاش: ${curPlain(shiftCash)}\n- شبكة: ${curPlain(shiftNetwork)}\n- المصروفات: ${curPlain(shiftExp)}\n- رصيد الدرج المحفوظ: ${curPlain(safeDrawerBalance)}\n\nسيتم استخدام هذا الرصيد كرصيد افتتاحي للوردية الجديدة.`);
+        alert(`تم إغلاق الوردية بنجاح.\n\nملخص الوردية:\n- المبيعات: ${curPlain(shiftTotal)}\n- دخل الكاش: ${curPlain(shiftCash)}\n- دخل الشبكة: ${curPlain(shiftNetwork)}\n- مصروفات الكاش: ${curPlain(shiftExp)}\n- مصروفات الشبكة: ${curPlain(shiftBankExp)}\n- رصيد الكاش المرحّل: ${curPlain(shiftDrawerBalance)}\n- رصيد الشبكة المرحّل: ${curPlain(shiftNetworkBalance)}\n\nتم الاحتفاظ بالرصيدين للوردية الجديدة.`);
         window.location.reload();
     };
 
@@ -1452,8 +1553,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     window.printDayReport = async function() {
         const { ipcRenderer } = require('electron');
-        const path = require('path');
-        const fs = require('fs');
         
         // Get restaurant settings
         const sysSet = localStorage.getItem('restaurant_settings');
@@ -1470,14 +1569,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     logoBase64 = s.logo;
                 } else if (s.logo) {
                     try {
-                        const logoPath = path.join(__dirname, s.logo);
-                        if (fs.existsSync(logoPath)) {
-                            const logoBuffer = fs.readFileSync(logoPath);
-                            const ext = path.extname(s.logo).toLowerCase();
-                            const mimeType = ext === '.png' ? 'image/png' : 
-                                           ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png';
-                            logoBase64 = `data:${mimeType};base64,${logoBuffer.toString('base64')}`;
-                        }
+                        const logoData = await window.api.readLocalImage(s.logo);
+                        if (logoData) logoBase64 = logoData;
                     } catch(e) {
                         console.error('Day report logo error:', e);
                     }
@@ -1488,11 +1581,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         // If no logo, use default
         if (!logoBase64) {
             try {
-                const defaultLogo = path.join(__dirname, '2222.png');
-                if (fs.existsSync(defaultLogo)) {
-                    const logoBuffer = fs.readFileSync(defaultLogo);
-                    logoBase64 = `data:image/png;base64,${logoBuffer.toString('base64')}`;
-                }
+                const defaultLogo = await window.api.readLocalImage('2222.png');
+                if (defaultLogo) logoBase64 = defaultLogo;
             } catch(e) {}
         }
 
@@ -1840,8 +1930,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     window.printShiftReport = async function() {
         const { ipcRenderer } = require('electron');
-        const path = require('path');
-        const fs = require('fs');
         
         // Get restaurant settings
         const sysSet = localStorage.getItem('restaurant_settings');
@@ -1858,14 +1946,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     logoBase64 = s.logo;
                 } else if (s.logo) {
                     try {
-                        const logoPath = path.join(__dirname, s.logo);
-                        if (fs.existsSync(logoPath)) {
-                            const logoBuffer = fs.readFileSync(logoPath);
-                            const ext = path.extname(s.logo).toLowerCase();
-                            const mimeType = ext === '.png' ? 'image/png' : 
-                                           ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png';
-                            logoBase64 = `data:${mimeType};base64,${logoBuffer.toString('base64')}`;
-                        }
+                        const logoData = await window.api.readLocalImage(s.logo);
+                        if (logoData) logoBase64 = logoData;
                     } catch(e) {
                         console.error('Shift report logo error:', e);
                     }
@@ -1876,11 +1958,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         // If no logo, use default
         if (!logoBase64) {
             try {
-                const defaultLogo = path.join(__dirname, '2222.png');
-                if (fs.existsSync(defaultLogo)) {
-                    const logoBuffer = fs.readFileSync(defaultLogo);
-                    logoBase64 = `data:image/png;base64,${logoBuffer.toString('base64')}`;
-                }
+                const defaultLogo = await window.api.readLocalImage('2222.png');
+                if (defaultLogo) logoBase64 = defaultLogo;
             } catch(e) {}
         }
 

@@ -38,13 +38,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             const _db = await window.dbReadSlice(['deliveryCompanies']);
             companies = _db.deliveryCompanies || [];
             
-            // Seed default if empty
-            if (companies.length === 0) {
-                companies.push({ name: 'هنقرستيشن', phone: '', address: '', isActive: true });
-                _db.deliveryCompanies = companies;
-                await window.dbWrite(_db);
-            }
-            
+            // لا تضف شركة افتراضية تلقائياً؛ القائمة تبدأ فارغة
+            // ولا تُنشأ شركة إلا عندما يضيفها المستخدم بنفسه.
             renderCompanies();
         } catch (e) {
             console.error('[Delivery] Load error:', e);

@@ -304,7 +304,6 @@
 
                 <div class="nav-group">
                     <p class="nav-label">شركات التوصيل</p>
-                    <a href="hungerstation.html" class="nav-item" id="nav-hs"><i class="ph ph-motorcycle"></i><span>هنقرستيشن</span></a>
                     <div id="dynamic-delivery-companies-nav"></div>
                 </div>
                 <div class="nav-group">
@@ -541,6 +540,7 @@
 </div>
 
 <script src="currency-helper.js"></script>
+<script src="thermal-receipt-updated.js"></script>
 <script src="script.js"></script>
 <script src="db-helper.js"></script>
 <script>
@@ -967,9 +967,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!selectedClosure) return;
 
         const { ipcRenderer } = require('electron');
-        const path = require('path');
-        const fs = require('fs');
-        const { getReceiptFooterLine, escapeHtmlPrint } = require('./thermal-receipt-updated.js');
+        const { getReceiptFooterLine, escapeHtmlPrint } = window.MisterCasherReceipt;
 
         const c = selectedClosure;
 
@@ -988,14 +986,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     logoBase64 = s.logo;
                 } else if (s.logo) {
                     try {
-                        const logoPath = path.join(__dirname, s.logo);
-                        if (fs.existsSync(logoPath)) {
-                            const logoBuffer = fs.readFileSync(logoPath);
-                            const ext = path.extname(s.logo).toLowerCase();
-                            const mimeType = ext === '.png' ? 'image/png' : 
-                                           ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png';
-                            logoBase64 = `data:${mimeType};base64,${logoBuffer.toString('base64')}`;
-                        }
+                        const logoData = await window.api.readLocalImage(s.logo);
+                        if (logoData) logoBase64 = logoData;
                     } catch(e) {
                         console.error('Historical report logo error:', e);
                     }
@@ -1006,11 +998,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         // If no logo, use default 2222.png
         if (!logoBase64) {
             try {
-                const defaultLogo = path.join(__dirname, '2222.png');
-                if (fs.existsSync(defaultLogo)) {
-                    const logoBuffer = fs.readFileSync(defaultLogo);
-                    logoBase64 = `data:image/png;base64,${logoBuffer.toString('base64')}`;
-                }
+                const defaultLogo = await window.api.readLocalImage('2222.png');
+                if (defaultLogo) logoBase64 = defaultLogo;
             } catch(e) {}
         }
 

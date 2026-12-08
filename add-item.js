@@ -90,20 +90,59 @@ document.addEventListener('DOMContentLoaded', async () => {
             fileInput.click();
         });
 
-        fileInput.addEventListener('change', async (e) => {
-            const file = e.target.files[0];
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
             if (!file) return;
-            try {
-                const compressed = await window.MCImageTools.compressImage(file, {
-                    maxWidth: 900, maxHeight: 900, maxBytes: 420 * 1024, quality: 0.84
-                });
-                localItemImg = compressed.dataUrl;
-                uploadPlaceholder.innerHTML = `<img src="${localItemImg}" alt="صورة الصنف" style="width:100%; height:150px; object-fit:cover; border-radius:8px;">`;
-            } catch (error) {
-                console.error('[Image] Product compression failed:', error);
-                alert(error.message || 'تعذر ضغط الصورة. جرّب صورة أخرى.');
+            if (!file.type || !file.type.startsWith('image/')) {
+                alert('يرجى اختيار ملف صورة صالح.');
                 fileInput.value = '';
+                return;
             }
+            if (file.size > 15 * 1024 * 1024) {
+                alert('حجم الصورة الأصلية أكبر من 15 ميجابايت. اختر صورة أصغر.');
+                fileInput.value = '';
+                return;
+            }
+            const reader = new FileReader();
+            reader.onerror = () => {
+                alert('تعذر قراءة الصورة. حاول اختيار ملف آخر.');
+                fileInput.value = '';
+            };
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onerror = () => {
+                    alert('ملف الصورة غير صالح أو لا يمكن فتحه.');
+                    fileInput.value = '';
+                };
+                img.onload = () => {
+                    const maxDimension = 800;
+                    const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) {
+                        alert('تعذر تجهيز الصورة للضغط.');
+                        fileInput.value = '';
+                        return;
+                    }
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    let compressed = canvas.toDataURL('image/jpeg', 0.62);
+                    if (compressed.length > 280000) compressed = canvas.toDataURL('image/jpeg', 0.48);
+                    if (compressed.length > 350000) compressed = canvas.toDataURL('image/jpeg', 0.34);
+                    if (compressed.length > 350000) {
+                        alert('تعذر ضغط الصورة إلى الحجم المسموح. اختر صورة أصغر.');
+                        fileInput.value = '';
+                        return;
+                    }
+                    localItemImg = compressed;
+                    uploadPlaceholder.innerHTML = `<img src="${localItemImg}" style="width:100%; height:150px; object-fit:cover; border-radius:8px;">`;
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
         });
     }
 

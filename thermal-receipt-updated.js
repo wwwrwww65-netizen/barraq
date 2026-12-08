@@ -575,6 +575,9 @@ function buildThermalReceiptHTML(logoBase64, restName, restTax, restBranch, rest
 }
 
 // Export for use in pos.js
+if (typeof window !== 'undefined') {
+    window.MisterCasherReceipt = { printCustomerReceipt, buildThermalReceiptHTML, getReceiptFooterLine, escapeHtmlPrint };
+}
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = { printCustomerReceipt, buildThermalReceiptHTML, getReceiptFooterLine, escapeHtmlPrint };
 }

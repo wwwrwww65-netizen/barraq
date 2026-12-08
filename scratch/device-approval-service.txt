@@ -1,0 +1,144 @@
+
+async function listDeviceRequests(hubDeviceId, options = {}) {
+  const app = initialize(options);
+  if (!app) return { success: false, code: initError || 'admin_not_configured', requests: [] };
+  try {
+    const license = await resolveLicense(app.firestore(), hubDeviceId);
+    if (!license) return { success: false, code: 'restaurant_license_missing_or_inactive', requests: [] };
+    const snap = await app.firestore()
+      .collection('restaurants').doc(license.id)
+      .collection('deviceRequests')
+      .where('status', '==', 'pending')
+      .limit(100).get();
+    const requests = snap.docs.map(doc => {
+      const data = doc.data() || {};
+      return {
+        requestId: doc.id,
+        deviceId: String(data.deviceId || doc.id),
+        requestedByUid: String(data.requestedByUid || ''),
+        deviceName: String(data.deviceName || 'Unknown device'),
+        appVersion: String(data.appVersion || ''),
+        requestedAt: data.requestedAt && data.requestedAt.toDate
+          ? data.requestedAt.toDate().toISOString() : null
+      };
+    });
+    return { success: true, licenseDocId: license.id, requests };
+  } catch (_) {
+    return { success: false, code: 'device_request_list_failed', requests: [] };
+  }
+}
+
+async function approveDeviceRequest(hubDeviceId, requestId, reviewedByUid, options = {}) {
+  const app = initialize(options);
+  if (!app) return { success: false, code: initError || 'admin_not_configured' };
+  const safeRequestId = String(requestId || '').trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(safeRequestId)) return { success: false, code: 'device_request_id_invalid' };
+  try {
+    const db = app.firestore();
+    const license = await resolveLicense(db, hubDeviceId);
+    if (!license) return { success: false, code: 'restaurant_license_missing_or_inactive' };
+    const tenant = db.collection('restaurants').doc(license.id);
+    const requestRef = tenant.collection('deviceRequests').doc(safeRequestId);
+    const deviceRef = tenant.collection('devices').doc(safeRequestId);
+    const counterRef = tenant.collection('deviceCounters').doc('registration');
+    const licenseRef = db.collection('Licenses').doc(license.id);
+    let registeredCount = 0;
+    await db.runTransaction(async tx => {
+      const [requestSnap, deviceSnap, counterSnap, licenseSnap] = await Promise.all([
+        tx.get(requestRef), tx.get(deviceRef), tx.get(counterRef), tx.get(licenseRef)
+      ]);
+      if (!requestSnap.exists) throw new Error('device_request_not_found');
+      const request = requestSnap.data() || {};
+      if (request.status !== 'pending' || String(request.deviceId || '') !== safeRequestId) {
+        throw new Error('device_request_not_pending');
+      }
+      if (!licenseSnap.exists || !licenseIsUsable({ id: licenseSnap.id, ...licenseSnap.data() })) {
+        throw new Error('restaurant_license_missing_or_inactive');
+      }
+      const uid = String(request.requestedByUid || '');
+      if (!uid) throw new Error('device_request_identity_invalid');
+      const accountRef = db.collection(ROOT_ACCOUNT_COLLECTION).doc(uid);
+      const memberRef = tenant.collection('members').doc(uid);
+      const [accountSnap, memberSnap] = await Promise.all([tx.get(accountRef), tx.get(memberRef)]);
+      if (!accountSnap.exists || !memberSnap.exists
+        || accountSnap.data().status !== 'active'
+        || memberSnap.data().status !== 'active'
+        || accountSnap.data().licenseDocId !== license.id
+        || memberSnap.data().licenseDocId !== license.id) {
+        throw new Error('device_request_employee_inactive');
+      }
+      if (deviceSnap.exists) {
+        const existing = deviceSnap.data() || {};
+        if (!['approved', 'registered'].includes(String(existing.status || ''))) {
+          throw new Error('device_already_blocked');
+        }
+      } else {
+        const count = counterSnap.exists ? Number(counterSnap.data().registeredCount || 0) : 0;
+        const limit = Number(licenseSnap.data().allowedClients || 0);
+        if (count >= limit) throw new Error('device_limit_reached');
+        tx.create(deviceRef, {
+          registeredByUid: uid,
+          status: 'approved',
+          deviceName: String(request.deviceName || 'Desktop device').slice(0, 100),
+          appVersion: String(request.appVersion || '').slice(0, 32),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          approvedAt: admin.firestore.FieldValue.serverTimestamp(),
+          approvedByUid: String(reviewedByUid || '')
+        });
+        registeredCount = count + 1;
+        tx.set(counterRef, {
+          registeredCount,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          lastDeviceId: safeRequestId
+        }, { merge: true });
+      }
+      tx.update(requestRef, {
+        status: 'approved',
+        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+        reviewedByUid: String(reviewedByUid || '')
+      });
+    });
+    return { success: true, deviceId: safeRequestId, registeredCount };
+  } catch (error) {
+    const code = String(error && error.message || '');
+    return { success: false, code: [
+      'device_request_not_found', 'device_request_not_pending', 'device_request_identity_invalid',
+      'device_request_employee_inactive', 'device_already_blocked', 'device_limit_reached',
+      'restaurant_license_missing_or_inactive'
+    ].includes(code) ? code : 'device_request_approval_failed' };
+  }
+}
+
+async function rejectDeviceRequest(hubDeviceId, requestId, reviewedByUid, options = {}) {
+  const app = initialize(options);
+  if (!app) return { success: false, code: initError || 'admin_not_configured' };
+  const safeRequestId = String(requestId || '').trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(safeRequestId)) return { success: false, code: 'device_request_id_invalid' };
+  try {
+    const db = app.firestore();
+    const license = await resolveLicense(db, hubDeviceId);
+    if (!license) return { success: false, code: 'restaurant_license_missing_or_inactive' };
+    const tenant = db.collection('restaurants').doc(license.id);
+    const requestRef = tenant.collection('deviceRequests').doc(safeRequestId);
+    const historyRef = tenant.collection('deviceRequestHistory').doc();
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(requestRef);
+      if (!snap.exists) throw new Error('device_request_not_found');
+      const request = snap.data() || {};
+      if (request.status !== 'pending') throw new Error('device_request_not_pending');
+      tx.create(historyRef, {
+        ...request,
+        status: 'rejected',
+        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+        reviewedByUid: String(reviewedByUid || '')
+      });
+      tx.delete(requestRef);
+    });
+    return { success: true, requestId: safeRequestId };
+  } catch (error) {
+    const code = String(error && error.message || '');
+    return { success: false, code: ['device_request_not_found', 'device_request_not_pending'].includes(code)
+      ? code : 'device_request_rejection_failed' };
+  }
+}
+

@@ -90,7 +90,6 @@
                 
                 <div class="nav-group">
                     <p class="nav-label">شركات التوصيل</p>
-                    <a href="hungerstation.html" class="nav-item" id="nav-hs"><i class="ph ph-motorcycle"></i><span>هنقرستيشن</span></a>
                     <div id="dynamic-delivery-companies-nav"></div>
                 </div>
                 <div class="nav-group">
@@ -239,8 +238,28 @@
                             <i class="ph-fill ph-vault"></i>
                         </div>
                         <div class="kpi-details">
-                            <p class="kpi-title">الرصيد في الدرج</p>
+                            <p class="kpi-title">رصيد الكاش</p>
                             <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
+                        </div>
+                    </div>
+                    <div class="card kpi-card">
+                        <div class="kpi-icon purple">
+                            <i class="ph-fill ph-credit-card"></i>
+                        </div>
+                        <div class="kpi-details">
+                            <p class="kpi-title">دخل الشبكة</p>
+                            <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
+                            <p class="kpi-trend positive"><i class="ph ph-credit-card"></i> إجمالي التحصيل الإلكتروني قبل المصروفات</p>
+                        </div>
+                    </div>
+                    <div class="card kpi-card">
+                        <div class="kpi-icon green">
+                            <i class="ph-fill ph-money"></i>
+                        </div>
+                        <div class="kpi-details">
+                            <p class="kpi-title">دخل الكاش</p>
+                            <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
+                            <p class="kpi-trend"><i class="ph ph-wallet"></i> إجمالي التحصيل النقدي قبل المصروفات</p>
                         </div>
                     </div>
                     <div class="card kpi-card">
@@ -250,7 +269,7 @@
                         <div class="kpi-details">
                             <p class="kpi-title">رصيد الشبكة</p>
                             <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
-                            <p class="kpi-trend positive"><i class="ph ph-credit-card"></i> مدفوعات إلكترونية</p>
+                            <p class="kpi-trend"><i class="ph ph-credit-card"></i> دخل الشبكة بعد خصم مصروفات الشبكة</p>
                         </div>
                     </div>
                     <!-- Dynamic Delivery Company Cards (Injected via dashboard.js) -->
@@ -681,7 +700,8 @@
     <!-- Scripts -->
     <script src="node_modules/chart.js/dist/chart.umd.js"></script>
     <script src="currency-helper.js"></script>
-    <script src="script.js"></script>
+    <script src="thermal-receipt-updated.js"></script>
+<script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="payment-split.js"></script>
     <!-- Live Dashboard Injector -->

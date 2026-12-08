@@ -452,7 +452,8 @@ function setupGoogleDriveIpc(ipcMain, app, getDbPath) {
     }
 
     const sqlDb = require('./sql-database');
-    sqlDb.writeFull(payload.database);
+    const writeOk = sqlDb.writeFull(payload.database, { replaceAll: true });
+    if (!writeOk) return { success: false, error: 'restore_write_failed' };
 
     saveMeta(app, {
       ...meta,

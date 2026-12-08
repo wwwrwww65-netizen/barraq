@@ -7,3 +7,5 @@ package-lock.json
 database_backup_*.json
 google-oauth.json
 firebase-service-account.json
+
+dist*/

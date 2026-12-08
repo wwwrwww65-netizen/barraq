@@ -1,0 +1,17 @@
+'use strict';
+const fs = require('node:fs');
+const file = 'E:\\barraq\\main.js';
+let source = fs.readFileSync(file, 'utf8');
+const helper = fs.readFileSync('E:\\barraq\\scratch\\device-approval-main-helper.txt', 'utf8');
+const marker = "ipcMain.handle('firebase-auth-status', async () => {";
+if (!source.includes(marker)) throw new Error('Firebase auth IPC marker not found.');
+if (!source.includes('async function getFirebaseDeviceApprovalContext(')) source = source.replace(marker, helper + marker);
+const start = source.indexOf("ipcMain.handle('firebase-admin-list-device-requests'");
+const end = source.indexOf("ipcMain.handle('firebase-employee-sign-in'", start);
+if (start < 0 || end < 0) throw new Error('Device IPC range not found.');
+const newHandlers = "ipcMain.handle('firebase-admin-list-device-requests', async (event) => {\n  const context = await getFirebaseDeviceApprovalContext(event);\n  if (!context.success) return context;\n  return context.service.listDeviceRequests(context.hubDeviceId, context.options);\n});\n\nipcMain.handle('firebase-admin-approve-device', async (event, requestId) => {\n  const context = await getFirebaseDeviceApprovalContext(event);\n  if (!context.success) return context;\n  return context.service.approveDeviceRequest(context.hubDeviceId, requestId, context.managerUid, context.options);\n});\n\nipcMain.handle('firebase-admin-reject-device', async (event, requestId) => {\n  const context = await getFirebaseDeviceApprovalContext(event);\n  if (!context.success) return context;\n  return context.service.rejectDeviceRequest(context.hubDeviceId, requestId, context.managerUid, context.options);\n});\n\n";
+source = source.slice(0, start) + newHandlers + source.slice(end);
+source = source.replace("return { success: true, status: 'automatic_enrollment' };","return { success: true, status: 'approval_required' };");
+source = source.replace("return { success: false, code: 'manual_approval_removed' };","return { success: false, code: 'device_approval_is_requested_during_employee_login' };");
+fs.writeFileSync(file, source, 'utf8');
+console.log('Connected device request list/approve/reject IPC to trusted manager Admin SDK.');

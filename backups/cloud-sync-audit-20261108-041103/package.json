@@ -1,0 +1,83 @@
+{
+    "name": "baraaq",
+    "version": "1.0.33",
+    "main": "main.js",
+    "description": "Mister Casher Desktop â€” ظ†ط¸ط§ظ… ظ†ظ‚ط§ط· ط§ظ„ط¨ظٹط¹ ط§ظ„ظ…طھظƒط§ظ…ظ„ ظ„ظ„ظ…ط·ط§ط¹ظ… (Techier)",
+    "scripts": {
+        "test": "npm run test:unit",
+        "test:unit": "vitest run",
+        "test:unit:watch": "vitest",
+        "test:e2e": "playwright test",
+        "test:all": "npm run test:unit && npm run test:e2e",
+        "start": "electron .",
+        "start:sim-print": "electron . --simulate-thermal-print",
+        "start:sim-print-open": "electron . --simulate-thermal-print --simulate-thermal-print-open",
+        "test:print-sim": "electron scripts/print-sim-smoke.js",
+        "build": "electron-builder"
+    },
+    "keywords": [],
+    "author": "",
+    "license": "ISC",
+    "build": {
+        "appId": "com.mistercasher.pos",
+        "productName": "Mister Casher",
+        "compression": "store",
+        "asar": true,
+        "directories": {
+            "output": "dist"
+        },
+        "files": [
+            "**/*",
+            "!**/*.ts",
+            "!**/*.map",
+            "!.git/**/*",
+            "!dist/**/*",
+            "!node_modules/puppeteer/.local-chromium/**/*",
+            "!.wwebjs_auth/**/*",
+            "!.wwebjs_cache/**/*",
+            "!invoices/**/*",
+            "!tests/**/*",
+            "!test-results/**/*",
+            "!firebase-service-account.json",
+            "!firebase-service-account.example.json",
+            "!firebase-debug.log",
+            "!scripts/**/*",
+            "!admin-dashboard.html"
+        ],
+        "win": {
+            "target": "nsis",
+            "icon": "2222.png"
+        },
+        "nsis": {
+            "oneClick": false,
+            "allowToChangeInstallationDirectory": true,
+            "perMachine": true
+        }
+    },
+    "devDependencies": {
+        "@playwright/test": "^1.50.1",
+        "electron": "^41.0.3",
+        "electron-builder": "^26.8.1",
+        "playwright": "^1.50.1",
+        "vitest": "^3.0.5"
+    },
+    "dependencies": {
+        "@fontsource/cairo": "^5.2.7",
+        "@phosphor-icons/web": "^2.1.2",
+        "better-sqlite3": "^12.8.0",
+        "chart.js": "^4.5.1",
+        "firebase-admin": "^13.10.0",
+        "googleapis": "^169.0.0",
+        "html2canvas": "^1.4.1",
+        "qrcode": "^1.5.4",
+        "whatsapp-web.js": "^1.34.6",
+        "zatca-xml-js": "^0.1.9"
+    },
+    "allowScripts": {
+        "@firebase/util@1.15.1": true,
+        "protobufjs@7.6.5": true,
+        "better-sqlite3@12.11.1": true,
+        "electron@41.10.2": true,
+        "esbuild@0.28.1": true
+    }
+}

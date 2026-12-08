@@ -1,0 +1,16 @@
+
+async function getFirebaseDeviceApprovalContext(event) {
+  if (!mainWindow || !event || event.sender !== mainWindow.webContents) return { success: false, code: 'forbidden' };
+  const manager = await requireLocalSystemAdmin(event);
+  if (!manager) return { success: false, code: 'system_admin_required' };
+  const options = getFirebaseAdminOptions();
+  const hubDeviceId = licenseManager.cache.hubDeviceId || licenseManager.cache.deviceId || licenseManager.getPublicInfo().deviceId;
+  if (!hubDeviceId) return { success: false, code: 'device_id_unavailable' };
+  const service = require('./firebase-admin-service');
+  const status = service.getStatus(options);
+  if (!status.configured) return { success: false, code: status.reason || 'admin_not_configured' };
+  const managerAuth = await service.getAuthUidForUsername(manager.username, options);
+  if (!managerAuth.success) return managerAuth;
+  return { success: true, service, options, hubDeviceId, managerUid: managerAuth.uid };
+}
+

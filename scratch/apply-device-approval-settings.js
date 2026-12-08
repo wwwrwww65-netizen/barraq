@@ -1,0 +1,11 @@
+'use strict';
+const fs = require('node:fs');
+const file = 'E:\\barraq\\settings.js';
+const source = fs.readFileSync(file, 'utf8');
+const block = fs.readFileSync('E:\\barraq\\scratch\\device-approval-settings.js', 'utf8');
+if (source.includes("Firebase manager device approval")) throw new Error('Settings approval UI logic already exists.');
+const marker = '\n});';
+const at = source.lastIndexOf(marker);
+if (at < 0) throw new Error('Settings DOM-ready closure not found; no changes made.');
+fs.writeFileSync(file, source.slice(0, at) + '\n' + block + source.slice(at), 'utf8');
+console.log('Added manager-only device approval list and actions to Settings.');

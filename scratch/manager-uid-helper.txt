@@ -1,0 +1,13 @@
+
+async function getAuthUidForUsername(username, options = {}) {
+  const app = initialize(options);
+  if (!app) return { success: false, code: initError || 'admin_not_configured' };
+  try {
+    const user = await app.auth().getUserByEmail(usernameToAuthEmail(username));
+    return { success: true, uid: user.uid };
+  } catch (error) {
+    return { success: false, code: error && error.code === 'auth/user-not-found'
+      ? 'manager_firebase_account_missing' : 'manager_uid_lookup_failed' };
+  }
+}
+

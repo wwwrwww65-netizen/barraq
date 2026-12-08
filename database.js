@@ -105,6 +105,16 @@ function buildLineDeductions(db, lineItem, warehouseId, orderId = '') {
     const findInv = (invName, invSku = '') => {
         const cleanName = (invName || "").trim();
         const cleanSku = (invSku || "").trim();
+
+        // A selected warehouse is authoritative; never silently deduct elsewhere.
+        if (useWh) {
+            const match = (db.inventory || []).find((inv) =>
+                (inv.warehouseId || 'main') === warehouseId &&
+                ((cleanSku && (inv.sku || '').trim() === cleanSku) ||
+                 (cleanName && (inv.name || '').trim() === cleanName))
+            );
+            return match || null;
+        }
         
         // POS deduction priority: Restaurant (Kitchen) -> Beverages -> Main
         const priorities = ['restaurant', 'beverages', 'main'];
@@ -128,19 +138,6 @@ function buildLineDeductions(db, lineItem, warehouseId, orderId = '') {
         }
 
         // 3. Fallback to requested wh or any match (SKU first, then Name)
-        if (useWh) {
-            if (cleanSku) {
-                const skuMatch = (db.inventory || []).find(
-                    (inv) => (inv.sku || "").trim() === cleanSku && (inv.warehouseId || 'main') === warehouseId
-                );
-                if (skuMatch) return skuMatch;
-            }
-            const nameMatch = (db.inventory || []).find(
-                (inv) => (inv.name || "").trim() === cleanName && (inv.warehouseId || 'main') === warehouseId
-            );
-            if (nameMatch) return nameMatch;
-        }
-
         // Final fallback: any restaurant match or any general match
         const resMatch = (db.inventory || []).find((inv) => (
             (cleanSku && (inv.sku || "").trim() === cleanSku) || 

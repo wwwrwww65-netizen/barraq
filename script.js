@@ -1,17 +1,62 @@
 // ملف الأداء الموحّد — يجب أن يُحمَّل قبل أي منطق ثقيل
-try {
-    require('./perf-profile.js');
-} catch (e) {
-    console.warn('[MC_PERF] perf-profile load failed:', e && e.message);
+function loadLocalRendererHelper(fileName) {
+    if (document.querySelector('script[data-mc-helper="' + fileName + '"]')) return;
+    const helper = document.createElement('script');
+    helper.dataset.mcHelper = fileName;
+    helper.src = fileName;
+    helper.async = false;
+    document.head.appendChild(helper);
 }
+loadLocalRendererHelper('perf-profile.js');
+loadLocalRendererHelper('page-lifecycle.js');
+
 try {
-    require('./page-lifecycle.js');
-} catch (e) {
-    console.warn('[MC Lifecycle] load failed:', e && e.message);
-}
+    const { ipcRenderer } = require('electron');
+    ipcRenderer.on('db-file-updated', async () => {
+        try {
+            const cloudSettings = await ipcRenderer.invoke('db-read-restaurant-settings');
+            if (!cloudSettings || typeof cloudSettings !== 'object') return;
+            const nextValue = JSON.stringify(cloudSettings);
+            if (localStorage.getItem('restaurant_settings') === nextValue) return;
+            window._networkSyncing = true;
+            try { localStorage.setItem('restaurant_settings', nextValue); }
+            finally { window._networkSyncing = false; }
+            if (typeof window.syncGlobalSettings === 'function') window.syncGlobalSettings();
+        } catch (_) {}
+    });
+} catch (_) {}
+
 // تعطيل التنقّل السريع — كان يفتح الصفحات بدون CSS/تنسيقات مضمّنة
 try {
     localStorage.setItem('mc_fast_nav', 'off');
+    const rolesRaw = localStorage.getItem('system_roles');
+    if (rolesRaw) {
+        const roles = JSON.parse(rolesRaw);
+        let changed = false;
+        for (const role of roles) {
+            if (role && ('password' in role || 'passwordHash' in role)) {
+                delete role.password;
+                delete role.passwordHash;
+                changed = true;
+            }
+        }
+        if (changed) localStorage.setItem('system_roles', JSON.stringify(roles));
+    }
+    const legacyRaw = localStorage.getItem('pos_database');
+    if (legacyRaw) {
+        const legacyDb = JSON.parse(legacyRaw);
+        if (Array.isArray(legacyDb.employees)) {
+            let changed = false;
+            for (const employee of legacyDb.employees) {
+                if (employee && ('password' in employee || 'passwordHash' in employee)) {
+                    delete employee.password;
+                    delete employee.passwordHash;
+                    changed = true;
+                }
+            }
+            if (changed) localStorage.setItem('pos_database', JSON.stringify(legacyDb));
+        }
+    }
 } catch (_) {}
 
 // --- Modern Dialogs Injection ---
@@ -32,19 +77,23 @@ const _isPublicAuthPage =
 if (!_isPublicAuthPage) {
     const cUserRaw = localStorage.getItem('currentUser');
     if (!cUserRaw) {
+        window.location.href = 'login.html';
+    } else {
         (async () => {
             try {
                 const { ipcRenderer } = require('electron');
                 const access = await ipcRenderer.invoke('license-evaluate-access');
-                if (!access.ok) {
-                    const lock = access.lock ? '?lock=' + encodeURIComponent(access.lock) : '';
-                    window.location.href = 'activation.html' + lock;
-                    return;
+                if (access.ok) return;
+                const cloud = await ipcRenderer.invoke('firebase-auth-status');
+                if (!(cloud && cloud.signedIn && localStorage.getItem('cloudEmployeeSession') === '1')) {
+                    localStorage.removeItem('currentUser');
+                    localStorage.removeItem('cloudEmployeeSession');
+                    window.location.href = 'login.html';
                 }
-            } catch (_) {}
-            window.location.href = 'login.html';
+            } catch (_) {
+                window.location.href = 'login.html';
+            }
         })();
-    } else {
         try {
             (function migrateFatoraPerm() {
                 try {
@@ -111,15 +160,12 @@ if (!_isPublicAuthPage) {
 
             // 1. الحماية الصارمة للمسارات (Route Guard)
             if (currentPageKey) {
-                if (cUser.cloudRole !== 'manager') {
+                if (cUser.role !== 'المدير العام') {
                     const systemRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
-                    const localRole = systemRoles.find(r => r.name === cUser.role);
-                    const rolePerms = cUser.cloudRole === 'employee' && cUser.permissions
-                        ? cUser.permissions
-                        : (localRole && localRole.perms);
+                    const myRole = systemRoles.find(r => r.name === cUser.role);
                     const requiredPerm = pageMap[currentPageKey];
 
-                    if (requiredPerm === 'sys_admin' || !rolePerms || rolePerms[requiredPerm] !== true) {
+                    if (!myRole || !myRole.perms || myRole.perms[requiredPerm] !== true) {
                         alert('📛 تنبيه أمني: حسابك لا يملك صلاحية الدخول لهذه الشاشة. يرجى مراجعة الإدارة.');
                         if (!path.endsWith('index.html')) {
                             window.location.href = 'index.html';
@@ -132,14 +178,11 @@ if (!_isPublicAuthPage) {
 
             // 2. وظيفة إخفاء العناصر غير المصرح بها من الواجهة (UI Filtering)
             window.syncGlobalPermissionsUI = function() {
-                if (cUser.cloudRole === 'manager') return; // المدير المعتمد يرى كل شيء
+                if (cUser.role === 'المدير العام') return; // المدير يرى كل شيء
 
                 const systemRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
-                const localRole = systemRoles.find(r => r.name === cUser.role);
-                const rolePerms = cUser.cloudRole === 'employee' && cUser.permissions
-                    ? cUser.permissions
-                    : (localRole && localRole.perms);
-                if (!rolePerms) return;
+                const myRole = systemRoles.find(r => r.name === cUser.role);
+                if (!myRole || !myRole.perms) return;
 
                 // فحص كل الروابط في الصفحة (Sidebar + Dashboard Buttons)
                 const links = document.querySelectorAll('a[href]');
@@ -149,7 +192,7 @@ if (!_isPublicAuthPage) {
                     
                     if (targetPage) {
                         const requiredPerm = pageMap[targetPage];
-                        if (requiredPerm === 'sys_admin' || rolePerms[requiredPerm] !== true) {
+                        if (myRole.perms[requiredPerm] !== true) {
                             // إخفاء العنصر تماماً
                             link.style.display = 'none';
                             
@@ -363,7 +406,14 @@ try {
         }
     });
 
-    ipcRenderer.on('license-killed', () => {
+    ipcRenderer.on('license-killed', async () => {
+        if (window.location.pathname.includes('login.html')) return;
+        try {
+            const cloud = await ipcRenderer.invoke('firebase-auth-status');
+            if (cloud && cloud.signedIn && localStorage.getItem('cloudEmployeeSession') === '1') return;
+        } catch (_) {}
+        localStorage.removeItem('currentUser');
+        localStorage.removeItem('cloudEmployeeSession');
         window.location.href = 'activation.html?lock=blocked';
     });
 
@@ -995,6 +1045,10 @@ window.syncGlobalSettings = function() {
     if (saved) {
         try {
             const data = JSON.parse(saved);
+            try {
+                const { ipcRenderer } = require('electron');
+                ipcRenderer.invoke('firebase-sync-restaurant-settings', data).catch(() => {});
+            } catch (_) {}
 
             // تحديد شعار العرض: إذا كان الشعار base64 أو مسار مختلف عن الافتراضي → مطعم
             const logoSrc = (data.logo && data.logo !== '2222.png' && data.logo !== '1(1).png')
@@ -1271,8 +1325,8 @@ window.syncGlobalSettings = function() {
         const knownUsers = [];
 
         // 1. المدير الرئيسي
-        const adminUser = currentUser?.authUsername || localStorage.getItem('admin_username') || 'admin';
-        knownUsers.push({ username: adminUser, display: currentUser?.name || 'المدير العام', role: 'المدير العام' });
+        const adminUser = localStorage.getItem('admin_username') || '';
+        knownUsers.push({ username: adminUser, display: 'المدير العام System Admin', role: 'المدير العام' });
 
         // 2. الموظفون من system_roles
         try {
@@ -1296,7 +1350,7 @@ window.syncGlobalSettings = function() {
         } catch(e) {}
 
         // فلتر: استبعاد المستخدم الحالي
-        const currentUsername = currentUser?.authUsername || currentUser?.username || '';
+        const currentUsername = currentUser?.username || '';
         const others = knownUsers.filter(u =>
             u.username !== currentUsername &&
             u.display  !== currentUsername

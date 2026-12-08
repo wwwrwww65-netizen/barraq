@@ -1,0 +1,35 @@
+
+async function requestDeviceApproval(tenantId, deviceId, details = {}) {
+  const requestPath = 'restaurants/' + tenantId + '/deviceRequests/' + deviceId;
+  const existing = await firestoreGet(requestPath);
+  if (existing.success) {
+    const status = String(str(fieldsOf(existing.data), 'status') || '');
+    return status === 'pending'
+      ? { success: false, code: 'device_approval_pending' }
+      : { success: false, code: 'device_request_already_exists' };
+  }
+  if (existing.code !== 'not_found') return existing;
+  const fields = {
+    deviceId: { stringValue: deviceId },
+    requestedByUid: { stringValue: currentSession.uid },
+    deviceName: { stringValue: String(details.deviceName || 'Desktop device').slice(0, 100) },
+    appVersion: { stringValue: String(details.appVersion || '').slice(0, 32) },
+    status: { stringValue: 'pending' },
+    requestedAt: { timestampValue: new Date().toISOString() }
+  };
+  const url = baseUrl() + '/restaurants/' + encodeURIComponent(tenantId)
+    + '/deviceRequests?documentId=' + encodeURIComponent(deviceId);
+  const { response, body } = await authFetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + currentSession.idToken },
+    body: JSON.stringify({ fields })
+  });
+  if (response.ok) return { success: false, code: 'device_approval_pending' };
+  const status = body && body.error && body.error.status;
+  if (status === 'ALREADY_EXISTS' || response.status === 409) {
+    return { success: false, code: 'device_approval_pending' };
+  }
+  return { success: false, code: status === 'PERMISSION_DENIED'
+    ? 'device_request_denied' : 'device_request_failed' };
+}
+

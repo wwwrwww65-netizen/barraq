@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <script>
@@ -388,7 +388,6 @@
                 
                 <div class="nav-group">
                     <p class="nav-label">شركات التوصيل</p>
-                    <a href="hungerstation.html" class="nav-item" id="nav-hs"><i class="ph ph-motorcycle"></i><span>هنقرستيشن</span></a>
                     <div id="dynamic-delivery-companies-nav"></div>
                 </div>
                 <div class="nav-group">
@@ -657,19 +656,14 @@
 
             if (!cv || !nv || !cof) return showErr('الرجاء تعبئة جميع الحقول!');
 
-            const truePwd = localStorage.getItem('admin_pwd') || '123456';
+            const truePwd = localStorage.getItem('admin_pwd') || '';
             if (cv !== truePwd) return showErr('كلمة المرور الحالية غير صحيحة.');
             if (nv !== cof) return showErr('كلمة المرور الجديدة غير متطابقة.');
             if (nv.length < 5) return showErr('كلمة المرور قصيرة جداً. يجب 5 رموز على الأقل.');
 
             localStorage.setItem('admin_pwd', nv);
 
-            // Also update in system_roles if exists
-            try {
-                const roles = JSON.parse(localStorage.getItem('system_roles') || '[]');
-                const idx = roles.findIndex(r => r.username === cUser.username);
-                if (idx !== -1) { roles[idx].password = nv; localStorage.setItem('system_roles', JSON.stringify(roles)); }
-            } catch(e) {}
+            // Credentials are not copied into the renderer-side role cache.
 
             document.getElementById('cur-pwd').value = '';
             newPInput.value = '';
