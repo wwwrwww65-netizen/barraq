@@ -804,3 +804,49 @@ body.light-theme .promotions-header .eyebrow i {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* ── Permissions Layout Helpers (Read-Only / Edit-Only Modes) ────────────── */
+.promotion-layout.promo-list-only {
+    grid-template-columns: 1fr !important;
+}
+
+.promotion-layout[hidden],
+.promotion-stats[hidden],
+.promotion-form-panel[hidden] {
+    display: none !important;
+}
+
+.promo-perm-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    margin-bottom: 14px;
+    border-radius: 12px;
+    background: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    color: #93c5fd;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+.promo-perm-banner[hidden] {
+    display: none !important;
+}
+
+.promo-perm-banner i {
+    font-size: 18px;
+    color: #60a5fa;
+    flex-shrink: 0;
+}
+
+body.light-theme .promo-perm-banner {
+    background: #eff6ff !important;
+    border-color: rgba(37, 99, 235, 0.25) !important;
+    color: #1d4ed8 !important;
+}
+
+body.light-theme .promo-perm-banner i {
+    color: #2563eb !important;
+}

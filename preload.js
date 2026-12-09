@@ -9,7 +9,7 @@ const allowedChannels = new Set([
   'db-get-orders-all','db-get-products','db-get-promotions','db-save-promotion','db-delete-promotion','db-read','db-read-day-closure-detail',
   'db-read-day-closures','db-read-full','db-read-slice','db-read-ui','db-save-category',
   'db-save-inventory','db-save-order','db-save-product','db-update-order','db-write-full',
-  'export-pdf','get-db-path','get-hostname','get-printers','google-drive-auth-start',
+  'export-pdf','export-html-pdf','get-db-path','get-hostname','get-printers','google-drive-auth-start',
   'google-drive-auto-backup','google-drive-backup','google-drive-disconnect','google-drive-get-auto',
   'google-drive-restore','google-drive-save-auto','google-drive-status','lan-broadcast-presence',
   'lan-factory-reset-clear-localstorage','lan-peer-seen','lan-sync-hub-ip','license-check-status',
@@ -94,6 +94,7 @@ const api = Object.freeze({
   getInventory: () => ipcRenderer.invoke('db-get-inventory'),
   saveInventoryItem: (item) => ipcRenderer.invoke('db-save-inventory', item),
   printReceipt: (html) => ipcRenderer.invoke('print-receipt', html),
+  exportHtmlToPdf: (payload) => ipcRenderer.invoke('export-html-pdf', payload),
   readLocalImage: (filePath) => ipcRenderer.invoke('safe-app-image-read', String(filePath || '')),
   joinRestaurantOverLan: (data) => ipcRenderer.invoke('lan-join-restaurant', data)
 });

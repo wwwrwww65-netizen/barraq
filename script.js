@@ -82,12 +82,27 @@ if (!_isPublicAuthPage) {
                     if (!raw) return;
                     const roles = JSON.parse(raw);
                     let changed = false;
+                    const promoKeys = [
+                        'promotions_access', 'promotions_create', 'promotions_edit',
+                        'promotions_toggle', 'promotions_delete'
+                    ];
                     roles.forEach((r) => {
                         if (!r.perms) r.perms = {};
                         if (r.perms.fatora_access === undefined) {
                             r.perms.fatora_access = r.perms.hr_manage === true;
                             changed = true;
                         }
+                        const isSuperRole = typeof r.name === 'string' && (
+                            r.name === 'المدير العام' ||
+                            r.name.includes('Super Admin') ||
+                            r.name.includes('المدير العام')
+                        );
+                        promoKeys.forEach((pk) => {
+                            if (r.perms[pk] === undefined) {
+                                r.perms[pk] = isSuperRole;
+                                changed = true;
+                            }
+                        });
                     });
                     if (changed) localStorage.setItem('system_roles', JSON.stringify(roles));
                 } catch (_) { /* ignore */ }
@@ -103,6 +118,7 @@ if (!_isPublicAuthPage) {
                 'customers.html':     'sales_access',
                 'orders.html':        'sales_access',
                 'cashier-report.html': 'sales_access',
+                'promotions.html':    'promotions_access',
 
                 // الأصناف والمنيو
                 'menu.html':          'menu_manage',
@@ -135,6 +151,18 @@ if (!_isPublicAuthPage) {
                 'permissions.html':   'sys_admin',
             };
 
+            const hasPagePermission = (perms, requiredPerm) => {
+                if (!perms || typeof perms !== 'object') return false;
+                if (perms[requiredPerm] === true) return true;
+                if (requiredPerm === 'promotions_access') {
+                    return perms.promotions_create === true ||
+                        perms.promotions_edit === true ||
+                        perms.promotions_toggle === true ||
+                        perms.promotions_delete === true;
+                }
+                return false;
+            };
+
             const cUser = JSON.parse(cUserRaw);
             const path = window.location.pathname;
             const currentPageKey = Object.keys(pageMap).find(p => path.endsWith(p));
@@ -146,7 +174,7 @@ if (!_isPublicAuthPage) {
                     const myRole = systemRoles.find(r => r.name === cUser.role);
                     const requiredPerm = pageMap[currentPageKey];
 
-                    if (!myRole || !myRole.perms || myRole.perms[requiredPerm] !== true) {
+                    if (!myRole || !hasPagePermission(myRole.perms, requiredPerm)) {
                         alert('📛 تنبيه أمني: حسابك لا يملك صلاحية الدخول لهذه الشاشة. يرجى مراجعة الإدارة.');
                         if (!path.endsWith('index.html')) {
                             window.location.href = 'index.html';
@@ -173,7 +201,7 @@ if (!_isPublicAuthPage) {
                     
                     if (targetPage) {
                         const requiredPerm = pageMap[targetPage];
-                        if (myRole.perms[requiredPerm] !== true) {
+                        if (!hasPagePermission(myRole.perms, requiredPerm)) {
                             // إخفاء العنصر تماماً
                             link.style.display = 'none';
                             

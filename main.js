@@ -1171,6 +1171,215 @@ function setupNetworkSync() {
     }
   });
 
+  // ── Cached embedded Cairo Arabic/Latin fonts for pixel-perfect offline A4 PDF exports ──
+  let cachedCairoPdfFontCss = null;
+  function getEmbeddedCairoPdfFontCss() {
+    if (cachedCairoPdfFontCss !== null) return cachedCairoPdfFontCss;
+    const weights = [400, 600, 700, 800];
+    const subsets = [
+      {
+        key: 'arabic',
+        range: 'U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC',
+      },
+      {
+        key: 'latin',
+        range: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD',
+      },
+    ];
+    const fontsDir = path.join(__dirname, 'node_modules', '@fontsource', 'cairo', 'files');
+    const rules = [];
+    for (const weight of weights) {
+      for (const subset of subsets) {
+        const fontFile = path.join(fontsDir, `cairo-${subset.key}-${weight}-normal.woff2`);
+        try {
+          if (fs.existsSync(fontFile)) {
+            const b64 = fs.readFileSync(fontFile).toString('base64');
+            rules.push(
+              `@font-face{font-family:'Cairo';font-style:normal;font-weight:${weight};font-display:block;src:url('data:font/woff2;base64,${b64}') format('woff2');unicode-range:${subset.range};}`
+            );
+          }
+        } catch (fontErr) {
+          console.warn('[PDF] Could not embed font file:', fontFile, fontErr.message);
+        }
+      }
+    }
+    cachedCairoPdfFontCss = rules.join('\n');
+    return cachedCairoPdfFontCss;
+  }
+
+  function sanitizePdfFilename(rawName) {
+    let clean = String(rawName || 'report.pdf')
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+      .replace(/\s+/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^[._]+|[._]+$/g, '')
+      .slice(0, 140);
+    if (!clean) clean = 'report';
+    if (!clean.toLowerCase().endsWith('.pdf')) clean += '.pdf';
+    return clean;
+  }
+
+  function escapePdfTemplateText(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // Handle dedicated HTML-to-A4 PDF export in an isolated hidden BrowserWindow
+  ipcMain.handle('export-html-pdf', async (event, payload) => {
+    let pdfWin = null;
+    let tmpFile = null;
+    try {
+      const html = payload && typeof payload.html === 'string' ? payload.html : '';
+      if (!html.trim()) {
+        return { success: false, error: 'محتوى التقرير فارغ ولا يمكن تصديره.' };
+      }
+
+      const safeFilename = sanitizePdfFilename(payload && payload.filename ? payload.filename : 'تقرير_اقفال_اليوم.pdf');
+      const isLandscape = Boolean(payload && payload.landscape);
+      const footerLeftText = escapePdfTemplateText(
+        payload && payload.footerLeftText ? payload.footerLeftText : 'تقرير رسمي صادر من النظام'
+      );
+
+      const ownerWin = BrowserWindow.fromWebContents(event.sender) || undefined;
+      const saveResult = await dialog.showSaveDialog(ownerWin, {
+        title: 'حفظ التقرير كـ PDF',
+        defaultPath: safeFilename,
+        filters: [{ name: 'ملف PDF', extensions: ['pdf'] }],
+      });
+
+      if (saveResult.canceled || !saveResult.filePath) {
+        return { success: false, cancel: true };
+      }
+
+      const fontCss = getEmbeddedCairoPdfFontCss();
+      let finalHtml = html;
+      if (fontCss) {
+        const fontStyleTag = `<style id="embedded-cairo-fonts">${fontCss}</style>`;
+        if (/<\/head>/i.test(finalHtml)) {
+          finalHtml = finalHtml.replace(/<\/head>/i, `${fontStyleTag}\n</head>`);
+        } else {
+          finalHtml = `${fontStyleTag}\n${finalHtml}`;
+        }
+      }
+
+      tmpFile = path.join(
+        app.getPath('temp'),
+        `mister-smart-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 9)}.html`
+      );
+      await fs.promises.writeFile(tmpFile, finalHtml, 'utf8');
+
+      pdfWin = new BrowserWindow({
+        show: false,
+        width: isLandscape ? 1123 : 794,
+        height: isLandscape ? 794 : 1123,
+        backgroundColor: '#ffffff',
+        frame: false,
+        skipTaskbar: true,
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+          backgroundThrottling: false,
+        },
+      });
+
+      await new Promise((resolve, reject) => {
+        let done = false;
+        const timer = setTimeout(() => {
+          if (done) return;
+          done = true;
+          reject(new Error('انتهت مهلة تجهيز ملف الـ PDF.'));
+        }, 25000);
+
+        const cleanupListeners = () => {
+          clearTimeout(timer);
+        };
+
+        pdfWin.webContents.once('did-finish-load', () => {
+          if (done) return;
+          done = true;
+          cleanupListeners();
+          resolve();
+        });
+
+        pdfWin.webContents.once('did-fail-load', (_e, code, desc) => {
+          if (done) return;
+          done = true;
+          cleanupListeners();
+          reject(new Error(desc || `فشل تحميل التقرير (${code})`));
+        });
+
+        pdfWin.loadFile(tmpFile).catch((loadErr) => {
+          if (done) return;
+          done = true;
+          cleanupListeners();
+          reject(loadErr);
+        });
+      });
+
+      await pdfWin.webContents.executeJavaScript(`(async () => {
+        try { await document.fonts.ready; } catch (_) {}
+        const imgs = Array.from(document.images || []);
+        await Promise.all(imgs.map((img) => {
+          if (img.complete) return Promise.resolve();
+          return new Promise((res) => {
+            img.addEventListener('load', res, { once: true });
+            img.addEventListener('error', res, { once: true });
+            setTimeout(res, 2500);
+          });
+        }));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      })();`);
+
+      const footerTemplate = `
+        <div style="-webkit-print-color-adjust:exact; print-color-adjust:exact; box-sizing:border-box; width:100%; padding:0 26px; font-family:'Segoe UI',Tahoma,Arial,sans-serif; font-size:8.5px; color:#64748b; direction:rtl;">
+          <div style="width:100%; padding-top:5px; border-top:0.75px solid #cbd5e1; display:flex; justify-content:space-between; align-items:center;">
+            <span>${footerLeftText}</span>
+            <span style="font-weight:600; color:#475569;">صفحة <span class="pageNumber"></span> من <span class="totalPages"></span></span>
+          </div>
+        </div>
+      `;
+
+      const pdfData = await pdfWin.webContents.printToPDF({
+        printBackground: true,
+        landscape: isLandscape,
+        pageSize: 'A4',
+        preferCSSPageSize: false,
+        margins: {
+          marginType: 'custom',
+          top: 0.36,
+          bottom: 0.52,
+          left: 0.36,
+          right: 0.36,
+        },
+        displayHeaderFooter: true,
+        headerTemplate: '<div style="font-size:1px;"></div>',
+        footerTemplate,
+      });
+
+      await fs.promises.writeFile(saveResult.filePath, pdfData);
+      return { success: true, path: saveResult.filePath };
+    } catch (e) {
+      console.error('HTML PDF export failed:', e);
+      const isFileLocked = e && (e.code === 'EBUSY' || e.code === 'EACCES' || e.code === 'EPERM');
+      const errMsg = isFileLocked
+        ? 'الملف مفتوح حالياً في برنامج آخر أو لا توجد صلاحية للكتابة. يرجى إغلاقه أو اختيار اسم آخر.'
+        : (e && e.message ? e.message : String(e));
+      return { success: false, error: errMsg };
+    } finally {
+      try {
+        if (pdfWin && !pdfWin.isDestroyed()) pdfWin.destroy();
+      } catch (_) {}
+      pdfWin = null;
+      try {
+        if (tmpFile && fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      } catch (_) {}
+    }
+  });
+
   ipcMain.handle('get-instance-id', () => myInstanceId);
   ipcMain.handle('get-local-ip', () => getLocalIP());
   ipcMain.handle('get-hostname', () => os.hostname());

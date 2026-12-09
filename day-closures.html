@@ -159,6 +159,11 @@
         .closure-tag-blue { background: rgba(96,165,250,0.15); color: #60a5fa; }
         .closure-tag-purple { background: rgba(167,139,250,0.15); color: #a78bfa; }
         
+        .action-btn-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
         .action-btn { 
             background: rgba(16, 185, 129, 0.1); 
             border: 1px solid rgba(16, 185, 129, 0.2); 
@@ -177,6 +182,66 @@
             color: white; 
             transform: scale(1.05); 
             box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+        }
+        .action-btn-pdf {
+            background: rgba(225, 29, 72, 0.12);
+            border: 1px solid rgba(225, 29, 72, 0.28);
+            color: #f43f5e;
+        }
+        body.light-theme .action-btn-pdf,
+        html[data-theme='light'] .action-btn-pdf {
+            color: #e11d48;
+            background: rgba(225, 29, 72, 0.08);
+            border-color: rgba(225, 29, 72, 0.25);
+        }
+        .action-btn-pdf:hover {
+            background: #e11d48 !important;
+            border-color: #e11d48 !important;
+            color: #ffffff !important;
+            box-shadow: 0 0 12px rgba(225, 29, 72, 0.4);
+        }
+        .action-btn-pdf:hover i {
+            color: #ffffff !important;
+        }
+        .action-btn-pdf:disabled {
+            opacity: 0.55;
+            cursor: wait;
+            transform: none;
+        }
+        .page-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .btn-header-pdf {
+            background: linear-gradient(135deg, #e11d48, #be123c) !important;
+            border: 1px solid rgba(251, 113, 133, 0.4) !important;
+            color: #ffffff !important;
+            padding: 10px 18px;
+            border-radius: 10px;
+            font-weight: 700;
+            font-family: 'Cairo', sans-serif;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            box-shadow: 0 6px 16px rgba(225, 29, 72, 0.28);
+            transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+        }
+        .btn-header-pdf i {
+            color: #ffffff !important;
+            font-size: 17px;
+        }
+        .btn-header-pdf:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 10px 22px rgba(225, 29, 72, 0.42);
+        }
+        .btn-header-pdf:disabled {
+            opacity: 0.65;
+            cursor: wait;
+            transform: none;
         }
         
         .user-avatar { 
@@ -206,7 +271,7 @@
             background: var(--bg-card, #121824);
             border: 1px solid var(--border-color, rgba(255,255,255,0.08));
             border-radius: 16px;
-            width: 580px;
+            width: 640px;
             max-width: 95%;
             display: flex; flex-direction: column;
             box-shadow: 0 20px 50px rgba(0,0,0,0.6);
@@ -258,11 +323,17 @@
             padding: 18px 24px;
             background: rgba(255,255,255,0.02);
             border-top: 1px solid var(--border-color, rgba(255,255,255,0.08));
-            display: flex; gap: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
         }
-        .shift-modal-actions button { flex: 1; padding: 12px; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; cursor:pointer; border-radius: 10px; font-family: 'Cairo', sans-serif; transition: all 0.2s; }
+        .shift-modal-actions button { flex: 1 1 130px; padding: 12px; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; cursor:pointer; border-radius: 10px; font-family: 'Cairo', sans-serif; transition: all 0.2s; white-space: nowrap; }
         .btn-outline-modal { background: transparent; border: 1px solid var(--border-color, rgba(255,255,255,0.15)); color: var(--text-primary, #f1f5f9); }
         .btn-outline-modal:hover { background: rgba(255,255,255,0.05); }
+        .btn-pdf-modal { background: linear-gradient(135deg, #e11d48, #be123c) !important; border: none !important; color: #ffffff !important; box-shadow: 0 6px 14px rgba(225, 29, 72, 0.28); }
+        .btn-pdf-modal i { color: #ffffff !important; font-size: 17px; }
+        .btn-pdf-modal:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(225, 29, 72, 0.42); }
+        .btn-pdf-modal:disabled { opacity: 0.65; cursor: wait; transform: none; }
         .btn-print-modal { background: #10b981; border: none; color: #fff; }
         .btn-print-modal:hover { background: #059669; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(16,185,129,0.3); }
 
@@ -350,9 +421,14 @@
                 <div class="page-title">سجلات <span>الاقفال اليومي</span></div>
                 <p style="color:var(--text-muted,#64748b); margin:4px 0 0; font-size:13px;">تاريخ إقفال الأيام الكاملة، الورديات، وتفاصيل المبيعات التاريخية</p>
             </div>
-            <button onclick="window.print()" class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary); padding:10px 18px; border-radius:10px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:8px; font-size:14px; background:transparent;">
-                <i class="ph ph-printer"></i> طباعة هذه الصفحة
-            </button>
+            <div class="page-header-actions">
+                <button type="button" id="btn-export-closures-list-pdf" onclick="exportFilteredClosuresPDF()" class="btn-header-pdf">
+                    <i class="ph-fill ph-file-pdf"></i> تصدير السجل PDF
+                </button>
+                <button type="button" onclick="window.print()" class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary); padding:10px 18px; border-radius:10px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:8px; font-size:14px; background:transparent;">
+                    <i class="ph ph-printer"></i> طباعة هذه الصفحة
+                </button>
+            </div>
         </div>
 
         <!-- Filters Bar -->
@@ -424,7 +500,7 @@
                             <th>الطلبات</th>
                             <th>إجمالي المبيعات</th>
                             <th>رصيد الدرج</th>
-                            <th>عرض</th>
+                            <th>إجراءات</th>
                         </tr>
                     </thead>
                     <tbody id="closures-tbody">
@@ -533,8 +609,9 @@
         </div>
 
         <div class="shift-modal-actions">
-            <button class="btn btn-outline-modal" onclick="closeDayCloseDetailModal()">رجوع</button>
-            <button class="btn-print-modal" onclick="printDayReportHistorical()"><i class="ph ph-printer"></i> طباعة إقفال اليوم</button>
+            <button type="button" class="btn btn-outline-modal" onclick="closeDayCloseDetailModal()">رجوع</button>
+            <button type="button" id="btn-export-historical-day-pdf" class="btn-pdf-modal" onclick="exportDayReportHistoricalPDF()"><i class="ph-fill ph-file-pdf"></i> تصدير PDF</button>
+            <button type="button" class="btn-print-modal" onclick="printDayReportHistorical()"><i class="ph ph-printer"></i> طباعة إقفال اليوم</button>
         </div>
     </div>
 </div>
@@ -543,6 +620,7 @@
 <script src="thermal-receipt-updated.js"></script>
 <script src="script.js"></script>
 <script src="db-helper.js"></script>
+<script src="day-close-pdf.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', async () => {
     // تطبيق كلاس الثيم على body لتعمل قواعد styles.css
@@ -571,6 +649,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     let allClosures = [];
+    let lastFilteredClosures = [];
     let selectedClosure = null;
 
     function normalizeClosedAt(c) {
@@ -730,6 +809,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             return true;
         });
 
+        lastFilteredClosures = filtered;
         renderKPIs(filtered);
         renderTable(filtered);
     }
@@ -815,9 +895,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <td style="font-weight:800; color:#10b981;">${netSales}</td>
                     <td style="font-weight:700; color:#f59e0b;">${drawerVal}</td>
                     <td>
-                        <button type="button" class="action-btn view-closure-btn" data-closure-id="${String(c.id || ('DAY-' + c.closedAt)).replace(/"/g, '&quot;')}">
-                            <i class="ph ph-eye"></i>
-                        </button>
+                        <div class="action-btn-group">
+                            <button type="button" class="action-btn view-closure-btn" title="عرض تفاصيل الإقفال" data-closure-id="${String(c.id || ('DAY-' + c.closedAt)).replace(/"/g, '&quot;')}">
+                                <i class="ph ph-eye"></i>
+                            </button>
+                            <button type="button" class="action-btn action-btn-pdf export-closure-pdf-btn" title="تصدير تقرير هذا اليوم كـ PDF" data-closure-id="${String(c.id || ('DAY-' + c.closedAt)).replace(/"/g, '&quot;')}">
+                                <i class="ph-fill ph-file-pdf"></i>
+                            </button>
+                        </div>
                     </td>
                 </tr>
             `;
@@ -825,6 +910,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         tbody.querySelectorAll('.view-closure-btn').forEach(btn => {
             btn.addEventListener('click', () => viewClosureDetails(btn.getAttribute('data-closure-id')));
+        });
+        tbody.querySelectorAll('.export-closure-pdf-btn').forEach(btn => {
+            btn.addEventListener('click', () => exportClosureByIdPDF(btn.getAttribute('data-closure-id'), btn));
         });
     }
 
@@ -961,6 +1049,128 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.closeDayCloseDetailModal = function() {
         document.getElementById('dayCloseDetailModal').style.display = 'none';
         selectedClosure = null;
+    };
+
+    async function resolveFullClosureRecord(closureId) {
+        const found = allClosures.find(c => (c.id === closureId || ('DAY-' + c.closedAt) === closureId));
+        if (!found) return null;
+        let fullRecord = found;
+        if (found.hasShiftDetails && typeof window.dbReadDayClosureDetail === 'function') {
+            try {
+                const detail = await window.dbReadDayClosureDetail(closureId);
+                if (detail) fullRecord = { ...found, ...detail };
+            } catch (_) {}
+        }
+        return fullRecord;
+    }
+
+    function buildHistoricalPdfPayload(c) {
+        const shiftsList = Array.isArray(c.shifts)
+            ? c.shifts
+            : (Array.isArray(c.allDayShifts) ? c.allDayShifts : []);
+        return {
+            id: c.id || ('DAY-' + (c.closedAt || '')),
+            dayDate: c.date,
+            closedAt: c.closedAt,
+            managerName: c.closedBy || getShiftsCashier(c) || 'المدير',
+            shifts: shiftsList,
+            shiftsCount: c.shiftsCount || shiftsList.length || 0,
+            ordersCount: c.ordersCount || 0,
+            totalCash: c.totalCash || 0,
+            totalNetwork: c.totalNetwork || 0,
+            totalIncome: c.totalIncome || 0,
+            totalTax: c.totalTax || 0,
+            totalReturns: c.totalReturns || 0,
+            totalExpenses: c.totalExpenses || 0,
+            totalDelivery: c.hungerStationUnpaid || 0,
+            deliveryBreakdown: c.deliveryBreakdown || {},
+            drawerTotal: c.drawerTotal || 0,
+            isRetro: false,
+            isHistorical: true,
+        };
+    }
+
+    window.exportDayReportHistoricalPDF = async function() {
+        if (!selectedClosure) return;
+        if (!window.MisterSmartDayClosePDF || typeof window.MisterSmartDayClosePDF.exportSingleDayClosurePDF !== 'function') {
+            alert('وحدة تصدير PDF غير محمّلة. يرجى إعادة تحميل الصفحة.');
+            return;
+        }
+        const pdfBtn = document.getElementById('btn-export-historical-day-pdf');
+        if (pdfBtn) pdfBtn.disabled = true;
+        try {
+            await window.MisterSmartDayClosePDF.exportSingleDayClosurePDF(
+                buildHistoricalPdfPayload(selectedClosure)
+            );
+        } catch (err) {
+            console.error('exportDayReportHistoricalPDF error:', err);
+            alert('تعذر تصدير التقرير كـ PDF: ' + (err && err.message ? err.message : String(err)));
+        } finally {
+            if (pdfBtn) pdfBtn.disabled = false;
+        }
+    };
+
+    window.exportClosureByIdPDF = async function(closureId, triggerBtn) {
+        if (!window.MisterSmartDayClosePDF || typeof window.MisterSmartDayClosePDF.exportSingleDayClosurePDF !== 'function') {
+            alert('وحدة تصدير PDF غير محمّلة. يرجى إعادة تحميل الصفحة.');
+            return;
+        }
+        if (triggerBtn) triggerBtn.disabled = true;
+        try {
+            const fullRecord = await resolveFullClosureRecord(closureId);
+            if (!fullRecord) {
+                alert('عذراً، لم يتم العثور على بيانات الإقفال المحددة.');
+                return;
+            }
+            await window.MisterSmartDayClosePDF.exportSingleDayClosurePDF(
+                buildHistoricalPdfPayload(fullRecord)
+            );
+        } catch (err) {
+            console.error('exportClosureByIdPDF error:', err);
+            alert('تعذر تصدير التقرير كـ PDF: ' + (err && err.message ? err.message : String(err)));
+        } finally {
+            if (triggerBtn) triggerBtn.disabled = false;
+        }
+    };
+
+    window.exportFilteredClosuresPDF = async function() {
+        if (!window.MisterSmartDayClosePDF || typeof window.MisterSmartDayClosePDF.exportDayClosuresListPDF !== 'function') {
+            alert('وحدة تصدير PDF غير محمّلة. يرجى إعادة تحميل الصفحة.');
+            return;
+        }
+        const pdfBtn = document.getElementById('btn-export-closures-list-pdf');
+        if (pdfBtn) pdfBtn.disabled = true;
+        try {
+            const periodEl = document.getElementById('filter-period');
+            const periodVal = periodEl ? periodEl.value : 'all';
+            const periodTextMap = {
+                all: 'جميع السجلات',
+                today: 'اليوم',
+                week: 'هذا الأسبوع',
+                month: 'هذا الشهر',
+                year: 'هذه السنة',
+                custom: 'فترة مخصصة',
+            };
+            let periodLabel = periodTextMap[periodVal] || 'جميع السجلات';
+            if (periodVal === 'custom') {
+                const fromVal = document.getElementById('filter-date-from')?.value || '';
+                const toVal = document.getElementById('filter-date-to')?.value || '';
+                if (fromVal && toVal) periodLabel = `من ${fromVal} إلى ${toVal}`;
+                else if (fromVal) periodLabel = `من تاريخ ${fromVal}`;
+                else if (toVal) periodLabel = `حتى تاريخ ${toVal}`;
+            }
+            const searchQuery = (document.getElementById('search-input')?.value || '').trim();
+            await window.MisterSmartDayClosePDF.exportDayClosuresListPDF({
+                records: lastFilteredClosures,
+                periodLabel,
+                searchQuery,
+            });
+        } catch (err) {
+            console.error('exportFilteredClosuresPDF error:', err);
+            alert('تعذر تصدير سجل الإقفالات كـ PDF: ' + (err && err.message ? err.message : String(err)));
+        } finally {
+            if (pdfBtn) pdfBtn.disabled = false;
+        }
     };
 
     // Print Thermal Report exact replica of printDayReport

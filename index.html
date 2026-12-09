@@ -1229,7 +1229,7 @@
 
         <!-- Modal اقفال اليوم الكامل -->
         <div id="dayCloseModal" class="shift-modal" style="display:none;">
-            <div class="shift-modal-content" style="width:600px; max-width:96vw; max-height:90vh;">
+            <div class="shift-modal-content" style="width:680px; max-width:96vw; max-height:90vh;">
                 <div class="shift-modal-header"
                     style="background: linear-gradient(135deg, rgba(124,58,237,0.15), rgba(79,70,229,0.15));">
                     <h2 style="color:#a78bfa;"><i class="ph ph-moon-stars"></i> تقرير إقفال اليوم الكامل</h2>
@@ -1333,11 +1333,13 @@
                 </div>
 
                 <div class="shift-modal-actions">
-                    <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);"
+                    <button type="button" class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);"
                         onclick="closeDayCloseReport()">رجوع</button>
-                    <button class="btn btn-primary" style="background:#10b981; border:none; color:white;"
+                    <button type="button" id="btn-export-day-close-pdf" class="btn btn-pdf-export"
+                        onclick="exportDayClosePDF()"><i class="ph-fill ph-file-pdf"></i> تصدير PDF</button>
+                    <button type="button" class="btn btn-primary" style="background:#10b981; border:none; color:white;"
                         onclick="printDayReport()"><i class="ph ph-printer"></i> طباعة التقرير</button>
-                    <button class="btn btn-danger"
+                    <button type="button" class="btn btn-danger"
                         style="background: linear-gradient(135deg,#7c3aed,#4f46e5); border:none; color:white;"
                         onclick="confirmCloseDay()"><i class="ph ph-moon-stars"></i> تأكيد الاقفال</button>
                 </div>
@@ -1567,9 +1569,48 @@
                 padding: 12px;
                 font-size: 14px;
                 display: flex;
+                align-items: center;
                 justify-content: center;
                 gap: 8px;
                 cursor: pointer;
+            }
+
+            #dayCloseModal .shift-modal-actions {
+                flex-wrap: wrap;
+            }
+
+            #dayCloseModal .shift-modal-actions button {
+                flex: 1 1 120px;
+                padding: 11px 14px;
+                font-size: 13.5px;
+                font-weight: 700;
+                white-space: nowrap;
+                transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+            }
+
+            .shift-modal-actions .btn-pdf-export,
+            body.light-theme .shift-modal-actions .btn-pdf-export {
+                background: linear-gradient(135deg, #e11d48, #be123c) !important;
+                border: 1px solid rgba(251, 113, 133, 0.45) !important;
+                color: #ffffff !important;
+                box-shadow: 0 6px 16px rgba(225, 29, 72, 0.32);
+            }
+
+            .shift-modal-actions .btn-pdf-export i,
+            body.light-theme .shift-modal-actions .btn-pdf-export i {
+                color: #ffffff !important;
+                font-size: 16px;
+            }
+
+            .shift-modal-actions .btn-pdf-export:hover {
+                transform: translateY(-1px);
+                box-shadow: 0 10px 22px rgba(225, 29, 72, 0.45);
+            }
+
+            .shift-modal-actions .btn-pdf-export:disabled {
+                opacity: 0.65;
+                cursor: wait;
+                transform: none;
             }
 
             /* Print Styles */
@@ -1842,6 +1883,7 @@
         <script src="script.js"></script>
         <script src="db-helper.js"></script>
         <script src="payment-split.js"></script>
+        <script src="day-close-pdf.js"></script>
         <!-- Live Dashboard Injector -->
         <script src="dashboard.js"></script>
 </body>

@@ -5,6 +5,14 @@ document.addEventListener('DOMContentLoaded', () => {
     let roles = [];
     let currentRoleIndex = null;
 
+    const PROMOTION_PERM_KEYS = [
+        'promotions_access', 'promotions_create', 'promotions_edit',
+        'promotions_toggle', 'promotions_delete'
+    ];
+    const PROMOTION_CHILD_KEYS = [
+        'promotions_create', 'promotions_edit', 'promotions_toggle', 'promotions_delete'
+    ];
+
     const defaultRoles = [
         {
             name: "المدير العام (Super Admin)",
@@ -12,6 +20,8 @@ document.addEventListener('DOMContentLoaded', () => {
             desc: "صلاحيات مطلقة غير مقيدة",
             perms: { 
                 pos_access: true, pos_discount: true, pos_return: true, sales_access: true,
+                promotions_access: true, promotions_create: true, promotions_edit: true,
+                promotions_toggle: true, promotions_delete: true,
                 menu_manage: true, inv_manage: true, hr_manage: true, stats_access: true, sys_admin: true,
                 fatora_access: true
             }
@@ -22,6 +32,8 @@ document.addEventListener('DOMContentLoaded', () => {
             desc: "إنطباع واستقبال طلبات الزبائن",
             perms: { 
                 pos_access: true, pos_discount: false, pos_return: false, sales_access: false,
+                promotions_access: false, promotions_create: false, promotions_edit: false,
+                promotions_toggle: false, promotions_delete: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }
@@ -32,6 +44,8 @@ document.addEventListener('DOMContentLoaded', () => {
             desc: "توريد الأغذية ومراقبة الاستهلاك",
             perms: { 
                 pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
+                promotions_access: false, promotions_create: false, promotions_edit: false,
+                promotions_toggle: false, promotions_delete: false,
                 menu_manage: true, inv_manage: true, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }
@@ -42,6 +56,8 @@ document.addEventListener('DOMContentLoaded', () => {
             desc: "منصة فوترة / ZATCA دون صلاحيات محاسبة كاملة",
             perms: {
                 pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
+                promotions_access: false, promotions_create: false, promotions_edit: false,
+                promotions_toggle: false, promotions_delete: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: true
             }
@@ -61,6 +77,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (r.perms.fatora_access === undefined) {
                     r.perms.fatora_access = r.perms.hr_manage === true;
                 }
+                const isSuperRole = typeof r.name === 'string' && (
+                    r.name === 'المدير العام' ||
+                    r.name.includes('Super Admin') ||
+                    r.name.includes('المدير العام')
+                );
+                PROMOTION_PERM_KEYS.forEach((pk) => {
+                    if (r.perms[pk] === undefined) {
+                        r.perms[pk] = isSuperRole;
+                    }
+                });
             });
             saveRoles();
         }
@@ -94,8 +120,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const permKeys = [
         'pos_access', 'pos_discount', 'pos_return', 'sales_access',
+        'promotions_access', 'promotions_create', 'promotions_edit', 'promotions_toggle', 'promotions_delete',
         'menu_manage', 'inv_manage', 'hr_manage', 'stats_access', 'sys_admin', 'fatora_access'
     ];
+
+    // Smart dependency between promotions_access and its 4 sub-actions
+    const promoAccessCheckbox = document.getElementById('p_promotions_access');
+    if (promoAccessCheckbox) {
+        promoAccessCheckbox.addEventListener('change', () => {
+            if (!promoAccessCheckbox.checked) {
+                PROMOTION_CHILD_KEYS.forEach((ck) => {
+                    const el = document.getElementById(`p_${ck}`);
+                    if (el) el.checked = false;
+                });
+            }
+        });
+    }
+    PROMOTION_CHILD_KEYS.forEach((ck) => {
+        const el = document.getElementById(`p_${ck}`);
+        if (el) {
+            el.addEventListener('change', () => {
+                if (el.checked && promoAccessCheckbox) {
+                    promoAccessCheckbox.checked = true;
+                }
+            });
+        }
+    });
 
     function selectRole(idx) {
         currentRoleIndex = idx;
@@ -111,7 +161,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Apply checkboxes
         permKeys.forEach(k => {
-            document.getElementById(`p_${k}`).checked = role.perms[k] === true;
+            const el = document.getElementById(`p_${k}`);
+            if (el) el.checked = role.perms[k] === true;
         });
 
         // If it's Super Admin, maybe visually lock them? We'll just let them edit for now
@@ -136,8 +187,13 @@ document.addEventListener('DOMContentLoaded', () => {
         setTimeout(() => {
             // Collect booleans
             permKeys.forEach(k => {
-                roles[currentRoleIndex].perms[k] = document.getElementById(`p_${k}`).checked;
+                const el = document.getElementById(`p_${k}`);
+                if (el) roles[currentRoleIndex].perms[k] = el.checked;
             });
+            // Guarantee consistency: any promotion action implies page access
+            if (PROMOTION_CHILD_KEYS.some(ck => roles[currentRoleIndex].perms[ck] === true)) {
+                roles[currentRoleIndex].perms.promotions_access = true;
+            }
             
             saveRoles();
             
@@ -173,6 +229,8 @@ document.addEventListener('DOMContentLoaded', () => {
             desc: "دور وظيفي مخصص",
             perms: { 
                 pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
+                promotions_access: false, promotions_create: false, promotions_edit: false,
+                promotions_toggle: false, promotions_delete: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }

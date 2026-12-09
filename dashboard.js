@@ -1399,8 +1399,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             `);
         });
 
-        // Store snapshot for confirmCloseDay
-        window.__dayCloseSnapshot = { allDayShifts, dayTotalCash, dayTotalNet, dayTotalTax, dayTotalRet, dayTotalExp, dayTotalIncome, dayNetTotal, dayDrawerTotal, dayTotalOrders, dayDate: todayStr, closedAt: now.getTime(), dayTotalHSUnpaid, dayDeliveryBreakdown, shiftCashFloat: shiftFloat, isRetro };
+        // Store snapshot for confirmCloseDay and PDF export
+        window.__dayCloseSnapshot = { allDayShifts, dayTotalCash, dayTotalNet, dayTotalTax, dayTotalRet, dayTotalExp, dayTotalIncome, dayNetTotal, dayDrawerTotal, dayTotalOrders, dayDate: todayStr, closedAt: now.getTime(), dayTotalHSUnpaid, dayDeliveryBreakdown, shiftCashFloat: shiftFloat, isRetro, managerName, timeStr };
 
         window.openModalLayer(modal);
         } catch (error) {
@@ -1413,6 +1413,54 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.closeDayCloseReport = function() {
         const modal = document.getElementById('dayCloseModal');
         if (modal) window.closeModalLayer(modal);
+    };
+
+    window.exportDayClosePDF = async function() {
+        const snap = window.__dayCloseSnapshot;
+        if (!snap || !snap.dayDate) {
+            if (typeof window.mcasherAlert === 'function') {
+                await window.mcasherAlert('افتح تقرير إقفال اليوم أولاً ثم اضغط على تصدير PDF.', 'تنبيه');
+            } else {
+                alert('افتح تقرير إقفال اليوم أولاً ثم أعد المحاولة.');
+            }
+            return;
+        }
+        if (!window.MisterSmartDayClosePDF || typeof window.MisterSmartDayClosePDF.exportSingleDayClosurePDF !== 'function') {
+            alert('وحدة تصدير PDF غير محمّلة. يرجى إعادة تحميل الصفحة.');
+            return;
+        }
+
+        const pdfBtn = document.getElementById('btn-export-day-close-pdf');
+        if (pdfBtn) pdfBtn.disabled = true;
+
+        try {
+            await window.MisterSmartDayClosePDF.exportSingleDayClosurePDF({
+                id: snap.isRetro ? 'إقفال استدراكي' : 'معاينة الإقفال',
+                dayDate: snap.dayDate,
+                closedAt: snap.closedAt,
+                timeStr: snap.timeStr,
+                managerName: snap.managerName || 'المدير',
+                shifts: snap.allDayShifts || [],
+                shiftsCount: Array.isArray(snap.allDayShifts) ? snap.allDayShifts.length : 0,
+                ordersCount: snap.dayTotalOrders || 0,
+                totalCash: snap.dayTotalCash || 0,
+                totalNetwork: snap.dayTotalNet || 0,
+                totalIncome: snap.dayTotalIncome || 0,
+                totalTax: snap.dayTotalTax || 0,
+                totalReturns: snap.dayTotalRet || 0,
+                totalExpenses: snap.dayTotalExp || 0,
+                totalDelivery: snap.dayTotalHSUnpaid || 0,
+                deliveryBreakdown: snap.dayDeliveryBreakdown || {},
+                drawerTotal: snap.dayDrawerTotal || 0,
+                isRetro: snap.isRetro === true,
+                isHistorical: false,
+            });
+        } catch (err) {
+            console.error('exportDayClosePDF error:', err);
+            alert('تعذر تصدير التقرير كـ PDF: ' + (err && err.message ? err.message : String(err)));
+        } finally {
+            if (pdfBtn) pdfBtn.disabled = false;
+        }
     };
 
     window.confirmCloseDay = async function() {
