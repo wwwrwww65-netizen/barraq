@@ -67,6 +67,29 @@
                 if (t.includes('سلفة')) return true;
                 return !t.includes('خصم / جزاء') && !t.includes('جزاء');
             }
+            function isExtPm(pMethod) {
+                if (window.PaymentSplit && typeof window.PaymentSplit.isExternalPaymentMethod === 'function') {
+                    return window.PaymentSplit.isExternalPaymentMethod(pMethod);
+                }
+                const pm = String(pMethod || '').trim().toLowerCase();
+                return pm === 'external' || pm === 'حساب خارجي' || pm.includes('خارجي');
+            }
+            function isBankPm(pMethod) {
+                if (window.PaymentSplit && typeof window.PaymentSplit.isBankOrNetworkPaymentMethod === 'function') {
+                    return window.PaymentSplit.isBankOrNetworkPaymentMethod(pMethod);
+                }
+                const pm = String(pMethod || '').trim().toLowerCase();
+                return ['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)', 'بطاقة شبكة / مدى', 'حوالة بنكية', 'بنك'].includes(pm);
+            }
+            function formatPayText(pMethod) {
+                if (window.PaymentSplit && typeof window.PaymentSplit.getExpensePaymentLabel === 'function') {
+                    return window.PaymentSplit.getExpensePaymentLabel(pMethod);
+                }
+                if (isExtPm(pMethod)) return 'حساب خارجي';
+                if (pMethod === 'card') return 'بطاقة شبكة / مدى';
+                if (pMethod === 'bank') return 'حوالة بنكية';
+                return 'كاش';
+            }
 
             const allOrdersForReturns = db.orders || [];
             let totalReturns = 0;
@@ -175,13 +198,14 @@
                 if (p.payMethod === 'bank') bankPur += pt;
             });
 
-            let totalExp = 0, cashExp = 0, bankExp = 0;
+            let totalExp = 0, cashExp = 0, bankExp = 0, externalExp = 0;
             let salaries = 0, rent = 0, others = 0;
             erpExpenses.forEach((e) => {
                 const a = Number(e.amount) || 0;
                 totalExp += a;
-                if (e.pMethod === 'cash') cashExp += a;
-                else bankExp += a; // 'bank' or 'card' goes to bank
+                if (isExtPm(e.pMethod)) externalExp += a; // حساب خارجي: لا يُخصم من الصندوق أو الشبكة أو البنك
+                else if (isBankPm(e.pMethod)) bankExp += a; // 'bank' or 'card' goes to bank
+                else cashExp += a;
                 if (e.cat && e.cat.includes('رواتب')) salaries += a;
                 else if (e.cat && e.cat.includes('إيجار')) rent += a;
                 else others += a;
@@ -192,7 +216,8 @@
                 const a = Number(h.amount) || 0;
                 totalExp += a;
                 salaries += a;
-                if (h.pMethod === 'bank') bankExp += a;
+                if (isExtPm(h.pMethod)) externalExp += a;
+                else if (isBankPm(h.pMethod)) bankExp += a;
                 else cashExp += a;
             });
 
@@ -473,12 +498,14 @@
                     });
                     (db.expenses || []).forEach(e => {
                         if (!isIn(e.date)) return;
-                        if (e.pMethod === 'cash') cash -= Number(e.amount) || 0;
-                        else bank -= Number(e.amount) || 0; // 'bank' or 'card'
+                        if (isExtPm(e.pMethod)) return; // حساب خارجي لا يُخصم من الصندوق أو البنك
+                        if (isBankPm(e.pMethod)) bank -= Number(e.amount) || 0; // 'bank' or 'card'
+                        else cash -= Number(e.amount) || 0;
                     });
                     (db.hrExpenses || []).forEach(h => {
                         if (!hrAffectsLiquidity(h) || !isIn(h.timestamp || h.date)) return;
-                        if (h.pMethod === 'bank') bank -= Number(h.amount) || 0;
+                        if (isExtPm(h.pMethod)) return; // حساب خارجي لا يُخصم من الصندوق أو البنك
+                        if (isBankPm(h.pMethod)) bank -= Number(h.amount) || 0;
                         else cash -= Number(h.amount) || 0;
                     });
                     (db.otherIncome || []).forEach(row => {
@@ -517,7 +544,8 @@
                 let _dCashExp = 0;
                 _todayExpenses.forEach(h => {
                     const a = Number(h.amount) || 0;
-                    const isCash = window.PaymentSplit ? window.PaymentSplit.isCashPaymentMethod(h.pMethod) : (h.pMethod !== 'bank' && h.pMethod !== 'network' && h.pMethod !== 'شبكة');
+                    if (isExtPm(h.pMethod)) return; // حساب خارجي لا يُخصم من الدرج
+                    const isCash = window.PaymentSplit ? window.PaymentSplit.isCashPaymentMethod(h.pMethod) : !isBankPm(h.pMethod);
                     if (isCash) _dCashExp += a;
                 });
                 const _drawerBalanceNow = shiftFloat + _dCashSales - _dCashExp;
@@ -566,6 +594,8 @@
                     const q = (document.getElementById('search-exp')?.value || '').toLowerCase();
                     const periodSelect = document.getElementById('exp-period-filter');
                     const selPeriod = periodSelect ? periodSelect.value : 'all';
+                    const payFilterEl = document.getElementById('exp-payment-filter');
+                    const selPayFilter = payFilterEl ? payFilterEl.value : 'all';
 
                     const fDateInput = document.getElementById('exp-date-from');
                     const tDateInput = document.getElementById('exp-date-to');
@@ -587,6 +617,13 @@
                     // تصفية سريعة باستخدام البيانات المُحضَّرة مسبقاً
                     let filt = _allExpRows.filter(e => {
                         if (q && !e._textDesc.includes(q) && !e._textCat.includes(q)) return false;
+                        if (selPayFilter !== 'all') {
+                            const pm = String(e._displayPMethod || 'cash').trim().toLowerCase();
+                            if (selPayFilter === 'external' && !isExtPm(pm)) return false;
+                            if (selPayFilter === 'cash' && (isExtPm(pm) || isBankPm(pm))) return false;
+                            if (selPayFilter === 'card' && !(pm === 'card' || pm === 'network' || pm === 'شبكة' || pm === 'بطاقة' || pm.includes('مدى') || pm.includes('بطاقة'))) return false;
+                            if (selPayFilter === 'bank' && !(pm === 'bank' || pm === 'حوالة' || pm === 'حوالة بنكية' || pm === 'تحويل بنكي')) return false;
+                        }
                         if (selPeriod === 'custom') {
                             let edTime = e._timeRef;
                             if (!edTime || isNaN(edTime)) edTime = 0;
@@ -599,17 +636,27 @@
                     });
                     filt.sort((a, b) => (a._timeRef || 0) - (b._timeRef || 0));
                     const sum = filt.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+                    const extSum = filt.reduce((s, e) => s + (isExtPm(e._displayPMethod) ? (Number(e.amount) || 0) : 0), 0);
+                    const internalSum = sum - extSum;
                     const sumStr = fmt2(sum);
                     const wordsLine = sarAmountToArabicWords(sum);
 
+                    const qsSym = window.MisterCasherCurrency ? MisterCasherCurrency.getConfig().symbol : 'ر.س';
                     const kpiExp = document.getElementById('kpi-total-exp');
                     if (kpiExp) {
-                        const qsSym = window.MisterCasherCurrency ? MisterCasherCurrency.getConfig().symbol : 'ر.س';
                         kpiExp.innerHTML = sumStr + ' <span class="js-cur-sym" style="font-size:14px;">' + qsSym + '</span>';
                         const titleEl = kpiExp.parentElement.querySelector('.kpi-title span');
                         if (titleEl && periodSelect && periodSelect.selectedIndex >= 0) {
                             titleEl.innerText = 'إجمالي المصروفات (' + periodSelect.options[periodSelect.selectedIndex].text + ')';
                         }
+                    }
+                    const kpiInternalExp = document.getElementById('kpi-internal-exp');
+                    if (kpiInternalExp) {
+                        kpiInternalExp.innerHTML = fmt2(internalSum) + ' <span class="js-cur-sym" style="font-size:14px;">' + qsSym + '</span>';
+                    }
+                    const kpiExternalExp = document.getElementById('kpi-external-exp');
+                    if (kpiExternalExp) {
+                        kpiExternalExp.innerHTML = fmt2(extSum) + ' <span class="js-cur-sym" style="font-size:14px;">' + qsSym + '</span>';
                     }
 
                     if (filt.length === 0) {
@@ -625,11 +672,13 @@
                         // ✅ بناء HTML كاملاً أولاً ثم إدراجه مرة واحدة — يمنع O(N²) DOM
                         let htmlParts = [];
                         dispFilt.forEach(e => {
-                            const m = e._displayPMethod === 'cash'
-                                ? '<span class="inv-tag tag-safe" style="background:#0f172a; border:1px solid #334155; color:white;"><i class="ph-fill ph-money"></i> كاش نقدي</span>'
-                                : e._displayPMethod === 'card' 
-                                    ? '<span class="inv-tag tag-safe" style="background:rgba(245,158,11,0.1); color:var(--accent-orange)"><i class="ph-fill ph-credit-card"></i> شبكة / بطاقة</span>' 
-                                    : '<span class="inv-tag tag-safe" style="background:rgba(59,130,246,0.1); color:var(--accent-blue)"><i class="ph-fill ph-bank"></i> حوالة بنكية</span>';
+                            const m = isExtPm(e._displayPMethod)
+                                ? '<span class="inv-tag tag-safe tag-external"><i class="ph-fill ph-globe"></i> حساب خارجي</span>'
+                                : e._displayPMethod === 'cash'
+                                    ? '<span class="inv-tag tag-safe" style="background:#0f172a; border:1px solid #334155; color:white;"><i class="ph-fill ph-money"></i> كاش نقدي</span>'
+                                    : e._displayPMethod === 'card' 
+                                        ? '<span class="inv-tag tag-safe" style="background:rgba(245,158,11,0.1); color:var(--accent-orange)"><i class="ph-fill ph-credit-card"></i> شبكة / بطاقة</span>' 
+                                        : '<span class="inv-tag tag-safe" style="background:rgba(59,130,246,0.1); color:var(--accent-blue)"><i class="ph-fill ph-bank"></i> حوالة بنكية</span>';
                             const amtStr = fmt2(e.amount);
                             const rbStr = fmt2(e._runningBal);
                             const isCancelled = e.status === 'ملغاة';
@@ -745,6 +794,10 @@
                                     <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">إجمالي نقدية المؤسسة</span>
                                     <strong style="color:var(--accent-orange);font-size:16px;">${fmt2(balancesCurrent.cash + balancesCurrent.bank)} <span>${sym}</span></strong>
                                 </div>
+                                <div class="stat-box" style="padding:10px 20px; border-radius:8px; border:1px solid rgba(139,92,246,0.35);">
+                                    <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">مصروفات الحساب الخارجي (غير مخصومة)</span>
+                                    <strong style="color:#a78bfa;font-size:16px;">${fmt2(extSum)} <span>${sym}</span></strong>
+                                </div>
                             </div>
                         </td>
                     </tr>`;
@@ -769,7 +822,27 @@
                     }
                     window.closeModalLayer(modal);
                 }
+                function syncExternalPayHint(selectId, hintId) {
+                    const sel = document.getElementById(selectId);
+                    const hint = document.getElementById(hintId);
+                    if (sel && hint) {
+                        hint.style.display = isExtPm(sel.value) ? 'block' : 'none';
+                    }
+                }
+                const addPaySel = document.getElementById('exp-payment');
+                if (addPaySel) {
+                    if (addPaySel.__mcExtHintHandler) addPaySel.removeEventListener('change', addPaySel.__mcExtHintHandler);
+                    addPaySel.__mcExtHintHandler = () => syncExternalPayHint('exp-payment', 'exp-external-hint');
+                    addPaySel.addEventListener('change', addPaySel.__mcExtHintHandler);
+                }
+                const editPaySel = document.getElementById('edit-exp-payment');
+                if (editPaySel) {
+                    if (editPaySel.__mcExtHintHandler) editPaySel.removeEventListener('change', editPaySel.__mcExtHintHandler);
+                    editPaySel.__mcExtHintHandler = () => syncExternalPayHint('edit-exp-payment', 'edit-exp-external-hint');
+                    editPaySel.addEventListener('change', editPaySel.__mcExtHintHandler);
+                }
                 document.getElementById('btn-add-expense')?.addEventListener('click', () => {
+                    syncExternalPayHint('exp-payment', 'exp-external-hint');
                     window.openModalLayer(modal, '#exp-category');
                 });
                 document.querySelectorAll('.btn-close-modal').forEach(b => b.addEventListener('click', () => closeExpenseModal()));
@@ -827,6 +900,7 @@
                         closeExpenseModal();
                         const formExp = document.getElementById('form-expense');
                         if (formExp) formExp.reset();
+                        syncExternalPayHint('exp-payment', 'exp-external-hint');
                         const expDateInput = document.getElementById('exp-date');
                         if (expDateInput) {
                             const tzD = new Date();
@@ -861,7 +935,7 @@
                                 if (document.getElementById('ev-amt')) document.getElementById('ev-amt').innerText = xf(newExp.amount);
                                 if (document.getElementById('ev-amt-balance')) document.getElementById('ev-amt-balance').innerText = xf(newExp.amount);
                                 if (document.getElementById('ev-desc')) document.getElementById('ev-desc').innerText = newExp.desc;
-                                if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = newExp.pMethod === 'cash' ? 'كاش' : 'حوالة بنكية';
+                                if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = formatPayText(newExp.pMethod);
                                 if (document.getElementById('ev-notes')) document.getElementById('ev-notes').innerText = newExp.desc || 'سند مصروف معتمد من النظام';
                                 if (document.getElementById('ev-rest-name')) document.getElementById('ev-rest-name').innerText = (!sysSet.name || sysSet.name === 'Mister Casher' || sysSet.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sysSet.name;
                                 if (document.getElementById('ev-branch')) document.getElementById('ev-branch').innerText = sysSet.branch || '';
@@ -951,7 +1025,12 @@
                 }
 
                 document.getElementById('search-exp')?.addEventListener('input', renderExp);
-                document.getElementById('search-exp')?.addEventListener('input', renderExp);
+                const expPayFilter = document.getElementById('exp-payment-filter');
+                if (expPayFilter) {
+                    if (expPayFilter.__mcPayFilterHandler) expPayFilter.removeEventListener('change', expPayFilter.__mcPayFilterHandler);
+                    expPayFilter.__mcPayFilterHandler = () => renderExp();
+                    expPayFilter.addEventListener('change', expPayFilter.__mcPayFilterHandler);
+                }
                 document.getElementById('exp-period-filter')?.addEventListener('change', (ev) => {
                     let val = ev.target.value;
                     let customWrap = document.getElementById('exp-custom-date-wrap');
@@ -1069,7 +1148,7 @@
                             if (document.getElementById('ev-amt')) document.getElementById('ev-amt').innerText = window.xf ? window.xf(rec.amount) : rec.amount;
                             if (document.getElementById('ev-amt-balance')) document.getElementById('ev-amt-balance').innerText = window.xf ? window.xf(rec.amount) : rec.amount;
                             if (document.getElementById('ev-desc')) document.getElementById('ev-desc').innerText = rec.desc;
-                            if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = rec.pMethod === 'cash' ? 'كاش' : (rec.pMethod === 'card' ? 'بطاقة شبكة / مدى' : 'حوالة بنكية');
+                            if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = formatPayText(rec.pMethod);
                             if (document.getElementById('ev-notes')) document.getElementById('ev-notes').innerText = 'سند مصروف معتمد من النظام';
 
                             if (document.getElementById('ev-rest-name')) document.getElementById('ev-rest-name').innerText = (!sysSet.name || sysSet.name === 'Mister Casher' || sysSet.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sysSet.name;
@@ -1220,6 +1299,7 @@
                     document.getElementById('edit-exp-amount').value = expRec.amount || '';
                     document.getElementById('edit-exp-date').value = expRec.date || '';
                     document.getElementById('edit-exp-payment').value = expRec.pMethod || 'cash';
+                    syncExternalPayHint('edit-exp-payment', 'edit-exp-external-hint');
 
                     window.openModalLayer(editExpModal);
                 }
@@ -1234,6 +1314,7 @@
                     document.getElementById('edit-exp-amount').value = hrRec.amount || '';
                     document.getElementById('edit-exp-date').value = hrRec.date || '';
                     document.getElementById('edit-exp-payment').value = hrRec.pMethod || 'cash';
+                    syncExternalPayHint('edit-exp-payment', 'edit-exp-external-hint');
                     window.openModalLayer(editExpModal);
                 }
 
@@ -1341,7 +1422,7 @@
                                     if (document.getElementById('ev-amt')) document.getElementById('ev-amt').innerText = xf(editedExpenseForWa.amount);
                                     if (document.getElementById('ev-amt-balance')) document.getElementById('ev-amt-balance').innerText = xf(editedExpenseForWa.amount);
                                     if (document.getElementById('ev-desc')) document.getElementById('ev-desc').innerText = editedExpenseForWa.desc;
-                                    if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = editedExpenseForWa.pMethod === 'cash' ? 'كاش' : 'حوالة بنكية';
+                                    if (document.getElementById('ev-pay')) document.getElementById('ev-pay').innerText = formatPayText(editedExpenseForWa.pMethod);
                                     if (document.getElementById('ev-notes')) document.getElementById('ev-notes').innerText = editedExpenseForWa.desc || 'سند مصروف معتمد من النظام';
                                     if (document.getElementById('ev-rest-name')) document.getElementById('ev-rest-name').innerText = (!sysSet.name || sysSet.name === 'Mister Casher' || sysSet.name === 'مطابخ ومحائذ Mister Casher') ? 'Mister Smart' : sysSet.name;
                                     if (document.getElementById('ev-branch')) document.getElementById('ev-branch').innerText = sysSet.branch || '';

@@ -103,9 +103,48 @@
         return !t.includes('خصم / جزاء') && !t.includes('جزاء');
     }
 
+    function isExternalPaymentMethod(pMethod) {
+        const pm = String(pMethod || '').trim().toLowerCase();
+        return pm === 'external' || pm === 'حساب خارجي' || pm.includes('خارجي');
+    }
+
+    function isBankOrNetworkPaymentMethod(pMethod) {
+        const pm = String(pMethod || '').trim().toLowerCase();
+        return [
+            'bank',
+            'network',
+            'شبكة',
+            'card',
+            'بطاقة',
+            'بطاقة الصراف / مدى (شبكة)',
+            'بطاقة شبكة / مدى',
+            'حوالة بنكية',
+            'بنك',
+        ].includes(pm);
+    }
+
     function isCashPaymentMethod(pMethod) {
-        const pm = String(pMethod || 'cash').trim();
-        return pm !== 'bank' && pm !== 'network' && pm !== 'شبكة';
+        if (isExternalPaymentMethod(pMethod)) return false;
+        if (isBankOrNetworkPaymentMethod(pMethod)) return false;
+        return true;
+    }
+
+    function classifyExpensePaymentMethod(pMethod) {
+        if (isExternalPaymentMethod(pMethod)) return 'external';
+        if (isBankOrNetworkPaymentMethod(pMethod)) return 'bank';
+        return 'cash';
+    }
+
+    function getExpensePaymentLabel(pMethod) {
+        if (isExternalPaymentMethod(pMethod)) return 'حساب خارجي';
+        const pm = String(pMethod || 'cash').trim().toLowerCase();
+        if (pm === 'card' || pm === 'network' || pm === 'شبكة' || pm === 'بطاقة' || pm.includes('مدى')) {
+            return 'بطاقة شبكة / مدى';
+        }
+        if (pm === 'bank' || pm.includes('بنك') || pm.includes('حوالة')) {
+            return 'حوالة بنكية';
+        }
+        return 'كاش';
     }
 
     function sumCashDrawerExpenses(expenseList) {
@@ -140,7 +179,11 @@
         returnRefundCashBank,
         returnAffectsLiquidity,
         hrAffectsLiquidity,
+        isExternalPaymentMethod,
+        isBankOrNetworkPaymentMethod,
         isCashPaymentMethod,
+        classifyExpensePaymentMethod,
+        getExpensePaymentLabel,
         sumCashDrawerExpenses,
         aggregateOrderRevenue,
     };

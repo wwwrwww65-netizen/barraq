@@ -63,12 +63,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         return { cash: 0, network: amount };
     }
 
-    /** مصروفات الكاش فقط — مصروفات الشبكة/البنك لا تُخصم من الدرج */
+    /** هل وسيلة دفع المصروف «حساب خارجي» (لا يُخصم من الدرج أو الشبكة أو البنك)؟ */
+    function isExternalExpenseMethod(pMethod) {
+        if (window.PaymentSplit && typeof window.PaymentSplit.isExternalPaymentMethod === 'function') {
+            return window.PaymentSplit.isExternalPaymentMethod(pMethod);
+        }
+        const pm = String(pMethod || '').trim().toLowerCase();
+        return pm === 'external' || pm === 'حساب خارجي' || pm.includes('خارجي');
+    }
+
+    /** مصروفات الكاش فقط — مصروفات الشبكة/البنك والحساب الخارجي لا تُخصم من الدرج */
     function sumCashDrawerExpenses(expenseList) {
         let total = 0;
         (expenseList || []).forEach((ex) => {
-            const pm = String(ex.pMethod || 'cash').trim();
-            if (pm !== 'bank' && pm !== 'network' && pm !== 'شبكة' && pm !== 'card') {
+            if (isExternalExpenseMethod(ex.pMethod)) return;
+            const pm = String(ex.pMethod || 'cash').trim().toLowerCase();
+            if (!['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm)) {
                 total += Number(ex.amount) || 0;
             }
         });
@@ -317,8 +327,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     let shiftTotalExp = 0;
     let shiftNetworkExp = 0;
-    // فصل المصروفات حسب وسيلة الدفع: الكاش لا يؤثر على الشبكة والعكس.
+    // فصل المصروفات حسب وسيلة الدفع: الكاش لا يؤثر على الشبكة والعكس، والحساب الخارجي لا يؤثر على أي منهما.
     shiftExpenses.forEach(h => {
+        if (isExternalExpenseMethod(h.pMethod)) return;
         const pm = String(h.pMethod || 'cash').trim().toLowerCase();
         const amount = Number(h.amount) || 0;
         if (['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm)) {
@@ -921,7 +932,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         document.getElementById('shift-tax').innerText = curPlain(d.totalTax);
         document.getElementById('shift-returns').innerText = curPlain(d.totalReturnsAmt);
-        document.getElementById('shift-expenses').innerText = curPlain(d.totalExp);
+        const shiftReportExpenses = (d.shiftTotalExp != null || d.shiftNetworkExp != null)
+            ? ((Number(d.shiftTotalExp) || 0) + (Number(d.shiftNetworkExp) || 0))
+            : (Number(d.totalExp) || 0);
+        document.getElementById('shift-expenses').innerText = curPlain(shiftReportExpenses);
         
         document.getElementById('shift-drawer').innerText = curPlain(d.drawerBalance);
         
@@ -986,8 +1000,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Returns are only tracked for reporting purposes in the returns field below
         let shiftExp = 0;
         let shiftBankExp = 0;
-        // Separate cash vs bank expenses — only cash affects the drawer
+        // Separate cash vs bank expenses — external expenses affect neither drawer nor network
         shiftExpenses.forEach(e => {
+            if (isExternalExpenseMethod(e.pMethod)) return;
             const pm = String(e.pMethod || 'cash').trim();
             if (['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm.toLowerCase())) {
                 shiftBankExp += Number(e.amount) || 0;

@@ -11,6 +11,7 @@
         { code: '2110', name: 'ذمم الموردين (آجل)', type: 'liability' },
         { code: '2190', name: 'ذمم الموظفين', type: 'liability' },
         { code: '3110', name: 'جاري الشركاء / رأس المال', type: 'equity' },
+        { code: '3120', name: 'حساب خارجي', type: 'equity' },
         { code: '4110', name: 'إيرادات المبيعات', type: 'revenue' },
         { code: '4120', name: 'مرتجعات المبيعات', type: 'expense' },
         { code: '4130', name: 'إيرادات أخرى', type: 'revenue' },
@@ -111,9 +112,19 @@
         return Math.abs(t.debit - t.credit) < 0.001;
     }
 
+    function isExternalMethod(pm) {
+        if (PaymentSplit && typeof PaymentSplit.isExternalPaymentMethod === 'function') {
+            return PaymentSplit.isExternalPaymentMethod(pm);
+        }
+        const s = String(pm || '').trim().toLowerCase();
+        return s === 'external' || s === 'حساب خارجي' || s.includes('خارجي');
+    }
+
     function ensureChartOfAccounts(db) {
         if (!db.chartOfAccounts || !Array.isArray(db.chartOfAccounts) || db.chartOfAccounts.length === 0) {
             db.chartOfAccounts = JSON.parse(JSON.stringify(DEFAULT_COA));
+        } else if (!db.chartOfAccounts.some((c) => c && c.code === '3120')) {
+            db.chartOfAccounts.push({ code: '3120', name: 'حساب خارجي', type: 'equity' });
         }
         return db.chartOfAccounts;
     }
@@ -285,7 +296,14 @@
                     credit: 0,
                 },
             ];
-            if (e.pMethod === 'cash') {
+            if (isExternalMethod(e.pMethod)) {
+                lines.push({
+                    accountCode: '3120',
+                    accountName: accName(chart, '3120'),
+                    debit: 0,
+                    credit: amt,
+                });
+            } else if (e.pMethod === 'cash') {
                 lines.push({
                     accountCode: '1110',
                     accountName: accName(chart, '1110'),
@@ -323,7 +341,14 @@
                     debit: amt,
                     credit: 0,
                 });
-                if (h.pMethod === 'bank') {
+                if (isExternalMethod(h.pMethod)) {
+                    lines.push({
+                        accountCode: '3120',
+                        accountName: accName(chart, '3120'),
+                        debit: 0,
+                        credit: amt,
+                    });
+                } else if (h.pMethod === 'bank') {
                     lines.push({
                         accountCode: '1120',
                         accountName: accName(chart, '1120'),

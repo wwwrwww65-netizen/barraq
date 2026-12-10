@@ -80,14 +80,21 @@
             else if (p.payMethod === 'credit') creditPur += pt;
         });
 
+        const isExtPm = (pm) => {
+            if (PS() && typeof PS().isExternalPaymentMethod === 'function') return PS().isExternalPaymentMethod(pm);
+            const s = String(pm || '').trim().toLowerCase();
+            return s === 'external' || s === 'حساب خارجي' || s.includes('خارجي');
+        };
         let cashExp = 0;
         let bankExp = 0;
         let salaries = 0;
         let rent = 0;
         erpExpenses.forEach((e) => {
             const a = Number(e.amount) || 0;
-            if (e.pMethod === 'cash') cashExp += a;
-            else if (e.pMethod === 'bank') bankExp += a;
+            if (!isExtPm(e.pMethod)) {
+                if (e.pMethod === 'cash') cashExp += a;
+                else if (e.pMethod === 'bank') bankExp += a;
+            }
             if (e.cat && e.cat.includes('رواتب')) salaries += a;
             else if (e.cat && e.cat.includes('إيجار')) rent += a;
         });
@@ -95,8 +102,10 @@
             if (!hrAffectsLiquidity(h)) return;
             const a = Number(h.amount) || 0;
             salaries += a;
-            if (h.pMethod === 'bank') bankExp += a;
-            else cashExp += a;
+            if (!isExtPm(h.pMethod)) {
+                if (h.pMethod === 'bank') bankExp += a;
+                else cashExp += a;
+            }
         });
 
         let cashRetOut = 0;

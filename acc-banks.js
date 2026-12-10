@@ -103,15 +103,22 @@
             else if (p.payMethod === 'bank') bankPur += pt;
         });
 
+        const isExtPm = (pm) => {
+            if (PS() && typeof PS().isExternalPaymentMethod === 'function') return PS().isExternalPaymentMethod(pm);
+            const s = String(pm || '').trim().toLowerCase();
+            return s === 'external' || s === 'حساب خارجي' || s.includes('خارجي');
+        };
         let cashExp = 0;
         let bankExp = 0;
         erpExpenses.forEach((e) => {
+            if (isExtPm(e.pMethod)) return; // حساب خارجي لا يُخصم من الخزينة أو البنك
             const a = Number(e.amount) || 0;
             if (e.pMethod === 'cash') cashExp += a;
             else if (e.pMethod === 'bank') bankExp += a;
         });
         hrExps.forEach((h) => {
             if (!hrAffectsLiquidity(h)) return;
+            if (isExtPm(h.pMethod)) return; // حساب خارجي لا يُخصم من الخزينة أو البنك
             const a = Number(h.amount) || 0;
             if (h.pMethod === 'bank') bankExp += a;
             else cashExp += a;

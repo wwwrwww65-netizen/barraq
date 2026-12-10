@@ -26,6 +26,38 @@
     <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/regular/style.css">
     <link rel="stylesheet" href="node_modules/@phosphor-icons/web/src/fill/style.css">
     <link rel="stylesheet" href="light-theme-fixes.css">
+    <style>
+        .exp-ext-hint {
+            display: none;
+            margin-top: 8px;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: rgba(139, 92, 246, 0.14);
+            border: 1px solid rgba(139, 92, 246, 0.35);
+            color: #c4b5fd;
+            font-size: 12px;
+            font-weight: 700;
+            line-height: 1.5;
+        }
+        body.light-theme .exp-ext-hint {
+            background: #f5f3ff !important;
+            border-color: rgba(124, 58, 237, 0.3) !important;
+            color: #6d28d9 !important;
+        }
+        .inv-tag.tag-external {
+            background: rgba(139, 92, 246, 0.15);
+            border: 1px solid rgba(139, 92, 246, 0.35);
+            color: #a78bfa;
+        }
+        body.light-theme .inv-tag.tag-external {
+            background: #f5f3ff !important;
+            border-color: rgba(124, 58, 237, 0.3) !important;
+            color: #6d28d9 !important;
+        }
+        body.light-theme .inv-tag.tag-external i {
+            color: #6d28d9 !important;
+        }
+    </style>
 </head>
 <body>
     <script>
@@ -94,12 +126,27 @@
                         <div class="kpi-title" style="color:white;"><i class="ph-fill ph-wallet text-orange"></i><span>إجمالي المصروفات (هذا الشهر)</span></div>
                         <h3 style="font-size:28px; color:var(--accent-orange);" id="kpi-total-exp">0.00 <span class="js-cur-sym" style="font-size:14px;">ر.س</span></h3>
                     </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title" style="color:white;"><i class="ph-fill ph-bank" style="color:#38bdf8;"></i><span>مصروفات الصندوق والبنك (مخصومة)</span></div>
+                        <h3 style="font-size:28px; color:#38bdf8;" id="kpi-internal-exp">0.00 <span class="js-cur-sym" style="font-size:14px;">ر.س</span></h3>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-title" style="color:white;"><i class="ph-fill ph-globe" style="color:#a78bfa;"></i><span>مصروفات الحساب الخارجي (غير مخصومة)</span></div>
+                        <h3 style="font-size:28px; color:#a78bfa;" id="kpi-external-exp">0.00 <span class="js-cur-sym" style="font-size:14px;">ر.س</span></h3>
+                    </div>
                 </div>
 
                 <div class="acc-panel">
-                    <div class="acc-panel-title" style="display:flex; justify-content:space-between; align-items:center;">
+                    <div class="acc-panel-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <span>قائمة سندات الصرف الأخيرة</span>
-                        <div style="display:flex; gap:10px; position:relative;">
+                        <div style="display:flex; gap:10px; position:relative; flex-wrap:wrap; align-items:center;">
+                            <select id="exp-payment-filter" class="input-acc no-print" style="width:160px; font-size:13px; padding:6px 10px; cursor:pointer;">
+                                <option value="all" selected>كل طرق الدفع</option>
+                                <option value="cash">كاش نقدي</option>
+                                <option value="card">شبكة / بطاقة</option>
+                                <option value="bank">حوالة بنكية</option>
+                                <option value="external">حساب خارجي</option>
+                            </select>
                             <select id="exp-period-filter" class="input-acc no-print" style="width:160px; font-size:13px; padding:6px 10px; cursor:pointer;">
                                 <option value="all">كل الفترات</option>
                                 <option value="today" selected>اليوم</option>
@@ -203,7 +250,12 @@
                         <option value="cash">الصندوق النقدي للفرع (كاش)</option>
                         <option value="card">بطاقة الصراف / مدى (شبكة)</option>
                         <option value="bank">البنك (حوالة بنكية)</option>
+                        <option value="external">حساب خارجي (لا يُخصم من الصندوق أو البنك)</option>
                     </select>
+                    <div id="exp-external-hint" class="exp-ext-hint">
+                        <i class="ph-fill ph-info" style="vertical-align:middle; margin-left:4px;"></i>
+                        سيُسجّل هذا المصروف كـ «حساب خارجي» ولن يُخصم من الصندوق النقدي أو الشبكة أو البنك.
+                    </div>
                 </div>
 
                 <div style="display:flex; justify-content:flex-end; gap:16px; margin-top:24px;">
@@ -266,7 +318,12 @@
                         <option value="cash">الصندوق النقدي للفرع (كاش)</option>
                         <option value="card">بطاقة الصراف / مدى (شبكة)</option>
                         <option value="bank">البنك (حوالة بنكية)</option>
+                        <option value="external">حساب خارجي (لا يُخصم من الصندوق أو البنك)</option>
                     </select>
+                    <div id="edit-exp-external-hint" class="exp-ext-hint">
+                        <i class="ph-fill ph-info" style="vertical-align:middle; margin-left:4px;"></i>
+                        سيُسجّل هذا المصروف كـ «حساب خارجي» ولن يُخصم من الصندوق النقدي أو الشبكة أو البنك.
+                    </div>
                 </div>
 
                 <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px;">
