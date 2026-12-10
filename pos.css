@@ -2880,3 +2880,214 @@ body.pos-body.light-theme .pos-products.view-no-images .product-card {
 body.pos-body.light-theme .pos-products.view-no-images .product-card.in-cart {
     border-right-color: #10b981 !important;
 }
+
+/* ============================================================================
+   POS 2027 — UNIVERSAL ALL-SCREEN RESPONSIVE MATRIX (1024px → 4K & Short 720p)
+   Ensures zero clipping on 1024×768, 1280×720, 1366×768, 1536×864, 1920×1080+
+   ============================================================================ */
+#checkout-modal .modal-content,
+#tables-modal .modal-content,
+#suspended-orders-modal .modal-content {
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100vh - 24px) !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+#checkout-modal .modal-body,
+#tables-modal .modal-body,
+#suspended-orders-modal .modal-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto !important;
+}
+
+/* ── 1440px & 1536px Laptops (Full HD @ 125% Windows Scaling) ── */
+@media screen and (max-width: 1500px) {
+    .pos-layout {
+        padding: 10px !important;
+        gap: 10px !important;
+    }
+    .pos-sidebar {
+        width: 76px !important;
+        padding: 12px 6px !important;
+        border-radius: 18px !important;
+    }
+    .pos-sidebar .logo-mini { margin-bottom: 12px !important; }
+    .pos-sidebar .logo-mini img { width: 44px !important; height: 44px !important; }
+    .pos-sidebar .pos-nav-item {
+        width: 60px !important;
+        min-height: 50px;
+        font-size: 19px !important;
+    }
+    .pos-main {
+        padding: 12px 14px 0 !important;
+        border-radius: 18px !important;
+    }
+    .pos-cart-panel {
+        width: 376px !important;
+        border-radius: 18px !important;
+    }
+    .pos-products {
+        grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)) !important;
+        gap: 11px !important;
+    }
+    .pos-products .product-img-wrapper {
+        height: 110px !important;
+    }
+}
+
+/* ── 1366px & 1280px Laptops (HD / Full HD @ 150% Windows Scaling) ── */
+@media screen and (max-width: 1366px) {
+    .pos-header {
+        gap: 8px !important;
+        margin: 0 0 10px !important;
+        padding: 0 0 10px !important;
+    }
+    .pos-search-box {
+        height: 42px !important;
+        min-width: 170px;
+    }
+    .pos-search-box input { font-size: 13.5px !important; }
+    .pos-top-actions { gap: 7px !important; }
+    .pos-quick-pill-btn {
+        height: 38px;
+        padding: 0 11px;
+        font-size: 12px;
+        gap: 5px;
+    }
+    .pos-live-clock-pill {
+        height: 38px;
+        padding: 0 10px;
+        font-size: 12px;
+    }
+    .pos-user {
+        padding: 4px 9px 4px 8px !important;
+        gap: 7px !important;
+    }
+    .pos-user .avatar { width: 32px !important; height: 32px !important; }
+    .pos-user .user-name { font-size: 12.5px !important; }
+    .pos-user .user-role { font-size: 10.5px !important; }
+    .pos-categories-wrapper {
+        margin: 0 0 10px !important;
+        gap: 8px !important;
+    }
+    .pos-categories .category-btn {
+        height: 38px !important;
+        padding: 0 13px !important;
+        font-size: 12.5px !important;
+    }
+    .pos-view-btn {
+        height: 32px;
+        padding: 0 9px;
+        font-size: 12px;
+    }
+    .pos-cart-panel {
+        width: 348px !important;
+    }
+    .pos-products {
+        grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)) !important;
+        gap: 10px !important;
+    }
+    .pos-products.view-no-images {
+        grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)) !important;
+    }
+    .pos-products .product-img-wrapper { height: 100px !important; }
+    .pos-products .product-details { padding: 9px 10px 10px !important; }
+    .pos-products .product-details h4 { font-size: 13px !important; min-height: 34px; }
+    .pos-products .product-price { font-size: 14px !important; }
+    .pos-products .add-btn { width: 30px !important; height: 30px !important; font-size: 15px !important; }
+}
+
+/* ── 1200px & 1024×768 POS Touchscreens / Compact Monitors ── */
+@media screen and (max-width: 1200px) {
+    .pos-live-clock-pill { display: none !important; }
+    .pos-user .user-info { display: none !important; }
+    .pos-user { padding: 4px !important; border-radius: 50% !important; }
+    .pos-cart-panel { width: 322px !important; }
+    .pos-sidebar { width: 64px !important; padding: 10px 4px !important; }
+    .pos-sidebar .pos-nav-item {
+        width: 50px !important;
+        min-height: 46px;
+        padding: 6px 4px !important;
+    }
+    .pos-sidebar .pos-nav-item .pos-nav-label { display: none !important; }
+    .pos-cart-panel .cart-item {
+        grid-template-columns: 36px 1fr auto auto auto !important;
+        gap: 6px !important;
+        padding: 7px 8px !important;
+    }
+    .pos-cart-panel .cart-item-img { width: 36px !important; height: 36px !important; }
+    .pos-cart-panel .item-info h4 { font-size: 12px !important; }
+    .pos-cart-panel .item-total { font-size: 12.5px !important; min-width: 46px !important; }
+    .pos-cart-panel .qty-btn { width: 22px !important; height: 22px !important; }
+    .pos-cart-panel .qty-val { min-width: 18px !important; font-size: 12px !important; }
+    .pos-view-btn span { display: none; }
+}
+
+@media screen and (max-width: 1040px) {
+    .pos-layout { padding: 8px !important; gap: 8px !important; }
+    .pos-main { padding: 10px 10px 0 !important; }
+    .pos-cart-panel { width: 298px !important; }
+    .pos-quick-pill-btn span:not(.pos-suspended-badge) { display: none; }
+    .pos-quick-pill-btn { padding: 0 10px; }
+    .pos-products {
+        grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)) !important;
+        gap: 8px !important;
+    }
+    .pos-products .product-img-wrapper { height: 86px !important; }
+    .pos-cart-panel .cart-item-img { display: none !important; }
+    .pos-cart-panel .cart-item {
+        grid-template-columns: 1fr auto auto auto !important;
+    }
+}
+
+/* ── Short Vertical Screens (768px & 720px Heights — Guarantees Pay Button Always Visible) ── */
+@media screen and (max-height: 820px) {
+    .pos-layout { padding: 8px !important; gap: 8px !important; }
+    .pos-sidebar { padding: 10px 6px !important; gap: 4px; }
+    .pos-sidebar .logo-mini { margin-bottom: 8px !important; }
+    .pos-sidebar .logo-mini img { width: 40px !important; height: 40px !important; }
+    .pos-sidebar .pos-menu { gap: 4px !important; }
+    .pos-sidebar .pos-nav-item { min-height: 44px; padding: 6px 4px !important; font-size: 18px !important; }
+    .pos-header { margin: 0 0 8px !important; padding: 0 0 8px !important; }
+    .pos-search-box { height: 40px !important; }
+    .pos-categories-wrapper { margin: 0 0 8px !important; }
+    .pos-categories .category-btn { height: 36px !important; }
+    .pos-cart-panel .cart-header { padding: 10px 14px 10px !important; }
+    .pos-cart-panel .cart-title { margin-bottom: 8px !important; }
+    .pos-cart-panel .order-type-tabs { margin-bottom: 6px !important; padding: 3px !important; }
+    .pos-cart-panel .type-btn { padding: 6px 0 !important; font-size: 12.5px !important; }
+    .pos-cart-panel .section-type-row { margin-bottom: 7px !important; }
+    .pos-cart-panel .section-btn { padding: 5px 0 !important; font-size: 12px !important; }
+    .pos-cart-panel .cart-items-list { padding: 8px 10px !important; gap: 6px !important; }
+    .pos-cart-panel .cart-footer { padding: 10px 14px 12px !important; }
+    .pos-cart-panel .cart-summary { padding: 9px 12px; margin-bottom: 9px !important; }
+    .pos-cart-panel .summary-line { font-size: 12.5px !important; margin-bottom: 4px !important; }
+    .pos-cart-panel .summary-line.total { margin-top: 7px !important; padding-top: 7px !important; font-size: 17.5px !important; }
+    .pos-cart-panel .cart-actions-grid { gap: 7px !important; }
+    .pos-cart-panel .btn-suspend,
+    .pos-cart-panel .btn-print { padding: 8px 10px !important; font-size: 12.5px !important; }
+    .pos-cart-panel .btn-pay { padding: 11px 14px !important; font-size: 15.5px !important; }
+}
+
+@media screen and (max-height: 700px) {
+    .pos-sidebar .pos-nav-item .pos-nav-label { display: none !important; }
+    .pos-sidebar .pos-nav-item { min-height: 38px; }
+    .pos-products .product-img-wrapper { height: 86px !important; }
+    .pos-cart-panel .cart-summary { padding: 7px 10px; margin-bottom: 7px !important; }
+    .pos-cart-panel .summary-line.total { font-size: 16px !important; }
+    .pos-cart-panel .btn-pay { padding: 9px 12px !important; font-size: 14.5px !important; }
+    .empty-cart-icon-circle { width: 58px; height: 58px; border-radius: 18px; }
+    .empty-cart-icon-circle i { font-size: 28px !important; }
+}
+
+/* ── Large Full HD / 2K / Ultrawide Monitors ── */
+@media screen and (min-width: 1920px) {
+    .pos-cart-panel { width: 446px !important; }
+    .pos-products {
+        grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)) !important;
+        gap: 16px !important;
+    }
+    .pos-products .product-img-wrapper { height: 134px !important; }
+}

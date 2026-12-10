@@ -9,6 +9,7 @@ const allowedChannels = new Set([
   'db-get-orders-all','db-get-products','db-get-promotions','db-save-promotion','db-delete-promotion','db-read','db-read-day-closure-detail',
   'db-read-day-closures','db-read-full','db-read-slice','db-read-ui','db-save-category',
   'db-save-inventory','db-save-order','db-save-product','db-update-order','db-write-full',
+  'display-get-zoom','display-set-zoom','display-zoom-changed',
   'export-pdf','export-html-pdf','get-db-path','get-hostname','get-printers','google-drive-auth-start',
   'google-drive-auto-backup','google-drive-backup','google-drive-disconnect','google-drive-get-auto',
   'google-drive-restore','google-drive-save-auto','google-drive-status','lan-broadcast-presence',

@@ -742,6 +742,80 @@
             color: #334155 !important;
             border-color: rgba(15, 23, 42, 0.16) !important;
         }
+
+        /* ── Dashboard All-Screen Responsive Matrix (1024px → 4K) ── */
+        .shift-modal-content,
+        .db-migration-box {
+            max-height: calc(100vh - 26px);
+            overflow-y: auto;
+        }
+
+        @media screen and (max-width: 1440px) {
+            .top-header {
+                margin: 10px 18px 0 !important;
+                padding: 10px 16px !important;
+            }
+            .top-header .search-bar {
+                min-width: 0 !important;
+                width: clamp(170px, 24vw, 290px) !important;
+            }
+            .dashboard-grid {
+                padding: 16px 18px 24px !important;
+                gap: 16px !important;
+            }
+            .dashboard-grid .dashboard-top-bar {
+                padding: 16px 18px !important;
+            }
+            .dashboard-grid .page-title h1 {
+                font-size: 1.4rem;
+            }
+            .dashboard-grid .command-zone {
+                padding: 9px 12px;
+            }
+            .dashboard-grid .action-buttons .btn {
+                padding: 6px 10px !important;
+                font-size: 0.78rem !important;
+            }
+        }
+
+        @media screen and (max-width: 1240px) {
+            .dashboard-grid .dashboard-top-row {
+                flex-wrap: wrap;
+                gap: 12px;
+            }
+            .dashboard-grid .hero-controls {
+                width: 100%;
+                justify-content: space-between;
+            }
+            .dashboard-grid .command-zone-nav,
+            .dashboard-grid .command-zone-shift {
+                flex: 1 1 100%;
+            }
+            .dashboard-grid .middle-section,
+            .dashboard-grid .bottom-section {
+                grid-template-columns: minmax(0, 1fr) !important;
+            }
+        }
+
+        @media screen and (max-width: 1080px) {
+            .top-header {
+                margin: 8px 12px 0 !important;
+                border-radius: 14px !important;
+            }
+            .dashboard-grid {
+                padding: 12px 12px 20px !important;
+            }
+            .dashboard-grid .hero-pos-cta {
+                padding: 8px 14px;
+                font-size: 0.84rem;
+            }
+        }
+
+        @media screen and (min-width: 1920px) {
+            .dashboard-grid .kpi-cards {
+                grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)) !important;
+            }
+        }
     </style>
     <script>
         // Wait for Cairo font to load before showing the grid (prevents text jumping)

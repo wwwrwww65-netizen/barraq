@@ -2275,3 +2275,99 @@ window.mcasherAlert = function(msg) {
         ipcRenderer.invoke('cloud-sync-diagnostics').then(renderState).catch(() => {});
     });
 })();
+
+// ══════════════════════════════════════════════════════════════════════
+// 🖥️ وحدة التجاوب الشامل لجميع الشاشات (طي السايدبار + مؤشر مقياس العرض)
+// ══════════════════════════════════════════════════════════════════════
+(function initGlobalResponsiveShell() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    function showZoomToast(payload) {
+        if (!payload || !Number.isFinite(Number(payload.factor))) return;
+        const pct = Math.round(Number(payload.factor) * 100);
+        const isAuto = payload.mode === 'auto';
+        let toast = document.getElementById('mc-zoom-toast');
+        if (!toast) {
+            toast = document.createElement('div');
+            toast.id = 'mc-zoom-toast';
+            toast.className = 'mc-zoom-toast';
+            document.body.appendChild(toast);
+        }
+        toast.innerHTML = isAuto
+            ? `<i class="ph-fill ph-magnifying-glass"></i><span>مقياس العرض: <strong>${pct}%</strong> (تلقائي)</span>`
+            : `<i class="ph-fill ph-magnifying-glass"></i><span>مقياس العرض: <strong>${pct}%</strong> • <small>Ctrl+0 للتلقائي</small></span>`;
+        toast.classList.add('visible');
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => {
+            toast.classList.remove('visible');
+        }, 1900);
+    }
+
+    try {
+        if (typeof window.require === 'function') {
+            const { ipcRenderer } = window.require('electron');
+            if (ipcRenderer && typeof ipcRenderer.on === 'function') {
+                ipcRenderer.on('display-zoom-changed', (_ev, payload) => {
+                    if (document.body) showZoomToast(payload);
+                });
+            }
+        }
+    } catch (_) {}
+
+    function syncSidebarTooltips(sidebar) {
+        if (!sidebar) return;
+        sidebar.querySelectorAll('.nav-item').forEach((item) => {
+            if (!item.getAttribute('title')) {
+                const span = item.querySelector('span');
+                const txt = span ? span.textContent.replace(/\s+/g, ' ').trim() : '';
+                if (txt) item.setAttribute('title', txt);
+            }
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        const sidebar = document.querySelector('aside.sidebar');
+        if (!sidebar || document.body.classList.contains('pos-body')) return;
+
+        syncSidebarTooltips(sidebar);
+
+        // Observe dynamic delivery company links added asynchronously
+        const dynNav = document.getElementById('dynamic-delivery-companies-nav');
+        if (dynNav && typeof MutationObserver === 'function') {
+            new MutationObserver(() => syncSidebarTooltips(sidebar)).observe(dynNav, { childList: true, subtree: true });
+        }
+
+        const applyCollapsed = (collapsed) => {
+            document.body.classList.toggle('sidebar-collapsed', !!collapsed);
+            const btn = document.getElementById('mc-sidebar-collapse-btn');
+            if (btn) {
+                btn.innerHTML = collapsed
+                    ? '<i class="ph ph-caret-left"></i>'
+                    : '<i class="ph ph-caret-right"></i>';
+                btn.title = collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية';
+                btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            }
+            window.dispatchEvent(new Event('resize'));
+        };
+
+        const logo = sidebar.querySelector('.logo');
+        if (logo && !document.getElementById('mc-sidebar-collapse-btn')) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'mc-sidebar-collapse-btn';
+            btn.className = 'sidebar-collapse-btn';
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const next = !document.body.classList.contains('sidebar-collapsed');
+                try { localStorage.setItem('mc_sidebar_collapsed', next ? '1' : '0'); } catch (_) {}
+                applyCollapsed(next);
+            });
+            logo.appendChild(btn);
+        }
+
+        let saved = null;
+        try { saved = localStorage.getItem('mc_sidebar_collapsed'); } catch (_) {}
+        applyCollapsed(saved === '1');
+    });
+})();

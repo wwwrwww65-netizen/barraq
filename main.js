@@ -1924,7 +1924,7 @@ const EXCLUDED_CLOUD_SETTING_KEYS = new Set([
   'hr_expenses', 'day_history', 'shift_history', 'day_closures_migrated_v1',
   // Per-device transient/cache keys
   '_dashboard_kpi_snap', 'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror',
-  'last_lan_sync_hub_ip', 'wa_connected', 'alerted_inv_items', 'mc_perf_override', 'mc_fast_nav'
+  'last_lan_sync_hub_ip', 'wa_connected', 'alerted_inv_items', 'mc_perf_override', 'mc_fast_nav', 'mc_sidebar_collapsed'
 ]);
 
 function sanitizeCloudLocalSettings(settings) {
@@ -2688,10 +2688,113 @@ ipcMain.handle('zatca-onboard', async (event, data) => {
   } catch (e) { return { success: false, error: e.message }; }
 });
 
+// ══════════════════════════════════════════════════════════════════════
+// 🖥️ مقياس العرض التكيّفي الذكي — يناسب جميع شاشات الكمبيوتر واللابتوب
+//    (1024×768 / 1280×720 / 1366×768 / 1536×864 / 1920×1080 / 2K / 4K)
+// ══════════════════════════════════════════════════════════════════════
+function _mcZoomSettingsPath() {
+  return path.join(app.getPath('userData'), 'mc_display_zoom.json');
+}
+
+function readDisplayZoomPref() {
+  try {
+    const raw = fs.readFileSync(_mcZoomSettingsPath(), 'utf8');
+    const j = JSON.parse(raw);
+    const mode = j && j.mode === 'manual' ? 'manual' : 'auto';
+    const f = Number(j && j.factor);
+    const factor = Number.isFinite(f) ? Math.min(1.35, Math.max(0.75, Math.round(f * 100) / 100)) : 1.0;
+    return { mode, factor };
+  } catch (_) {
+    return { mode: 'auto', factor: 1.0 };
+  }
+}
+
+function writeDisplayZoomPref(pref) {
+  try {
+    const mode = pref && pref.mode === 'manual' ? 'manual' : 'auto';
+    const f = Number(pref && pref.factor);
+    const factor = Number.isFinite(f) ? Math.min(1.35, Math.max(0.75, Math.round(f * 100) / 100)) : 1.0;
+    fs.writeFileSync(_mcZoomSettingsPath(), JSON.stringify({ mode, factor }), 'utf8');
+    return { mode, factor };
+  } catch (e) {
+    console.warn('[DisplayZoom] Save failed:', e.message);
+    return { mode: 'auto', factor: 1.0 };
+  }
+}
+
+function computeAutoZoomForWindow(win) {
+  try {
+    let display = screen.getPrimaryDisplay();
+    if (win && !win.isDestroyed()) {
+      const bounds = win.getBounds();
+      if (bounds && bounds.width > 0 && bounds.height > 0) {
+        display = screen.getDisplayMatching(bounds) || display;
+      }
+    }
+    const { width, height } = (display && display.workAreaSize) || { width: 1366, height: 768 };
+    if (width <= 1060 || height <= 650) return 0.88;
+    if (width <= 1280 || height <= 720) return 0.93;
+    if (width <= 1380 || height <= 768) return 0.95;
+    if (width >= 2400 && height >= 1300) return 1.08;
+    return 1.0;
+  } catch (_) {
+    return 1.0;
+  }
+}
+
+function applyWindowDisplayZoom(win, notify = false) {
+  if (!win || win.isDestroyed() || !win.webContents) return { mode: 'auto', factor: 1.0 };
+  const pref = readDisplayZoomPref();
+  const autoFactor = computeAutoZoomForWindow(win);
+  const target = pref.mode === 'manual' ? pref.factor : autoFactor;
+  try {
+    win.webContents.setZoomFactor(target);
+  } catch (_) {}
+  const payload = { mode: pref.mode, factor: target, autoFactor };
+  if (notify) {
+    try {
+      win.webContents.send('display-zoom-changed', payload);
+    } catch (_) {}
+  }
+  return payload;
+}
+
+ipcMain.handle('display-get-zoom', () => {
+  const pref = readDisplayZoomPref();
+  const autoFactor = computeAutoZoomForWindow(mainWindow);
+  return {
+    mode: pref.mode,
+    factor: pref.mode === 'manual' ? pref.factor : autoFactor,
+    savedFactor: pref.factor,
+    autoFactor,
+  };
+});
+
+ipcMain.handle('display-set-zoom', (event, data) => {
+  const mode = data && data.mode === 'manual' ? 'manual' : 'auto';
+  const factor = data && Number.isFinite(Number(data.factor)) ? Number(data.factor) : 1.0;
+  writeDisplayZoomPref({ mode, factor });
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  return applyWindowDisplayZoom(win, true);
+});
+
 function createWindow() {
+  let initWidth = 1280;
+  let initHeight = 800;
+  try {
+    const wa = screen.getPrimaryDisplay().workAreaSize;
+    if (wa && wa.width && wa.height) {
+      initWidth = Math.min(1366, Math.max(820, wa.width - 36));
+      initHeight = Math.min(840, Math.max(580, wa.height - 36));
+    }
+  } catch (_) {}
+
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    width: initWidth,
+    height: initHeight,
+    minWidth: 800,
+    minHeight: 560,
+    center: true,
     show: false, // تبدأ مخفية حتى يكتمل تجهيز splash.html (أقل من 50 ملي ثانية)
     paintWhenInitiallyHidden: true,
     autoHideMenuBar: false,
@@ -2718,6 +2821,23 @@ function createWindow() {
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
+  // تطبيق مقياس العرض التكيّفي عند تحميل كل صفحة وعند نقل النافذة بين الشاشات
+  win.webContents.on('dom-ready', () => applyWindowDisplayZoom(win, false));
+  win.webContents.on('did-finish-load', () => applyWindowDisplayZoom(win, false));
+
+  let _displayMoveTimer = null;
+  const scheduleAutoZoomRefresh = () => {
+    if (_displayMoveTimer) clearTimeout(_displayMoveTimer);
+    _displayMoveTimer = setTimeout(() => {
+      if (!win.isDestroyed() && readDisplayZoomPref().mode === 'auto') {
+        applyWindowDisplayZoom(win, false);
+      }
+    }, 220);
+  };
+  win.on('moved', scheduleAutoZoomRefresh);
+  win.on('maximize', scheduleAutoZoomRefresh);
+  win.on('unmaximize', scheduleAutoZoomRefresh);
+
   // 🛡️ Disable menu bar completely to prevent Alt key glitch
   Menu.setApplicationMenu(null);
   win.setMenuBarVisibility(false);
@@ -2728,12 +2848,47 @@ function createWindow() {
     if (input.control && (input.code === 'KeyR' || input.key === 'r' || input.key === 'R')) {
       win.reload();
       event.preventDefault();
+      return;
     }
 
     // 🛠️ Ctrl+Shift+I - DevTools
     if (input.control && input.shift && (input.code === 'KeyI' || input.key === 'I' || input.key === 'i')) {
       win.webContents.toggleDevTools();
       event.preventDefault();
+      return;
+    }
+
+    // 🔍 Ctrl + / Ctrl - / Ctrl 0 — تحكم فوري بمقياس العرض مع الحفظ التلقائي
+    if (input.control && !input.alt) {
+      if (input.code === 'Equal' || input.code === 'NumpadAdd' || input.key === '+' || input.key === '=') {
+        const cur = win.webContents.getZoomFactor() || 1.0;
+        const next = Math.min(1.35, Math.round((cur + 0.05) * 100) / 100);
+        writeDisplayZoomPref({ mode: 'manual', factor: next });
+        applyWindowDisplayZoom(win, true);
+        event.preventDefault();
+        return;
+      }
+      if (input.code === 'Minus' || input.code === 'NumpadSubtract' || input.key === '-') {
+        const cur = win.webContents.getZoomFactor() || 1.0;
+        const next = Math.max(0.75, Math.round((cur - 0.05) * 100) / 100);
+        writeDisplayZoomPref({ mode: 'manual', factor: next });
+        applyWindowDisplayZoom(win, true);
+        event.preventDefault();
+        return;
+      }
+      if (input.code === 'Digit0' || input.code === 'Numpad0' || input.key === '0') {
+        writeDisplayZoomPref({ mode: 'auto', factor: 1.0 });
+        applyWindowDisplayZoom(win, true);
+        event.preventDefault();
+        return;
+      }
+    }
+
+    // 🖥️ F11 — تبديل وضع ملء الشاشة (مثالي لشاشات الكاشير)
+    if (input.code === 'F11' || input.key === 'F11') {
+      win.setFullScreen(!win.isFullScreen());
+      event.preventDefault();
+      return;
     }
 
     // 🛡️ منع مفتاح Alt من تنشيط أي وظائف في النافذة قد تسبب فقدان التركيز
@@ -2781,6 +2936,7 @@ function createWindow() {
 
   mainWindow = win;
   win.on('closed', () => {
+    if (_displayMoveTimer) { clearTimeout(_displayMoveTimer); _displayMoveTimer = null; }
     if (mainWindow === win) mainWindow = null;
     // نافذة واتساب المخفية (preventDefault على close) تمنع window-all-closed
     destroyWaNativeWindow();
@@ -2888,6 +3044,15 @@ app.whenReady().then(() => {
 
   // ─── المرحلة 1: النافذة أولاً — بدون أي انتظار ────────────────
   createWindow();
+
+  // إعادة ضبط مقياس العرض تلقائياً إذا تغيرت دقة الشاشة أو نسبة تكبير ويندوز
+  try {
+    screen.on('display-metrics-changed', () => {
+      if (mainWindow && !mainWindow.isDestroyed() && readDisplayZoomPref().mode === 'auto') {
+        applyWindowDisplayZoom(mainWindow, false);
+      }
+    });
+  } catch (_) {}
 
   // ─── اختصارات النظام (Reload & DevTools) ──────────────────────
   try {

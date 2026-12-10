@@ -214,12 +214,14 @@
                 viewMonth--;
                 if (viewMonth < 0) { viewMonth = 11; viewYear--; }
                 renderCalendar();
+                if (popover.classList.contains('open')) positionPopover();
             });
             popover.querySelector('[data-nav="next"]').addEventListener('click', function (e) {
                 e.stopPropagation();
                 viewMonth++;
                 if (viewMonth > 11) { viewMonth = 0; viewYear++; }
                 renderCalendar();
+                if (popover.classList.contains('open')) positionPopover();
             });
             popover.querySelector('[data-today="1"]').addEventListener('click', function (e) {
                 e.stopPropagation();
@@ -345,15 +347,20 @@
 
         function positionPopover() {
             var rect = trigger.getBoundingClientRect();
-            var popW = 296;
-            var popH = isDateTime ? 445 : 330;
+            var popW = Math.min(popover.offsetWidth || 296, window.innerWidth - 20);
+            var popH = Math.min(popover.offsetHeight || (isDateTime ? 445 : 330), window.innerHeight - 20);
             var left = rect.left + (rect.width - popW) / 2;
-            if (left < 12) left = 12;
-            if (left + popW > window.innerWidth - 12) left = window.innerWidth - popW - 12;
+            if (left < 10) left = 10;
+            if (left + popW > window.innerWidth - 10) left = Math.max(10, window.innerWidth - popW - 10);
 
             var top = rect.bottom + 8;
-            if (top + popH > window.innerHeight - 12) {
-                top = Math.max(12, rect.top - popH - 8);
+            if (top + popH > window.innerHeight - 10) {
+                var aboveTop = rect.top - popH - 8;
+                if (aboveTop >= 10) {
+                    top = aboveTop;
+                } else {
+                    top = Math.max(10, window.innerHeight - popH - 10);
+                }
             }
             popover.style.left = left + 'px';
             popover.style.top = top + 'px';

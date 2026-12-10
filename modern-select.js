@@ -67,6 +67,21 @@
             trigger.setAttribute('aria-expanded', 'false');
         }
 
+        function positionMenu() {
+            var rect = trigger.getBoundingClientRect();
+            var spaceBelow = window.innerHeight - rect.bottom - 14;
+            var spaceAbove = rect.top - 14;
+            var needed = Math.min(260, (menu.scrollHeight || 180) + 12);
+            var openUp = spaceBelow < needed && spaceAbove > spaceBelow;
+            wrap.classList.toggle('open-up', openUp);
+            var maxH = Math.max(110, Math.min(260, openUp ? spaceAbove : spaceBelow));
+            menu.style.maxHeight = maxH + 'px';
+
+            var menuW = Math.max(rect.width, menu.offsetWidth || 168);
+            var overflowsRight = (rect.left + menuW) > (window.innerWidth - 12);
+            wrap.classList.toggle('align-right', overflowsRight);
+        }
+
         trigger.addEventListener('click', function (e) {
             e.stopPropagation();
             document.querySelectorAll('.modern-select-wrap.open').forEach(function (other) {
@@ -78,6 +93,7 @@
             });
             var isOpen = wrap.classList.toggle('open');
             trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            if (isOpen) positionMenu();
         });
 
         nativeSelect.addEventListener('change', renderOptions);

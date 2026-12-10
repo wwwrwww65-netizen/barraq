@@ -850,3 +850,62 @@ body.light-theme .promo-perm-banner {
 body.light-theme .promo-perm-banner i {
     color: #2563eb !important;
 }
+
+/* ── Promotions All-Screen Responsive Matrix (1024px → 4K) ── */
+@media screen and (max-width: 1440px) {
+    .promotions-main {
+        padding: 16px 20px 28px !important;
+    }
+    .promotions-header {
+        padding: 16px 20px !important;
+        margin-bottom: 16px !important;
+    }
+    .promotions-header h1 { font-size: 1.45rem !important; }
+    .promotion-stats { gap: 12px !important; margin-bottom: 16px !important; }
+    .promotion-stats .stat-card { padding: 14px 16px !important; }
+    .promotion-stats .stat-card strong { font-size: 22px !important; }
+    .promotion-layout {
+        grid-template-columns: minmax(310px, 0.92fr) minmax(370px, 1.25fr) !important;
+        gap: 14px !important;
+    }
+}
+
+@media screen and (max-width: 1366px) {
+    .date-grid {
+        grid-template-columns: 1fr !important;
+    }
+    .panel {
+        padding: 16px !important;
+    }
+}
+
+@media screen and (max-width: 1180px) {
+    .promotion-layout {
+        grid-template-columns: 1fr !important;
+    }
+    .date-grid {
+        grid-template-columns: 1fr 1fr !important;
+    }
+}
+
+@media screen and (max-width: 1040px) {
+    .promotions-main { padding: 12px 14px 24px !important; }
+    .promotions-header { flex-wrap: wrap; gap: 12px; }
+    .promotion-stats { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    .list-toolbar { flex-wrap: wrap; }
+    .list-toolbar .modern-select-wrap { min-width: 145px; flex: 0 1 auto; }
+}
+
+@media screen and (max-width: 780px) {
+    .promotion-stats { grid-template-columns: 1fr !important; }
+    .date-grid { grid-template-columns: 1fr !important; }
+    .promotion-card { grid-template-columns: 1fr !important; }
+    .promo-discount { justify-self: start; }
+}
+
+@media screen and (min-width: 1920px) {
+    .promotions-main {
+        max-width: 1760px;
+        margin: 0 auto;
+    }
+}
