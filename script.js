@@ -103,6 +103,11 @@ if (!_isPublicAuthPage) {
                                 changed = true;
                             }
                         });
+                        const isAccManager = isSuperRole || r.perms.hr_manage === true;
+                        if (r.perms.safe_view === undefined) { r.perms.safe_view = isAccManager; changed = true; }
+                        if (r.perms.drawer_drop === undefined) { r.perms.drawer_drop = isAccManager; changed = true; }
+                        if (r.perms.safe_manage === undefined) { r.perms.safe_manage = isAccManager; changed = true; }
+                        if (r.perms.safe_withdraw === undefined) { r.perms.safe_withdraw = isSuperRole; changed = true; }
                     });
                     if (changed) localStorage.setItem('system_roles', JSON.stringify(roles));
                 } catch (_) { /* ignore */ }
@@ -135,7 +140,7 @@ if (!_isPublicAuthPage) {
                 // الموظفين والمحاسبة
                 'staff.html':         'hr_manage',
                 'accounting.html':    'hr_manage',
-                'acc-banks.html':     'hr_manage',
+                'acc-banks.html':     'safe_view',
                 'acc-tree.html':      'hr_manage',
                 'acc-reports.html':   'hr_manage',
                 'journal.html':       'hr_manage',
@@ -160,7 +165,28 @@ if (!_isPublicAuthPage) {
                         perms.promotions_toggle === true ||
                         perms.promotions_delete === true;
                 }
+                if (requiredPerm === 'safe_view') {
+                    return perms.safe_manage === true ||
+                        perms.safe_withdraw === true ||
+                        (perms.safe_view === undefined && perms.hr_manage === true);
+                }
                 return false;
+            };
+
+            window.mcHasPerm = function(permKey) {
+                try {
+                    const raw = localStorage.getItem('currentUser');
+                    if (!raw) return false;
+                    const u = JSON.parse(raw);
+                    const rName = String(u.role || '');
+                    if (rName === 'المدير العام' || rName.includes('Super Admin') || rName.includes('المدير العام')) return true;
+                    const sysRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
+                    const roleObj = sysRoles.find((r) => r && r.name === rName);
+                    if (!roleObj || !roleObj.perms) return false;
+                    return hasPagePermission(roleObj.perms, permKey);
+                } catch (_) {
+                    return false;
+                }
             };
 
             const cUser = JSON.parse(cUserRaw);

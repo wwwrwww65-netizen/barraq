@@ -587,6 +587,14 @@
                 <span>إجمالي المصروفات:</span>
                 <span id="day-total-expenses" class="negative">0.00 ر.س</span>
             </div>
+            <div class="receipt-row" id="day-safe-drop-row" style="display:none;">
+                <span>المُرحَّل إلى الخزينة الرئيسية:</span>
+                <span id="day-total-safe-drops" style="color:#059669; font-weight:800;">0.00 ر.س</span>
+            </div>
+            <div class="receipt-row" id="day-safe-topup-row" style="display:none;">
+                <span>تغذية الدرج من الخزينة:</span>
+                <span id="day-total-safe-topups" style="color:#2563eb; font-weight:800;">0.00 ر.س</span>
+            </div>
 
             <div class="receipt-divider"></div>
 
@@ -995,6 +1003,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('day-total-tax').innerText = curPlain(c.totalTax || 0);
         document.getElementById('day-total-returns').innerText = curPlain(c.totalReturns || 0);
         document.getElementById('day-total-expenses').innerText = curPlain(c.totalExpenses || 0);
+        const histSafeDrops = Number(c.totalSafeDrops || 0);
+        const histSafeTopUps = Number(c.totalSafeTopUps || 0);
+        if (document.getElementById('day-total-safe-drops')) document.getElementById('day-total-safe-drops').innerText = curPlain(histSafeDrops);
+        if (document.getElementById('day-total-safe-topups')) document.getElementById('day-total-safe-topups').innerText = curPlain(histSafeTopUps);
+        if (document.getElementById('day-safe-drop-row')) document.getElementById('day-safe-drop-row').style.display = histSafeDrops > 0 ? 'flex' : 'none';
+        if (document.getElementById('day-safe-topup-row')) document.getElementById('day-safe-topup-row').style.display = histSafeTopUps > 0 ? 'flex' : 'none';
         document.getElementById('day-total-sales').innerText = curPlain(c.totalIncome || 0);
         
         const totalWithHSVal = (c.totalIncome || 0) + (c.hungerStationUnpaid || 0);
@@ -1036,6 +1050,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <div class="receipt-row"><span>إجمالي الدخل:</span><span style="font-weight:800;">${curPlain(parseFloat(sIncome) || 0)}</span></div>
                         <div class="receipt-row"><span>المرتجعات:</span><span style="color:#c00;">${curPlain(s.totalReturns || 0)}</span></div>
                         <div class="receipt-row"><span>المصروفات:</span><span style="color:#c00;">${curPlain(s.totalExpenses || 0)}</span></div>
+                        ${(Number(s.safeDrops || 0) > 0) ? `<div class="receipt-row"><span>المُرحَّل للخزينة:</span><span style="color:#059669; font-weight:700;">${curPlain(s.safeDrops)}</span></div>` : ''}
+                        ${(Number(s.safeTopUps || 0) > 0) ? `<div class="receipt-row"><span>تغذية من الخزينة:</span><span style="color:#2563eb; font-weight:700;">${curPlain(s.safeTopUps)}</span></div>` : ''}
                         <div class="receipt-row"><span>رصيد الدرج:</span><span style="font-weight:800; color:#047857;">${curPlain(s.drawerBalance || 0)}</span></div>
                     </div>
                 `);
@@ -1082,6 +1098,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             totalTax: c.totalTax || 0,
             totalReturns: c.totalReturns || 0,
             totalExpenses: c.totalExpenses || 0,
+            totalSafeDrops: c.totalSafeDrops || 0,
+            totalSafeTopUps: c.totalSafeTopUps || 0,
             totalDelivery: c.hungerStationUnpaid || 0,
             deliveryBreakdown: c.deliveryBreakdown || {},
             drawerTotal: c.drawerTotal || 0,
@@ -1495,6 +1513,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <tr><td>الضريبة</td><td>${totalTax}</td></tr>
                 <tr><td>المرتجعات</td><td style="color:#c00;">${totalReturns}</td></tr>
                 <tr><td>المصروفات</td><td style="color:#c00;">${totalExpenses}</td></tr>
+                ${Number(c.totalSafeDrops || 0) > 0 ? `<tr><td>المُرحَّل للخزينة</td><td>${curPlain(c.totalSafeDrops)}</td></tr>` : ''}
+                ${Number(c.totalSafeTopUps || 0) > 0 ? `<tr><td>تغذية من الخزينة</td><td>${curPlain(c.totalSafeTopUps)}</td></tr>` : ''}
             </tbody>
         </table>
         

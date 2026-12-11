@@ -322,12 +322,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const wrapCurrencyCustom = document.getElementById('set-currency-custom-wrap');
     const inputCurrencySymbol = document.getElementById('set-currency-symbol');
     const inputCurrencyLabel = document.getElementById('set-currency-label');
+    const chkAutoDropShift = document.getElementById('set-auto-drop-shift');
+    const chkAutoDropDay = document.getElementById('set-auto-drop-day');
+    const chkAutoDropKeepEnabled = document.getElementById('set-auto-drop-keep-enabled');
+    const wrapAutoDropKeep = document.getElementById('set-auto-drop-keep-wrap');
+    const inputAutoDropKeepAmount = document.getElementById('set-auto-drop-keep-amount');
 
     let base64Logo = '';
 
     function toggleCurrencyCustom() {
         if (!wrapCurrencyCustom || !selCurrencyPreset) return;
         wrapCurrencyCustom.style.display = selCurrencyPreset.value === 'CUSTOM' ? 'block' : 'none';
+    }
+
+    function toggleAutoDropKeepWrap() {
+        if (!wrapAutoDropKeep || !chkAutoDropKeepEnabled) return;
+        wrapAutoDropKeep.style.display = chkAutoDropKeepEnabled.checked ? 'block' : 'none';
     }
 
     // --- LocalStorage Integration: Load Existing ---
@@ -349,9 +359,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (selCurrencyPreset && d.currencyPreset) selCurrencyPreset.value = d.currencyPreset;
         if (inputCurrencySymbol && d.currencySymbol) inputCurrencySymbol.value = d.currencySymbol;
         if (inputCurrencyLabel && d.currencyLabel) inputCurrencyLabel.value = d.currencyLabel;
+        if (chkAutoDropShift) chkAutoDropShift.checked = d.autoDropOnShiftClose === true;
+        if (chkAutoDropDay) chkAutoDropDay.checked = d.autoDropOnDayClose === true;
+        if (chkAutoDropKeepEnabled) chkAutoDropKeepEnabled.checked = d.autoDropKeepFloatEnabled === true;
+        if (inputAutoDropKeepAmount && d.autoDropKeepFloat != null && Number(d.autoDropKeepFloat) > 0) {
+            inputAutoDropKeepAmount.value = d.autoDropKeepFloat;
+        }
     }
     toggleCurrencyCustom();
+    toggleAutoDropKeepWrap();
     if (selCurrencyPreset) selCurrencyPreset.addEventListener('change', toggleCurrencyCustom);
+    if (chkAutoDropKeepEnabled) chkAutoDropKeepEnabled.addEventListener('change', toggleAutoDropKeepWrap);
 
     // --- Load Printers for Cashier ---
     const setCashierPrinter = document.getElementById('set-cashier-printer');
@@ -430,6 +448,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const pr = localStorage.getItem('restaurant_settings');
             prev = pr ? JSON.parse(pr) : {};
         } catch (e) {}
+        const keepFloatRaw = parseFloat(inputAutoDropKeepAmount ? inputAutoDropKeepAmount.value : '0');
+        const keepFloatClean = Number.isFinite(keepFloatRaw) && keepFloatRaw > 0
+            ? Math.round(keepFloatRaw * 100) / 100
+            : 0;
         const data = {
             ...prev,
             name: inputName.value || 'Mister Smart',
@@ -441,6 +463,10 @@ document.addEventListener('DOMContentLoaded', () => {
             footer: inputFooter.value,
             logo: base64Logo || '2222.png',
             currencyPreset: selCurrencyPreset ? selCurrencyPreset.value : 'SAR',
+            autoDropOnShiftClose: chkAutoDropShift ? chkAutoDropShift.checked === true : false,
+            autoDropOnDayClose: chkAutoDropDay ? chkAutoDropDay.checked === true : false,
+            autoDropKeepFloatEnabled: chkAutoDropKeepEnabled ? chkAutoDropKeepEnabled.checked === true : false,
+            autoDropKeepFloat: keepFloatClean,
         };
         if (data.currencyPreset === 'CUSTOM') {
             data.currencySymbol = inputCurrencySymbol ? inputCurrencySymbol.value.trim() : '';
@@ -1149,6 +1175,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const inputWaHubIp = document.getElementById('set-wa-hub-ip');
     const inputWaLoans = document.getElementById('set-wa-loans');
     const inputWaReports = document.getElementById('set-wa-reports');
+    const inputWaSafe = document.getElementById('set-wa-safe');
 
     // Load WhatsApp Settings
     const waSettingsRaw = localStorage.getItem('wa_settings');
@@ -1161,6 +1188,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if(waOpts.reports !== undefined) inputWaReports.checked = waOpts.reports;
         const setExpenses = document.getElementById('set-wa-expenses');
         if(setExpenses && waOpts.expenses !== undefined) setExpenses.checked = waOpts.expenses;
+        if(inputWaSafe && waOpts.safeTransfers !== undefined) inputWaSafe.checked = waOpts.safeTransfers;
 
         // Repair case: wa_settings exists but admin is empty, while the UI has a value (HTML default or user-filled).
         // Without this, the input may look filled but staff/accounting pages will still read an empty admin and skip sending.
@@ -1179,7 +1207,8 @@ document.addEventListener('DOMContentLoaded', () => {
             hubIp: (inputWaHubIp?.value || '').trim(),
             loans: inputWaLoans ? inputWaLoans.checked : true,
             expenses: document.getElementById('set-wa-expenses') ? document.getElementById('set-wa-expenses').checked : true,
-            reports: inputWaReports ? inputWaReports.checked : true
+            reports: inputWaReports ? inputWaReports.checked : true,
+            safeTransfers: inputWaSafe ? inputWaSafe.checked : true
         };
         localStorage.setItem('wa_settings', JSON.stringify(waBootstrap));
         console.warn('[WA][Settings] wa_settings was missing -> bootstrapped from current form values.');
@@ -1187,7 +1216,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
         const { ipcRenderer } = require('electron');
-        const QRCode = require('qrcode');
+        // لا نستخدم require('qrcode') لأن preload.js يشغّل النوافذ في وضع sandbox ولا يسمح إلا بـ require('electron')
+        const QRCodeLib = (typeof window !== 'undefined' && window.QRCode) || null;
 
         // ── تهيئة الوضع الافتراضي (النافذة المتخفية دائماً) ─────────────────────────────────
         localStorage.setItem('wa_mode', 'bot');
@@ -1195,41 +1225,69 @@ document.addEventListener('DOMContentLoaded', () => {
         const waBadge = document.getElementById('wa-connection-badge');
         const waDot = document.getElementById('wa-connection-dot');
         const waStatusTextBadge = document.getElementById('wa-connection-status-text');
+        let waAuthCdTimer = null;
+
+        function resetWaLinkButton() {
+            if (!btnWaLink) return;
+            btnWaLink.disabled = false;
+            btnWaLink.style.background = '#25D366';
+            btnWaLink.innerHTML = '<i class="ph-bold ph-app-window" id="btn-wa-link-icon"></i> <span id="btn-wa-link-text">فتح نافذة واتساب</span>';
+        }
 
         window.setWaStatus = function(status) {
-            if (!waBadge) return;
             if (status === 'connected') {
-                waBadge.style.background = 'rgba(37,211,102,0.15)';
-                waBadge.style.color = '#10b981';
+                if (waAuthCdTimer) {
+                    clearInterval(waAuthCdTimer);
+                    waAuthCdTimer = null;
+                }
+                if (waBadge) {
+                    waBadge.style.background = 'rgba(37,211,102,0.15)';
+                    waBadge.style.color = '#10b981';
+                }
                 if (waDot) {
                     waDot.style.background = '#10b981';
                     waDot.style.boxShadow = '0 0 5px #10b981';
                 }
                 if (waStatusTextBadge) waStatusTextBadge.textContent = 'متصل نشط';
-                waStatusText.innerText = 'الواتساب متصل ويعمل بشكل سليم';
-                waStatusText.style.color = '#10b981';
+                if (waStatusText) {
+                    waStatusText.innerText = 'الواتساب متصل ويعمل بشكل سليم';
+                    waStatusText.style.color = '#10b981';
+                }
                 if (waQrContainer) waQrContainer.style.display = 'none';
+                resetWaLinkButton();
                 localStorage.setItem('wa_connected', 'true');
             } else if (status === 'loading') {
-                waBadge.style.background = 'rgba(245,158,11,0.15)';
-                waBadge.style.color = '#f59e0b';
+                if (waBadge) {
+                    waBadge.style.background = 'rgba(245,158,11,0.15)';
+                    waBadge.style.color = '#f59e0b';
+                }
                 if (waDot) {
                     waDot.style.background = '#f59e0b';
                     waDot.style.boxShadow = '0 0 5px #f59e0b';
                 }
                 if (waStatusTextBadge) waStatusTextBadge.textContent = 'جاري الاتصال...';
-                waStatusText.innerText = 'جاري التحقق من الاتصال...';
-                waStatusText.style.color = '#f59e0b';
+                if (waStatusText) {
+                    waStatusText.innerText = 'جاري التحقق من الاتصال...';
+                    waStatusText.style.color = '#f59e0b';
+                }
             } else {
-                waBadge.style.background = 'rgba(239,68,68,0.15)';
-                waBadge.style.color = '#ef4444';
+                if (waAuthCdTimer) {
+                    clearInterval(waAuthCdTimer);
+                    waAuthCdTimer = null;
+                }
+                if (waBadge) {
+                    waBadge.style.background = 'rgba(239,68,68,0.15)';
+                    waBadge.style.color = '#ef4444';
+                }
                 if (waDot) {
                     waDot.style.background = '#ef4444';
                     waDot.style.boxShadow = '0 0 5px #ef4444';
                 }
                 if (waStatusTextBadge) waStatusTextBadge.textContent = 'غير متصل';
-                waStatusText.innerText = 'غير متصل. يرجى مسح الرمز أو التحقق من الاتصال.';
-                waStatusText.style.color = '#ef4444';
+                if (waStatusText) {
+                    waStatusText.innerText = 'غير متصل. اضغط «فتح نافذة واتساب» لمسح الرمز والربط.';
+                    waStatusText.style.color = '#ef4444';
+                }
                 localStorage.setItem('wa_connected', 'false');
             }
         };
@@ -1241,11 +1299,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 1000);
 
         // زر التفعيل الرئيسي (فتح نافذة واتساب)
-        btnWaLink.addEventListener('click', () => {
-            ipcRenderer.send('wa-show-window');
-            waStatusText.innerText = 'تم فتح نافذة واتساب — امسح الكود ثم أغلق النافذة (أو تصفح الواتساب)';
-            waStatusText.style.color = '#25D366';
-        });
+        if (btnWaLink) {
+            btnWaLink.disabled = false;
+            btnWaLink.addEventListener('click', () => {
+                ipcRenderer.send('wa-show-window');
+                if (waStatusText) {
+                    waStatusText.innerText = 'تم فتح نافذة واتساب — امسح الكود ثم أغلق النافذة (أو تصفح الواتساب)';
+                    waStatusText.style.color = '#25D366';
+                }
+            });
+        }
 
         // زر التحديث - يعيد الاتصال بدون مسح الجلسة
         const btnWaRefresh = document.getElementById('btn-wa-refresh');
@@ -1265,24 +1328,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 ipcRenderer.send('wa-disconnect');
                 setWaStatus('disconnected');
                 localStorage.removeItem('wa_connected');
-                waQrContainer.innerHTML = '<i class="ph ph-plugs" style="font-size:48px; color:var(--accent-red);"></i><br><small style="color:var(--accent-red); margin-top:8px; display:block;">تم إلغاء الربط</small>';
-                waStatusText.innerText = 'تم قطع الاتصال ومسح الجلسة';
+                if (waQrContainer) {
+                    waQrContainer.style.display = 'block';
+                    waQrContainer.innerHTML = '<i class="ph ph-plugs" style="font-size:48px; color:var(--accent-red);"></i><br><small style="color:var(--accent-red); margin-top:8px; display:block;">تم إلغاء الربط</small>';
+                }
+                if (waStatusText) waStatusText.innerText = 'تم قطع الاتصال ومسح الجلسة';
             });
         }
 
         ipcRenderer.on('wa-qr', async (e, qrString) => {
-            waStatusText.innerText = 'يرجى مسح الكود باستخدام واتساب (تبويب الواتساب > الأجهزة المرتبطة)';
-            waStatusText.style.color = 'var(--accent-orange)';
-            btnWaLink.innerHTML = '<i class="ph ph-qr-code"></i> انتظار المسح...';
-            try {
-                const qrImageBase64 = await QRCode.toDataURL(qrString, {
-                    width: 250,
-                    margin: 3,
-                    color: { dark: '#000000', light: '#ffffff' }
-                });
-                waQrContainer.innerHTML = `<img src="${qrImageBase64}" style="width:240px;height:240px;border-radius:12px;border:3px solid #10b981;box-shadow:0 0 20px rgba(16,185,129,0.4);background:#fff;display:block;"><br><small style="color:var(--text-muted);font-size:12px;margin-top:6px;display:block;">افتح واتساب &gt; الأجهزة المرتبطة &gt; ربط جهاز</small>`;
-            } catch(e) {
-                waQrContainer.innerHTML = '<span style="color:red;font-size:12px;">فشل توليد رمز QR</span>';
+            if (waStatusText) {
+                waStatusText.innerText = 'يرجى مسح الكود باستخدام واتساب (الأجهزة المرتبطة > ربط جهاز)';
+                waStatusText.style.color = 'var(--accent-orange)';
+            }
+            if (btnWaLink) btnWaLink.innerHTML = '<i class="ph ph-qr-code"></i> انتظار المسح...';
+            if (waQrContainer) {
+                waQrContainer.style.display = 'flex';
+                waQrContainer.style.flexDirection = 'column';
+                waQrContainer.style.alignItems = 'center';
+                try {
+                    if (typeof qrString === 'string' && qrString.startsWith('data:image/')) {
+                        waQrContainer.innerHTML = `<img src="${qrString}" style="width:240px;height:240px;border-radius:12px;border:3px solid #10b981;box-shadow:0 0 20px rgba(16,185,129,0.4);background:#fff;display:block;"><br><small style="color:var(--text-muted);font-size:12px;margin-top:6px;display:block;">افتح واتساب &gt; الأجهزة المرتبطة &gt; ربط جهاز</small>`;
+                    } else if (QRCodeLib && typeof QRCodeLib.toDataURL === 'function') {
+                        const qrImageBase64 = await QRCodeLib.toDataURL(qrString, {
+                            width: 250,
+                            margin: 3,
+                            color: { dark: '#000000', light: '#ffffff' }
+                        });
+                        waQrContainer.innerHTML = `<img src="${qrImageBase64}" style="width:240px;height:240px;border-radius:12px;border:3px solid #10b981;box-shadow:0 0 20px rgba(16,185,129,0.4);background:#fff;display:block;"><br><small style="color:var(--text-muted);font-size:12px;margin-top:6px;display:block;">افتح واتساب &gt; الأجهزة المرتبطة &gt; ربط جهاز</small>`;
+                    } else {
+                        waQrContainer.innerHTML = '<div style="padding:12px; border-radius:10px; background:rgba(37,211,102,0.08); border:1px solid rgba(37,211,102,0.3); color:#10b981; font-size:13px; font-weight:700;">اضغط زر «فتح نافذة واتساب» بالأسفل لمسح رمز QR مباشرة داخل نافذة واتساب.</div>';
+                    }
+                } catch(_) {
+                    waQrContainer.innerHTML = '<div style="padding:12px; border-radius:10px; background:rgba(37,211,102,0.08); border:1px solid rgba(37,211,102,0.3); color:#10b981; font-size:13px; font-weight:700;">اضغط زر «فتح نافذة واتساب» بالأسفل لمسح رمز QR مباشرة.</div>';
+                }
             }
         });
 
@@ -1291,13 +1370,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         ipcRenderer.on('wa-authenticated', () => {
-            waStatusText.innerText = 'تم مسح الكود ✓ — جاري تهيئة الجلسة...';
-            waStatusText.style.color = '#10b981';
-            btnWaLink.innerHTML = '<i class="ph-fill ph-spinner-gap ph-spin"></i> جاري الاتصال...';
-            btnWaLink.disabled = true;
+            if (waStatusText) {
+                waStatusText.innerText = 'تم مسح الكود ✓ — جاري تهيئة الجلسة...';
+                waStatusText.style.color = '#10b981';
+            }
+            if (btnWaLink) {
+                btnWaLink.innerHTML = '<i class="ph-fill ph-spinner-gap ph-spin"></i> جاري الاتصال...';
+                btnWaLink.disabled = true;
+            }
 
             let secondsLeft = 35;
-            waQrContainer.innerHTML = `
+            if (waQrContainer) {
+                waQrContainer.style.display = 'block';
+                waQrContainer.innerHTML = `
                 <div style="text-align:center; padding:10px;">
                     <i class="ph-fill ph-check-circle" style="font-size:52px; color:#10b981;"></i>
                     <div style="margin-top:12px; font-size:15px; color:#10b981; font-weight:800;">تم مسح الكود بنجاح ✓</div>
@@ -1309,10 +1394,12 @@ document.addEventListener('DOMContentLoaded', () => {
                         يُتوقع الاتصال خلال <strong style="color:#10b981; font-size:18px;">${secondsLeft}</strong> ثانية
                     </div>
                 </div>`;
+            }
 
             const fillEl = document.getElementById('wa-cd-fill');
             const txtEl  = document.getElementById('wa-cd-text');
-            const cdTimer = setInterval(() => {
+            if (waAuthCdTimer) clearInterval(waAuthCdTimer);
+            waAuthCdTimer = setInterval(() => {
                 secondsLeft--;
                 if(fillEl) fillEl.style.width = Math.max((secondsLeft / 35) * 100, 0) + '%';
                 if(txtEl) {
@@ -1322,29 +1409,43 @@ document.addEventListener('DOMContentLoaded', () => {
                         txtEl.innerHTML = '<strong style="color:#10b981;">جاري التأكيد النهائي...</strong>';
                     }
                 }
-                if(secondsLeft <= 0) clearInterval(cdTimer);
+                if(secondsLeft <= 0) {
+                    clearInterval(waAuthCdTimer);
+                    waAuthCdTimer = null;
+                }
             }, 1000);
         });
 
         ipcRenderer.on('wa-disconnected', (e, msg) => {
-            if (msg === 'not_started') {
+            if (!msg || msg === 'not_started' || msg === 'manual_disconnect') {
                 setWaStatus('disconnected');
+                resetWaLinkButton();
                 return;
             }
-            waStatusText.innerText = 'انقطع الاتصال: ' + msg;
-            waStatusText.style.color = 'var(--accent-red)';
-            btnWaLink.innerHTML = '<i class="ph-bold ph-link"></i> إعادة محاولة الاتصال';
-            btnWaLink.disabled = false;
-            btnWaLink.style.background = '';
-            waQrContainer.innerHTML = '<i class="ph ph-warning-circle" style="font-size:48px; color:var(--accent-red);"></i><br><small style="color:var(--accent-red);">انقطع الاتصال</small>';
-            localStorage.setItem('wa_connected', 'false');
+            setWaStatus('disconnected');
+            if (waStatusText) {
+                waStatusText.innerText = 'انقطع الاتصال: ' + msg;
+                waStatusText.style.color = 'var(--accent-red)';
+            }
+            if (btnWaLink) {
+                btnWaLink.innerHTML = '<i class="ph-bold ph-link"></i> إعادة محاولة الاتصال';
+                btnWaLink.disabled = false;
+                btnWaLink.style.background = '';
+            }
+            if (waQrContainer) {
+                waQrContainer.style.display = 'block';
+                waQrContainer.innerHTML = '<i class="ph ph-warning-circle" style="font-size:48px; color:var(--accent-red);"></i><br><small style="color:var(--accent-red);">انقطع الاتصال</small>';
+            }
         });
 
     } catch(e) {
         // If not running in Electron
-        waStatusText.innerText = 'تقنية الواتساب تتطلب تشغيل النظام عبر التطبيق الفعلي (.exe)';
-        waQrContainer.innerHTML = '<i class="ph ph-desktop" style="font-size:48px; color:var(--text-muted);"></i>';
-        btnWaLink.disabled = true;
+        if (waStatusText) waStatusText.innerText = 'تقنية الواتساب تتطلب تشغيل النظام عبر التطبيق الفعلي (.exe)';
+        if (waQrContainer) {
+            waQrContainer.style.display = 'block';
+            waQrContainer.innerHTML = '<i class="ph ph-desktop" style="font-size:48px; color:var(--text-muted);"></i>';
+        }
+        if (btnWaLink) btnWaLink.disabled = true;
     }
 
     // Capture save to storage
@@ -1354,7 +1455,8 @@ document.addEventListener('DOMContentLoaded', () => {
             hubIp: inputWaHubIp ? inputWaHubIp.value.trim() : '',
             loans: inputWaLoans.checked,
             expenses: document.getElementById('set-wa-expenses') ? document.getElementById('set-wa-expenses').checked : true,
-            reports: inputWaReports.checked
+            reports: inputWaReports.checked,
+            safeTransfers: inputWaSafe ? inputWaSafe.checked : true
         };
         localStorage.setItem('wa_settings', JSON.stringify(waData));
     });

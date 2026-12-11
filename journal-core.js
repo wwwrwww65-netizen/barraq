@@ -6,11 +6,13 @@
     'use strict';
 
     const DEFAULT_COA = [
-        { code: '1110', name: 'الصندوق النقدي', type: 'asset' },
+        { code: '1110', name: 'الصندوق النقدي (درج الكاشير)', type: 'asset' },
+        { code: '1115', name: 'الخزينة الرئيسية (صندوق الإدارة)', type: 'asset' },
         { code: '1120', name: 'البنك', type: 'asset' },
         { code: '2110', name: 'ذمم الموردين (آجل)', type: 'liability' },
         { code: '2190', name: 'ذمم الموظفين', type: 'liability' },
         { code: '3110', name: 'جاري الشركاء / رأس المال', type: 'equity' },
+        { code: '3115', name: 'مسحوبات المالك / الشركاء', type: 'equity' },
         { code: '3120', name: 'حساب خارجي', type: 'equity' },
         { code: '4110', name: 'إيرادات المبيعات', type: 'revenue' },
         { code: '4120', name: 'مرتجعات المبيعات', type: 'expense' },
@@ -120,11 +122,43 @@
         return s === 'external' || s === 'حساب خارجي' || s.includes('خارجي');
     }
 
+    function isSafeMethod(pm) {
+        if (PaymentSplit && typeof PaymentSplit.isSafePaymentMethod === 'function') {
+            return PaymentSplit.isSafePaymentMethod(pm);
+        }
+        const s = String(pm || '').trim().toLowerCase();
+        return (
+            s === 'safe' ||
+            s === 'main_safe' ||
+            s === 'vault' ||
+            s === 'الخزينة الرئيسية' ||
+            s === 'خزينة رئيسية' ||
+            s === 'صندوق الإدارة' ||
+            s.includes('الخزينة الرئيسية') ||
+            s.includes('خزينة رئيسية') ||
+            s.includes('صندوق الإدارة')
+        );
+    }
+
     function ensureChartOfAccounts(db) {
         if (!db.chartOfAccounts || !Array.isArray(db.chartOfAccounts) || db.chartOfAccounts.length === 0) {
             db.chartOfAccounts = JSON.parse(JSON.stringify(DEFAULT_COA));
-        } else if (!db.chartOfAccounts.some((c) => c && c.code === '3120')) {
-            db.chartOfAccounts.push({ code: '3120', name: 'حساب خارجي', type: 'equity' });
+        } else {
+            if (!db.chartOfAccounts.some((c) => c && c.code === '1115')) {
+                const cashIdx = db.chartOfAccounts.findIndex((c) => c && c.code === '1110');
+                const safeAcc = { code: '1115', name: 'الخزينة الرئيسية (صندوق الإدارة)', type: 'asset' };
+                if (cashIdx >= 0) db.chartOfAccounts.splice(cashIdx + 1, 0, safeAcc);
+                else db.chartOfAccounts.push(safeAcc);
+            }
+            if (!db.chartOfAccounts.some((c) => c && c.code === '3115')) {
+                const capIdx = db.chartOfAccounts.findIndex((c) => c && c.code === '3110');
+                const drawAcc = { code: '3115', name: 'مسحوبات المالك / الشركاء', type: 'equity' };
+                if (capIdx >= 0) db.chartOfAccounts.splice(capIdx + 1, 0, drawAcc);
+                else db.chartOfAccounts.push(drawAcc);
+            }
+            if (!db.chartOfAccounts.some((c) => c && c.code === '3120')) {
+                db.chartOfAccounts.push({ code: '3120', name: 'حساب خارجي', type: 'equity' });
+            }
         }
         return db.chartOfAccounts;
     }
@@ -257,6 +291,13 @@
                     debit: 0,
                     credit: amt,
                 });
+            } else if (isSafeMethod(pm)) {
+                lines.push({
+                    accountCode: '1115',
+                    accountName: accName(chart, '1115'),
+                    debit: 0,
+                    credit: amt,
+                });
             } else if (pm === 'cash') {
                 lines.push({
                     accountCode: '1110',
@@ -303,6 +344,13 @@
                     debit: 0,
                     credit: amt,
                 });
+            } else if (isSafeMethod(e.pMethod)) {
+                lines.push({
+                    accountCode: '1115',
+                    accountName: accName(chart, '1115'),
+                    debit: 0,
+                    credit: amt,
+                });
             } else if (e.pMethod === 'cash') {
                 lines.push({
                     accountCode: '1110',
@@ -345,6 +393,13 @@
                     lines.push({
                         accountCode: '3120',
                         accountName: accName(chart, '3120'),
+                        debit: 0,
+                        credit: amt,
+                    });
+                } else if (isSafeMethod(h.pMethod)) {
+                    lines.push({
+                        accountCode: '1115',
+                        accountName: accName(chart, '1115'),
                         debit: 0,
                         credit: amt,
                     });
@@ -403,7 +458,14 @@
             const amt = round2(row.amount);
             if (amt <= 0) return;
             const lines = [];
-            if (row.pMethod === 'bank') {
+            if (isSafeMethod(row.pMethod)) {
+                lines.push({
+                    accountCode: '1115',
+                    accountName: accName(chart, '1115'),
+                    debit: amt,
+                    credit: 0,
+                });
+            } else if (row.pMethod === 'bank') {
                 lines.push({
                     accountCode: '1120',
                     accountName: accName(chart, '1120'),
@@ -461,6 +523,55 @@
                 timestamp: new Date(t.date || Date.now()).getTime(),
                 memo: 'تحويل / إيداع — ' + (t.desc || typ),
                 sourceType: 'bankTransfer',
+                sourceId: String(t.id || ''),
+                lines,
+            });
+        });
+
+        (db.drawerTransfers || []).forEach((t, idx) => {
+            const amt = round2(t.amount);
+            if (amt <= 0) return;
+            const lines = [];
+            const typ = t.type;
+            let label = 'حركة خزينة';
+            if (typ === 'drawer_to_safe') {
+                label = 'ترحيل من الدرج إلى الخزينة الرئيسية';
+                lines.push({ accountCode: '1115', accountName: accName(chart, '1115'), debit: amt, credit: 0 });
+                lines.push({ accountCode: '1110', accountName: accName(chart, '1110'), debit: 0, credit: amt });
+            } else if (typ === 'safe_to_drawer') {
+                label = 'تغذية الدرج من الخزينة الرئيسية';
+                lines.push({ accountCode: '1110', accountName: accName(chart, '1110'), debit: amt, credit: 0 });
+                lines.push({ accountCode: '1115', accountName: accName(chart, '1115'), debit: 0, credit: amt });
+            } else if (typ === 'safe_to_bank') {
+                label = 'إيداع بنكي من الخزينة الرئيسية';
+                lines.push({ accountCode: '1120', accountName: accName(chart, '1120'), debit: amt, credit: 0 });
+                lines.push({ accountCode: '1115', accountName: accName(chart, '1115'), debit: 0, credit: amt });
+            } else if (typ === 'bank_to_safe') {
+                label = 'سحب من البنك إلى الخزينة الرئيسية';
+                lines.push({ accountCode: '1115', accountName: accName(chart, '1115'), debit: amt, credit: 0 });
+                lines.push({ accountCode: '1120', accountName: accName(chart, '1120'), debit: 0, credit: amt });
+            } else if (typ === 'safe_deposit') {
+                label = 'إيداع رأس مال للخزينة الرئيسية';
+                lines.push({ accountCode: '1115', accountName: accName(chart, '1115'), debit: amt, credit: 0 });
+                lines.push({ accountCode: '3110', accountName: accName(chart, '3110'), debit: 0, credit: amt });
+            } else if (typ === 'safe_withdraw') {
+                label = 'مسحوبات مالك من الخزينة الرئيسية';
+                lines.push({ accountCode: '3115', accountName: accName(chart, '3115'), debit: amt, credit: 0 });
+                lines.push({ accountCode: '1115', accountName: accName(chart, '1115'), debit: 0, credit: amt });
+            } else if (typ === 'bank_withdraw') {
+                label = 'مسحوبات مالك من الحساب البنكي';
+                lines.push({ accountCode: '3115', accountName: accName(chart, '3115'), debit: amt, credit: 0 });
+                lines.push({ accountCode: '1120', accountName: accName(chart, '1120'), debit: 0, credit: amt });
+            } else return;
+            const sid = safeId(t.id != null ? t.id : 'S' + idx);
+            const notePart = t.note || t.desc ? ' — ' + (t.note || t.desc) : '';
+            const peoplePart = t.handedBy && t.receivedBy ? ' (' + t.handedBy + ' ← ' + t.receivedBy + ')' : '';
+            pushEntry({
+                id: 'JE-SAFE-' + sid,
+                date: ymd(t.timestamp || t.date),
+                timestamp: Number(t.timestamp) || new Date(t.date || Date.now()).getTime(),
+                memo: label + peoplePart + notePart,
+                sourceType: 'safeTransfer',
                 sourceId: String(t.id || ''),
                 lines,
             });

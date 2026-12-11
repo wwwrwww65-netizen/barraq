@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <script src="page-transition.js"></script>
@@ -210,10 +210,13 @@
                     <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border-color); border-radius:12px; padding:24px; margin-bottom:24px;">
                         <h3 style="color:var(--accent-blue); display:flex; gap:8px; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border-color); padding-bottom:12px;"><i class="ph-bold ph-bank"></i> الأصول (الممتلكات المتاحة)</h3>
                         <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:white;">
-                            <span>النقد المتوفر في خزينة المطعم</span><strong id="bs-cash">0.00</strong>
+                            <span>النقد المتوفر في درج الكاشير (1110)</span><strong id="bs-cash">0.00</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:#34d399;">
+                            <span>النقد في الخزينة الرئيسية — صندوق الإدارة (1115)</span><strong id="bs-safe">0.00</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:white;">
-                            <span>الأموال المودعة في البنوك</span><strong id="bs-bank">0.00</strong>
+                            <span>الأموال المودعة في البنوك (1120)</span><strong id="bs-bank">0.00</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:white;">
                             <span>قيمة البضاعة في المستودع</span><strong style="color:var(--text-muted)">يُحدد بجرد نهاية الفترة</strong>
@@ -225,20 +228,32 @@
 
                     <!-- Liabilities and Equity Box -->
                     <div style="background:rgba(255,255,255,0.02); border:1px solid var(--border-color); border-radius:12px; padding:24px;">
-                        <h3 style="color:var(--accent-orange); display:flex; gap:8px; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border-color); padding-bottom:12px;"><i class="ph-bold ph-scales"></i> الخصوم وحقوق الملكية (الالتزامات)</h3>
+                        <h3 style="color:var(--accent-orange); display:flex; gap:8px; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border-color); padding-bottom:12px;"><i class="ph-bold ph-scales"></i> الخصوم وحقوق الملكية (2 و 3)</h3>
                         
+                        <div style="font-size:12px; font-weight:800; color:var(--accent-orange); margin-bottom:10px; opacity:0.9;">الخصوم والالتزامات (2)</div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:white;">
-                            <span>مديونية الموردين (فواتير لم تسدد)</span><strong style="color:var(--accent-red)">0.00</strong>
+                            <span>مديونية الموردين — فواتير آجلة (2110)</span><strong id="bs-suppliers" style="color:var(--accent-red)">0.00</strong>
                         </div>
-                        <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:white;">
-                            <span>رواتب وأجور متأخرة</span><strong style="color:var(--accent-red)">0.00</strong>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:16px; color:white;">
+                            <span>رواتب وأجور متأخرة (2190)</span><strong style="color:var(--accent-red)">0.00</strong>
+                        </div>
+
+                        <div style="font-size:12px; font-weight:800; color:#a855f7; margin:14px 0 10px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.07);">حقوق الملكية (3)</div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:#60a5fa;">
+                            <span>رأس المال وجاري الشركاء — إيداعات (3110)</span><strong id="bs-capital">0.00</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:#f87171;">
+                            <span>مسحوبات المالك / الشركاء — يُخصم من حقوق الملكية (3115)</span><strong id="bs-owner-withdraw">0.00</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:#c084fc;">
+                            <span>حساب خارجي — تمويل مصروفات خارجية (3120)</span><strong id="bs-external">0.00</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:12px; color:var(--accent-green);">
                             <span>الأرباح المبقاة (صافي دخل الفترة)</span><strong id="bs-retained-earnings">0.00</strong>
                         </div>
 
                         <div style="display:flex; justify-content:space-between; margin-top:24px; padding-top:16px; border-top:1px dashed var(--border-color); color:var(--accent-orange); font-size:18px; font-weight:800;">
-                            <span>إجمالي الخصوم وحق الملكية</span><strong id="bs-total-liabilities">0.00 <span class="js-cur-sym">ر.س</span></strong>
+                            <span>إجمالي الخصوم وحقوق الملكية</span><strong id="bs-total-liabilities">0.00 <span class="js-cur-sym">ر.س</span></strong>
                         </div>
                     </div>
                 </div>
@@ -251,6 +266,7 @@
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="payment-split.js"></script>
+    <script src="safe-core.js"></script>
     <script src="acc.js"></script>
     <script>
         document.getElementById('tab-pl').addEventListener('click', (e) => {

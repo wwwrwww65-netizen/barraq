@@ -1016,6 +1016,8 @@
                                 <button class="btn btn-outline" onclick="addExtraDrawerFloat()"><i
                                         class="ph-fill ph-plus-circle" style="color: #22c55e;"></i> إضافة رصيد إضافي
                                     للدرج</button>
+                                <button id="btn-drawer-safe-drop" class="btn btn-outline" onclick="openSafeDropModal()" style="border-color: rgba(16, 185, 129, 0.45);"><i
+                                        class="ph-fill ph-vault" style="color: #10b981;"></i> ترحيل للخزينة</button>
                                 <button class="btn btn-outline" onclick="openRetroCloseModal()"><i
                                         class="ph-fill ph-calendar-dots" style="color: #818cf8;"></i> إقفال
                                     مخصص</button>
@@ -1273,6 +1275,14 @@
                         <span>إجمالي المصروفات:</span>
                         <span id="shift-expenses" class="negative">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
+                    <div class="receipt-row" id="shift-safe-drop-row" style="display:none;">
+                        <span>المُرحَّل إلى الخزينة الرئيسية:</span>
+                        <span id="shift-safe-drops" style="color:#059669; font-weight:800;">0.00 <span class="js-cur-sym">ر.س</span></span>
+                    </div>
+                    <div class="receipt-row" id="shift-safe-topup-row" style="display:none;">
+                        <span>تغذية الدرج من الخزينة:</span>
+                        <span id="shift-safe-topups" style="color:#2563eb; font-weight:800;">0.00 <span class="js-cur-sym">ر.س</span></span>
+                    </div>
                     <div class="receipt-row bold highlight-drawer">
                         <span>إجمالي رصيد الدرج الحالي:</span>
                         <span id="shift-drawer">0.00 <span class="js-cur-sym">ر.س</span></span>
@@ -1290,9 +1300,11 @@
                     </div>
                 </div>
 
-                <div class="shift-modal-actions">
+                <div class="shift-modal-actions" style="flex-wrap:wrap;">
                     <button class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);"
                         onclick="closeShiftReport()">رجوع</button>
+                    <button id="btn-shift-quick-drop" type="button" class="btn btn-outline" style="border-color:#10b981; color:#10b981;"
+                        onclick="openSafeDropFromShift()"><i class="ph-fill ph-vault"></i> ترحيل للخزينة</button>
                     <button class="btn btn-primary" style="background:#10b981; border:none; color:white;"
                         onclick="printShiftReport()"><i class="ph ph-printer"></i> طباعة الفاتورة</button>
                     <button class="btn btn-danger" style="background:#ef4444; border:none; color:white;"
@@ -1384,6 +1396,14 @@
                         <span>إجمالي المصروفات:</span>
                         <span id="day-total-expenses" class="negative">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
+                    <div class="receipt-row" id="day-safe-drop-row" style="display:none;">
+                        <span>المُرحَّل إلى الخزينة الرئيسية:</span>
+                        <span id="day-total-safe-drops" style="color:#059669; font-weight:800;">0.00 <span class="js-cur-sym">ر.س</span></span>
+                    </div>
+                    <div class="receipt-row" id="day-safe-topup-row" style="display:none;">
+                        <span>تغذية الدرج من الخزينة:</span>
+                        <span id="day-total-safe-topups" style="color:#2563eb; font-weight:800;">0.00 <span class="js-cur-sym">ر.س</span></span>
+                    </div>
 
                     <div class="receipt-divider"></div>
 
@@ -1436,6 +1456,151 @@
                     <button class="btn btn-outline float-cancel-btn" onclick="closeShiftFloatModal()">إلغاء</button>
                     <button id="floatModalSaveBtn" class="btn btn-primary float-save-btn"
                         onclick="saveShiftFloatModal()"><i class="ph-fill ph-check-circle"></i> حفظ الرصيد</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal ترحيل أموال الدرج إلى الخزينة الرئيسية (Safe Drop) -->
+        <div id="safeDropModal" class="shift-modal" style="display:none;">
+            <div class="shift-modal-content safe-drop-modal-card" style="width: 560px; max-width: 96vw; max-height: 92vh;">
+                <div class="shift-modal-header" style="background: linear-gradient(135deg, rgba(16,185,129,0.16), rgba(5,150,105,0.08));">
+                    <h2 style="color:#34d399;"><i class="ph-fill ph-vault"></i> ترحيل أموال الدرج إلى الخزينة الرئيسية</h2>
+                    <button class="close-btn" type="button" onclick="closeSafeDropModal()"><i class="ph ph-x"></i></button>
+                </div>
+
+                <!-- النموذج الرئيسي للترحيل -->
+                <div id="safe-drop-form-view" class="safe-drop-body">
+                    <div class="safe-drop-stats-row">
+                        <div class="safe-stat-pill">
+                            <span class="safe-stat-lbl">رصيد الدرج المتاح حالياً</span>
+                            <strong id="sd-drawer-now" class="safe-stat-val text-emerald">0.00</strong>
+                        </div>
+                        <div class="safe-stat-pill" id="sd-safe-stat-wrap">
+                            <span class="safe-stat-lbl">رصيد الخزينة الرئيسية الحالي</span>
+                            <strong id="sd-safe-now" class="safe-stat-val text-blue">0.00</strong>
+                        </div>
+                    </div>
+
+                    <!-- اختيار وضع الترحيل -->
+                    <div class="safe-mode-tabs">
+                        <button type="button" class="safe-mode-tab active" id="sd-tab-amount" onclick="setSafeDropMode('amount')">
+                            <i class="ph ph-money"></i> ترحيل مبلغ محدد
+                        </button>
+                        <button type="button" class="safe-mode-tab" id="sd-tab-keep" onclick="setSafeDropMode('keep_float')">
+                            <i class="ph ph-scales"></i> إبقاء عهدة وترحيل الفائض
+                        </button>
+                    </div>
+
+                    <!-- وضع 1: مبلغ محدد -->
+                    <div id="sd-box-amount" class="sd-field-group">
+                        <label class="sd-label">المبلغ المراد ترحيله للخزينة (<span class="js-cur-sym">ر.س</span>)</label>
+                        <input type="number" id="sd-amount-input" class="form-input modern-number-input" placeholder="0.00" min="0" step="0.01" oninput="recalcSafeDropPreview()">
+                        <div class="sd-quick-chips">
+                            <button type="button" class="sd-chip" onclick="fillSafeDropFraction(0.5)">نصف الدرج</button>
+                            <button type="button" class="sd-chip" onclick="fillSafeDropFraction(1)">كامل الدرج</button>
+                        </div>
+                    </div>
+
+                    <!-- وضع 2: إبقاء عهدة ثابتة -->
+                    <div id="sd-box-keep" class="sd-field-group" style="display:none;">
+                        <label class="sd-label">العهدة المراد إبقاؤها داخل الدرج (<span class="js-cur-sym">ر.س</span>)</label>
+                        <input type="number" id="sd-keep-input" class="form-input modern-number-input" placeholder="500.00" min="0" step="0.01" value="500" oninput="recalcSafeDropPreview()">
+                        <div class="sd-quick-chips">
+                            <button type="button" class="sd-chip" onclick="setSafeKeepFloat(300)">إبقاء 300</button>
+                            <button type="button" class="sd-chip" onclick="setSafeKeepFloat(500)">إبقاء 500</button>
+                            <button type="button" class="sd-chip" onclick="setSafeKeepFloat(1000)">إبقاء 1,000</button>
+                        </div>
+                    </div>
+
+                    <!-- حاسبة جرد الفئات النقدية القابلة للطي -->
+                    <div class="sd-denom-accordion">
+                        <button type="button" class="sd-denom-toggle" onclick="toggleSafeDenomBox()">
+                            <span><i class="ph-fill ph-calculator" style="color:#f59e0b; margin-left:6px;"></i> حاسبة جرد الفئات النقدية (اختياري — كشف العجز/الزيادة)</span>
+                            <i class="ph ph-caret-down" id="sd-denom-caret"></i>
+                        </button>
+                        <div id="sd-denom-body" class="sd-denom-body" style="display:none;">
+                            <div class="sd-denom-grid">
+                                <div class="sd-denom-item"><span>500</span><input type="number" min="0" step="1" class="sd-denom-in" data-denom="500" placeholder="0" oninput="recalcSafeDenom()"></div>
+                                <div class="sd-denom-item"><span>200</span><input type="number" min="0" step="1" class="sd-denom-in" data-denom="200" placeholder="0" oninput="recalcSafeDenom()"></div>
+                                <div class="sd-denom-item"><span>100</span><input type="number" min="0" step="1" class="sd-denom-in" data-denom="100" placeholder="0" oninput="recalcSafeDenom()"></div>
+                                <div class="sd-denom-item"><span>50</span><input type="number" min="0" step="1" class="sd-denom-in" data-denom="50" placeholder="0" oninput="recalcSafeDenom()"></div>
+                                <div class="sd-denom-item"><span>20</span><input type="number" min="0" step="1" class="sd-denom-in" data-denom="20" placeholder="0" oninput="recalcSafeDenom()"></div>
+                                <div class="sd-denom-item"><span>10</span><input type="number" min="0" step="1" class="sd-denom-in" data-denom="10" placeholder="0" oninput="recalcSafeDenom()"></div>
+                                <div class="sd-denom-item"><span>5</span><input type="number" min="0" step="1" class="sd-denom-in" data-denom="5" placeholder="0" oninput="recalcSafeDenom()"></div>
+                                <div class="sd-denom-item"><span>1</span><input type="number" min="0" step="1" class="sd-denom-in" data-denom="1" placeholder="0" oninput="recalcSafeDenom()"></div>
+                            </div>
+                            <div class="sd-denom-footer">
+                                <div>
+                                    <span style="font-size:12px; color:var(--text-muted);">إجمالي الجرد الفعلي:</span>
+                                    <strong id="sd-denom-total" style="margin-right:6px; font-size:15px;">0.00</strong>
+                                    <span id="sd-denom-variance" class="sd-variance-badge" style="display:none;"></span>
+                                </div>
+                                <div style="display:flex; gap:6px;">
+                                    <button type="button" class="sd-chip" onclick="resetSafeDenom()">تصفير</button>
+                                    <button type="button" class="sd-chip sd-chip-primary" onclick="applySafeDenomToAmount()">اعتماد كمبلغ ترحيل</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- بيانات التسليم والاستلام -->
+                    <div class="sd-two-col">
+                        <div>
+                            <label class="sd-label">اسم المسلّم (الكاشير)</label>
+                            <input type="text" id="sd-handed-by" class="sd-text-input" placeholder="اسم الموظف المسلّم">
+                        </div>
+                        <div>
+                            <label class="sd-label">اسم المستلم (المدير / أمين الخزينة)</label>
+                            <input type="text" id="sd-received-by" class="sd-text-input" placeholder="مثال: المدير العام">
+                        </div>
+                    </div>
+
+                    <div class="sd-field-group" style="margin-top:10px;">
+                        <label class="sd-label">ملاحظات / البيان (اختياري)</label>
+                        <input type="text" id="sd-note" class="sd-text-input" placeholder="مثال: توريد فائض الوردية الصباحية">
+                    </div>
+
+                    <!-- معاينة فورية بعد الترحيل -->
+                    <div class="sd-preview-bar">
+                        <div><span>المبلغ المُرحَّل:</span><strong id="sd-prev-drop" style="color:#10b981;">0.00</strong></div>
+                        <div><span>المتبقي بالدرج:</span><strong id="sd-prev-drawer-after">0.00</strong></div>
+                        <div id="sd-prev-safe-wrap"><span>الخزينة بعد الترحيل:</span><strong id="sd-prev-safe-after" style="color:#60a5fa;">0.00</strong></div>
+                    </div>
+                    <div id="sd-error-msg" class="sd-error-box" style="display:none;"></div>
+                </div>
+
+                <!-- شاشة النجاح وسند التسليم والاستلام بعد الاعتماد -->
+                <div id="safe-drop-success-view" class="safe-drop-body" style="display:none; text-align:center; padding:26px 24px;">
+                    <div style="width:62px; height:62px; border-radius:50%; background:rgba(16,185,129,0.16); color:#10b981; display:flex; align-items:center; justify-content:center; margin:0 auto 12px; font-size:32px;">
+                        <i class="ph-fill ph-check-circle"></i>
+                    </div>
+                    <h3 style="margin:0 0 6px; font-size:18px; font-weight:800;">تم ترحيل المبلغ إلى الخزينة الرئيسية بنجاح</h3>
+                    <p id="sd-success-meta" style="color:var(--text-muted); font-size:13px; margin-bottom:16px;"></p>
+                    <div class="sd-preview-bar" style="justify-content:center; gap:24px; margin-bottom:18px;">
+                        <div><span>رقم السند:</span><strong id="sd-success-id" dir="ltr">—</strong></div>
+                        <div><span>المبلغ المُرحَّل:</span><strong id="sd-success-amt" style="color:#10b981;">0.00</strong></div>
+                        <div><span>المتبقي بالدرج:</span><strong id="sd-success-drawer">0.00</strong></div>
+                    </div>
+                    <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary" style="background:#10b981; border:none; color:#fff;" onclick="printLastSafeVoucher()">
+                            <i class="ph ph-printer"></i> طباعة سند حراري (80mm)
+                        </button>
+                        <button type="button" class="btn btn-pdf-export" style="background:linear-gradient(135deg,#e11d48,#be123c); border:none; color:#fff;" onclick="exportLastSafeVoucherPdf()">
+                            <i class="ph-fill ph-file-pdf"></i> تصدير سند PDF (A4)
+                        </button>
+                    </div>
+                </div>
+
+                <div class="shift-modal-actions" id="sd-actions-form">
+                    <button type="button" class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary);" onclick="closeSafeDropModal()">إلغاء</button>
+                    <button type="button" id="sd-submit-btn" class="btn btn-primary" style="background:linear-gradient(135deg,#10b981,#059669); border:none; color:#fff; font-weight:800;" onclick="submitSafeDrop()">
+                        <i class="ph-fill ph-vault"></i> اعتماد الترحيل وحفظ السند
+                    </button>
+                </div>
+                <div class="shift-modal-actions" id="sd-actions-success" style="display:none;">
+                    <button type="button" class="btn btn-primary" style="background:#334155; border:none; color:#fff;" onclick="closeSafeDropModal(true)">
+                        <i class="ph ph-check"></i> إغلاق وتحديث اللوحة
+                    </button>
                 </div>
             </div>
         </div>
@@ -1686,6 +1851,212 @@
                 cursor: wait;
                 transform: none;
             }
+
+            /* === Safe Drop Modal Styles (Dark + Light Theme) === */
+            .safe-drop-body {
+                padding: 18px 22px;
+                overflow-y: auto;
+                max-height: 68vh;
+            }
+            .safe-drop-stats-row {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                gap: 10px;
+                margin-bottom: 14px;
+            }
+            .safe-stat-pill {
+                background: rgba(255,255,255,0.03);
+                border: 1px solid var(--border-color);
+                border-radius: 12px;
+                padding: 11px 14px;
+                display: flex;
+                flex-direction: column;
+                gap: 3px;
+            }
+            .safe-stat-lbl { font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+            .safe-stat-val { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+            .safe-stat-val.text-emerald { color: #10b981; }
+            .safe-stat-val.text-blue { color: #60a5fa; }
+            .safe-mode-tabs {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 8px;
+                margin-bottom: 14px;
+            }
+            .safe-mode-tab {
+                padding: 10px 12px;
+                border-radius: 10px;
+                border: 1px solid var(--border-color);
+                background: rgba(255,255,255,0.03);
+                color: var(--text-secondary);
+                font-family: inherit;
+                font-size: 13px;
+                font-weight: 700;
+                cursor: pointer;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+                transition: all 0.18s ease;
+            }
+            .safe-mode-tab.active {
+                background: rgba(16, 185, 129, 0.16);
+                border-color: #10b981;
+                color: #34d399;
+            }
+            .sd-field-group { margin-bottom: 12px; }
+            .sd-label {
+                display: block;
+                font-size: 12.5px;
+                font-weight: 700;
+                color: var(--text-secondary);
+                margin-bottom: 6px;
+            }
+            .sd-text-input {
+                width: 100%;
+                padding: 9px 12px;
+                border-radius: 9px;
+                border: 1px solid var(--border-color);
+                background: rgba(255,255,255,0.04);
+                color: var(--text-primary);
+                font-family: inherit;
+                font-size: 13.5px;
+                outline: none;
+            }
+            .sd-text-input:focus { border-color: #10b981; }
+            .sd-two-col {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 10px;
+                margin-top: 12px;
+            }
+            .sd-quick-chips {
+                display: flex;
+                gap: 6px;
+                flex-wrap: wrap;
+                margin-top: 8px;
+            }
+            .sd-chip {
+                padding: 5px 11px;
+                border-radius: 999px;
+                border: 1px solid var(--border-color);
+                background: rgba(255,255,255,0.04);
+                color: var(--text-secondary);
+                font-family: inherit;
+                font-size: 12px;
+                font-weight: 700;
+                cursor: pointer;
+            }
+            .sd-chip:hover { border-color: #10b981; color: #34d399; }
+            .sd-chip-primary {
+                background: rgba(16, 185, 129, 0.18);
+                border-color: rgba(16, 185, 129, 0.45);
+                color: #34d399;
+            }
+            .sd-denom-accordion {
+                border: 1px solid var(--border-color);
+                border-radius: 11px;
+                overflow: hidden;
+                margin-top: 10px;
+                background: rgba(255,255,255,0.02);
+            }
+            .sd-denom-toggle {
+                width: 100%;
+                padding: 10px 14px;
+                background: transparent;
+                border: none;
+                color: var(--text-primary);
+                font-family: inherit;
+                font-size: 12.5px;
+                font-weight: 700;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                cursor: pointer;
+            }
+            .sd-denom-body {
+                padding: 12px 14px;
+                border-top: 1px solid var(--border-color);
+            }
+            .sd-denom-grid {
+                display: grid;
+                grid-template-columns: repeat(4, 1fr);
+                gap: 8px;
+            }
+            .sd-denom-item {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                background: rgba(255,255,255,0.03);
+                border: 1px solid var(--border-color);
+                border-radius: 8px;
+                padding: 6px 8px;
+                text-align: center;
+            }
+            .sd-denom-item span { font-size: 11.5px; font-weight: 800; color: #f59e0b; }
+            .sd-denom-item input {
+                width: 100%;
+                text-align: center;
+                padding: 4px;
+                border-radius: 6px;
+                border: 1px solid var(--border-color);
+                background: rgba(0,0,0,0.2);
+                color: var(--text-primary);
+                font-size: 13px;
+                font-weight: 700;
+            }
+            .sd-denom-footer {
+                margin-top: 10px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .sd-variance-badge {
+                display: inline-block;
+                padding: 2px 8px;
+                border-radius: 999px;
+                font-size: 11.5px;
+                font-weight: 800;
+                margin-right: 6px;
+            }
+            .sd-variance-ok { background: rgba(16,185,129,0.18); color: #34d399; }
+            .sd-variance-short { background: rgba(239,68,68,0.18); color: #f87171; }
+            .sd-variance-over { background: rgba(245,158,11,0.18); color: #fbbf24; }
+            .sd-preview-bar {
+                margin-top: 14px;
+                padding: 12px 14px;
+                border-radius: 12px;
+                background: rgba(16, 185, 129, 0.08);
+                border: 1px solid rgba(16, 185, 129, 0.3);
+                display: flex;
+                justify-content: space-between;
+                flex-wrap: wrap;
+                gap: 10px;
+                font-size: 12.5px;
+            }
+            .sd-preview-bar > div { display: flex; flex-direction: column; gap: 2px; }
+            .sd-preview-bar span { color: var(--text-muted); font-size: 11.5px; font-weight: 600; }
+            .sd-preview-bar strong { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+            .sd-error-box {
+                margin-top: 10px;
+                padding: 9px 12px;
+                border-radius: 8px;
+                background: rgba(239,68,68,0.14);
+                border: 1px solid rgba(239,68,68,0.4);
+                color: #fca5a5;
+                font-size: 12.5px;
+                font-weight: 700;
+            }
+            body.light-theme .safe-stat-pill,
+            body.light-theme .sd-denom-accordion,
+            body.light-theme .sd-denom-item { background: #f8fafc !important; }
+            body.light-theme .sd-text-input,
+            body.light-theme .sd-denom-item input { background: #ffffff !important; color: #0f172a !important; }
+            body.light-theme .safe-mode-tab.active { background: #ecfdf5 !important; color: #047857 !important; }
+            body.light-theme .sd-chip-primary { background: #ecfdf5 !important; color: #047857 !important; }
+            body.light-theme .sd-error-box { background: #fef2f2 !important; color: #b91c1c !important; }
 
             /* Print Styles */
             @media print {
@@ -1952,11 +2323,15 @@
     <script src="modern-select.js"></script>
     <script src="modern-date.js"></script>
         <script src="node_modules/chart.js/dist/chart.umd.js"></script>
+        <script src="node_modules/html2canvas/dist/html2canvas.min.js"></script>
         <script src="currency-helper.js"></script>
+        <script src="wa-notification.js"></script>
         <script src="thermal-receipt-updated.js"></script>
         <script src="script.js"></script>
         <script src="db-helper.js"></script>
         <script src="payment-split.js"></script>
+        <script src="safe-core.js"></script>
+        <script src="safe-voucher.js"></script>
         <script src="day-close-pdf.js"></script>
         <!-- Live Dashboard Injector -->
         <script src="dashboard.js"></script>

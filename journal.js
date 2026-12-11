@@ -141,10 +141,17 @@
         }
 
         btnRebuild?.addEventListener('click', async () => {
-            if (!await ModernDialog.confirm('سيتم إعادة توليد القيود التلقائية من المبيعات والمشتريات وغيرها، مع الإبقاء على القيود اليدوية فقط. متابعة؟')) return;
-            const db = await loadDb();
-            const r = JC.rebuildJournalEntries(db);
-            await window.dbWrite(db);
+            if (!await ModernDialog.confirm('سيتم إعادة توليد القيود التلقائية من المبيعات والمشتريات والمصروفات وترحيلات الخزينة، مع الإبقاء على القيود اليدوية فقط. متابعة؟')) return;
+            const dbAll = await window.dbReadSlice([
+                'orders_all', 'returns', 'purchases', 'expenses', 'hrExpenses',
+                'otherIncome', 'bankTransfers', 'drawerTransfers',
+                'journalEntries', 'chartOfAccounts'
+            ]);
+            const r = JC.rebuildJournalEntries(dbAll);
+            await window.dbWrite({
+                chartOfAccounts: dbAll.chartOfAccounts,
+                journalEntries: dbAll.journalEntries
+            });
             alert('تم — عدد القيود: ' + r.count + ' — الكل متوازن: ' + (r.balanced ? 'نعم' : 'لا'));
             await refresh();
         });
@@ -170,6 +177,7 @@
 
         btnOpenManual?.addEventListener('click', async () => {
             await loadDb();
+            JC.ensureChartOfAccounts(dbCache);
             manualLines.innerHTML = '';
             addManualLineRow();
             addManualLineRow();

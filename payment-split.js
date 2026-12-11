@@ -108,6 +108,21 @@
         return pm === 'external' || pm === 'حساب خارجي' || pm.includes('خارجي');
     }
 
+    function isSafePaymentMethod(pMethod) {
+        const pm = String(pMethod || '').trim().toLowerCase();
+        return (
+            pm === 'safe' ||
+            pm === 'main_safe' ||
+            pm === 'vault' ||
+            pm === 'الخزينة الرئيسية' ||
+            pm === 'خزينة رئيسية' ||
+            pm === 'صندوق الإدارة' ||
+            pm.includes('الخزينة الرئيسية') ||
+            pm.includes('خزينة رئيسية') ||
+            pm.includes('صندوق الإدارة')
+        );
+    }
+
     function isBankOrNetworkPaymentMethod(pMethod) {
         const pm = String(pMethod || '').trim().toLowerCase();
         return [
@@ -125,18 +140,21 @@
 
     function isCashPaymentMethod(pMethod) {
         if (isExternalPaymentMethod(pMethod)) return false;
+        if (isSafePaymentMethod(pMethod)) return false;
         if (isBankOrNetworkPaymentMethod(pMethod)) return false;
         return true;
     }
 
     function classifyExpensePaymentMethod(pMethod) {
         if (isExternalPaymentMethod(pMethod)) return 'external';
+        if (isSafePaymentMethod(pMethod)) return 'safe';
         if (isBankOrNetworkPaymentMethod(pMethod)) return 'bank';
         return 'cash';
     }
 
     function getExpensePaymentLabel(pMethod) {
         if (isExternalPaymentMethod(pMethod)) return 'حساب خارجي';
+        if (isSafePaymentMethod(pMethod)) return 'الخزينة الرئيسية';
         const pm = String(pMethod || 'cash').trim().toLowerCase();
         if (pm === 'card' || pm === 'network' || pm === 'شبكة' || pm === 'بطاقة' || pm.includes('مدى')) {
             return 'بطاقة شبكة / مدى';
@@ -180,6 +198,7 @@
         returnAffectsLiquidity,
         hrAffectsLiquidity,
         isExternalPaymentMethod,
+        isSafePaymentMethod,
         isBankOrNetworkPaymentMethod,
         isCashPaymentMethod,
         classifyExpensePaymentMethod,

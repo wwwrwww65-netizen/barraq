@@ -40,11 +40,12 @@
 
             // افتراضياً لصفحات المحاسبة والتقارير عند الفتح، نحن بحاجة فقط لطلبات "اليوم" أو الأيام الأخيرة
             // جلب orders (الأحدث فقط) بدلاً من orders_all (كل التاريخ) يمنع تجميد الشاشة تماماً.
-            const db = await window.dbReadSlice(['orders', 'purchases', 'expenses', 'bankTransfers', 'returns', 'hrExpenses', 'otherIncome']);
+            const db = await window.dbReadSlice(['orders', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome']);
             let posOrders = db.orders || [];
             let erpPurchases = db.purchases || [];
             let erpExpenses = db.expenses || [];
             let bankTransfers = db.bankTransfers || [];
+            let drawerTransfers = db.drawerTransfers || [];
             let returnsRows = db.returns || [];
             let hrExpenses = db.hrExpenses || [];
             let otherIncomeRows = db.otherIncome || [];
@@ -54,6 +55,7 @@
                 erpPurchases = erpPurchases.filter(p => window.isDateInPeriod(p.date, period));
                 erpExpenses = erpExpenses.filter(e => window.isDateInPeriod(e.date, period));
                 bankTransfers = bankTransfers.filter(t => window.isDateInPeriod(t.date, period));
+                drawerTransfers = drawerTransfers.filter(t => window.isDateInPeriod(t.timestamp || t.date, period));
                 returnsRows = returnsRows.filter(r => window.isDateInPeriod(r.timestamp || r.date, period));
                 hrExpenses = hrExpenses.filter((h) => window.isDateInPeriod(h.timestamp || h.date, period));
                 otherIncomeRows = otherIncomeRows.filter((row) =>
@@ -74,6 +76,13 @@
                 const pm = String(pMethod || '').trim().toLowerCase();
                 return pm === 'external' || pm === 'حساب خارجي' || pm.includes('خارجي');
             }
+            function isSafePm(pMethod) {
+                if (window.PaymentSplit && typeof window.PaymentSplit.isSafePaymentMethod === 'function') {
+                    return window.PaymentSplit.isSafePaymentMethod(pMethod);
+                }
+                const pm = String(pMethod || '').trim().toLowerCase();
+                return pm === 'safe' || pm === 'main_safe' || pm === 'vault' || pm.includes('خزينة رئيسية') || pm.includes('الخزينة الرئيسية');
+            }
             function isBankPm(pMethod) {
                 if (window.PaymentSplit && typeof window.PaymentSplit.isBankOrNetworkPaymentMethod === 'function') {
                     return window.PaymentSplit.isBankOrNetworkPaymentMethod(pMethod);
@@ -86,6 +95,7 @@
                     return window.PaymentSplit.getExpensePaymentLabel(pMethod);
                 }
                 if (isExtPm(pMethod)) return 'حساب خارجي';
+                if (isSafePm(pMethod)) return 'الخزينة الرئيسية';
                 if (pMethod === 'card') return 'بطاقة شبكة / مدى';
                 if (pMethod === 'bank') return 'حوالة بنكية';
                 return 'كاش';
@@ -182,41 +192,47 @@
                     } else bankRev += t;
                 });
             }
+            let safeOtherIncome = 0;
             otherIncomeRows.forEach((row) => {
                 const a = Number(row.amount) || 0;
-                if (row.pMethod === 'bank') bankRev += a;
+                if (isSafePm(row.pMethod)) safeOtherIncome += a;
+                else if (row.pMethod === 'bank') bankRev += a;
                 else cashRev += a;
             });
             /* totalRev يستبعد الطلبات المرتجعة — لا نخصم المرتجعات مرتين */
             const totalRevNet = totalRev + totalOtherIncome;
 
-            let totalPur = 0, cashPur = 0, bankPur = 0;
+            let totalPur = 0, cashPur = 0, safePur = 0, bankPur = 0, creditPur = 0;
             erpPurchases.forEach((p) => {
                 const pt = Number(p.total) || 0;
                 totalPur += pt;
-                if (p.payMethod === 'cash') cashPur += pt;
-                if (p.payMethod === 'bank') bankPur += pt;
+                if (isSafePm(p.payMethod)) safePur += pt;
+                else if (p.payMethod === 'cash') cashPur += pt;
+                else if (p.payMethod === 'bank') bankPur += pt;
+                else if (p.payMethod === 'credit') creditPur += pt;
             });
 
-            let totalExp = 0, cashExp = 0, bankExp = 0, externalExp = 0;
+            let totalExp = 0, cashExp = 0, safeExp = 0, bankExp = 0, externalExp = 0;
             let salaries = 0, rent = 0, others = 0;
             erpExpenses.forEach((e) => {
                 const a = Number(e.amount) || 0;
                 totalExp += a;
-                if (isExtPm(e.pMethod)) externalExp += a; // حساب خارجي: لا يُخصم من الصندوق أو الشبكة أو البنك
+                if (isExtPm(e.pMethod)) externalExp += a; // حساب خارجي: لا يُخصم من الدرج أو الخزينة أو البنك
+                else if (isSafePm(e.pMethod)) safeExp += a; // الخزينة الرئيسية: يُخصم من الخزينة 1115 فقط
                 else if (isBankPm(e.pMethod)) bankExp += a; // 'bank' or 'card' goes to bank
                 else cashExp += a;
                 if (e.cat && e.cat.includes('رواتب')) salaries += a;
                 else if (e.cat && e.cat.includes('إيجار')) rent += a;
                 else others += a;
             });
-            /* سندات HR: الصرف النقدي/البنكي فقط (خصم/جزاء = ذمّة موظف دون خروج نقد آني) */
+            /* سندات HR: الصرف النقدي/البنكي/الخزينة فقط (خصم/جزاء = ذمّة موظف دون خروج نقد آني) */
             hrExpenses.forEach((h) => {
                 if (!hrAffectsLiquidity(h)) return;
                 const a = Number(h.amount) || 0;
                 totalExp += a;
                 salaries += a;
                 if (isExtPm(h.pMethod)) externalExp += a;
+                else if (isSafePm(h.pMethod)) safeExp += a;
                 else if (isBankPm(h.pMethod)) bankExp += a;
                 else cashExp += a;
             });
@@ -242,18 +258,34 @@
                 bankRetOut += x.b;
             });
 
-            // Manual Transfers
-            let manualCashIn = 0, manualCashOut = 0, manualBankIn = 0, manualBankOut = 0;
+            // Manual Transfers (bankTransfers + drawerTransfers)
+            let manualCashIn = 0, manualCashOut = 0, manualBankIn = 0, manualBankOut = 0, ownerCapitalDeposits = 0;
             bankTransfers.forEach(t => {
-                if (t.type === 'deposit_cash') manualCashIn += t.amount;
-                if (t.type === 'deposit_bank') manualBankIn += t.amount;
-                if (t.type === 'transfer_to_bank') { manualCashOut += t.amount; manualBankIn += t.amount; }
-                if (t.type === 'transfer_to_cash') { manualBankOut += t.amount; manualCashIn += t.amount; }
+                const a = Number(t.amount) || 0;
+                if (t.type === 'deposit_cash') { manualCashIn += a; ownerCapitalDeposits += a; }
+                if (t.type === 'deposit_bank') { manualBankIn += a; ownerCapitalDeposits += a; }
+                if (t.type === 'transfer_to_bank') { manualCashOut += a; manualBankIn += a; }
+                if (t.type === 'transfer_to_cash') { manualBankOut += a; manualCashIn += a; }
+            });
+            let dtDrawerToSafe = 0, dtSafeToDrawer = 0, dtSafeToBank = 0, dtBankToSafe = 0, dtSafeDeposit = 0, dtSafeWithdraw = 0, dtBankWithdraw = 0;
+            drawerTransfers.forEach(t => {
+                const a = Number(t.amount) || 0;
+                if (a <= 0) return;
+                if (t.type === 'drawer_to_safe') dtDrawerToSafe += a;
+                else if (t.type === 'safe_to_drawer') dtSafeToDrawer += a;
+                else if (t.type === 'safe_to_bank') dtSafeToBank += a;
+                else if (t.type === 'bank_to_safe') dtBankToSafe += a;
+                else if (t.type === 'safe_deposit') dtSafeDeposit += a;
+                else if (t.type === 'safe_withdraw') dtSafeWithdraw += a;
+                else if (t.type === 'bank_withdraw') dtBankWithdraw += a;
             });
 
             const netProfit = totalRevNet - totalPur - totalExp;
-            const cashBal = cashRev - cashPur - cashExp - cashRetOut + manualCashIn - manualCashOut;
-            const bankBal = bankRev - bankPur - bankExp - bankRetOut + manualBankIn - manualBankOut;
+            const cashBal = cashRev - cashPur - cashExp - cashRetOut + manualCashIn - manualCashOut - dtDrawerToSafe + dtSafeToDrawer;
+            const safeBal = dtDrawerToSafe - dtSafeToDrawer - dtSafeToBank + dtBankToSafe + dtSafeDeposit - dtSafeWithdraw + safeOtherIncome - safeExp - safePur;
+            const bankBal = bankRev - bankPur - bankExp - bankRetOut + manualBankIn - manualBankOut + dtSafeToBank - dtBankToSafe - dtBankWithdraw;
+            const ownerCapitalIn = ownerCapitalDeposits + dtSafeDeposit;
+            const ownerWithdrawals = dtSafeWithdraw + dtBankWithdraw;
 
             // Render Bank Transactions Table
             const bankTrxBody = document.getElementById('bank-trx-body');
@@ -303,8 +335,8 @@
                     }
                 }
 
-                if (document.getElementById('bal-total')) document.getElementById('bal-total').innerText = xf(cashBal + bankBal);
-                if (document.getElementById('bal-cash')) document.getElementById('bal-cash').innerText = xf(cashBal);
+                if (document.getElementById('bal-total')) document.getElementById('bal-total').innerText = xf(cashBal + safeBal + bankBal);
+                if (document.getElementById('bal-cash')) document.getElementById('bal-cash').innerText = xf(cashBal + safeBal);
                 if (document.getElementById('bal-bank')) document.getElementById('bal-bank').innerText = xf(bankBal);
 
                 const today = new Date().toLocaleDateString('ar-u-nu-latn', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -463,7 +495,7 @@
                 const shiftFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
 
                 function calculateBalancesUpTo(dateLimitExclusive = null) {
-                    let cash = 0, bank = 0;
+                    let cash = 0, safe = 0, bank = 0;
                     const limitT = dateLimitExclusive ? dateLimitExclusive.getTime() : null;
                     const isIn = (d) => {
                         if (!d) return false;
@@ -493,24 +525,28 @@
                     });
                     (db.purchases || []).forEach(p => {
                         if (!isIn(p.date)) return;
-                        if (p.payMethod === 'cash') cash -= Number(p.total) || 0;
-                        if (p.payMethod === 'bank') bank -= Number(p.total) || 0;
+                        if (isSafePm(p.payMethod)) safe -= Number(p.total) || 0;
+                        else if (p.payMethod === 'cash') cash -= Number(p.total) || 0;
+                        else if (p.payMethod === 'bank') bank -= Number(p.total) || 0;
                     });
                     (db.expenses || []).forEach(e => {
                         if (!isIn(e.date)) return;
-                        if (isExtPm(e.pMethod)) return; // حساب خارجي لا يُخصم من الصندوق أو البنك
-                        if (isBankPm(e.pMethod)) bank -= Number(e.amount) || 0; // 'bank' or 'card'
+                        if (isExtPm(e.pMethod)) return; // حساب خارجي لا يُخصم من الدرج أو الخزينة أو البنك
+                        if (isSafePm(e.pMethod)) safe -= Number(e.amount) || 0;
+                        else if (isBankPm(e.pMethod)) bank -= Number(e.amount) || 0; // 'bank' or 'card'
                         else cash -= Number(e.amount) || 0;
                     });
                     (db.hrExpenses || []).forEach(h => {
                         if (!hrAffectsLiquidity(h) || !isIn(h.timestamp || h.date)) return;
-                        if (isExtPm(h.pMethod)) return; // حساب خارجي لا يُخصم من الصندوق أو البنك
-                        if (isBankPm(h.pMethod)) bank -= Number(h.amount) || 0;
+                        if (isExtPm(h.pMethod)) return; // حساب خارجي لا يُخصم من الدرج أو الخزينة أو البنك
+                        if (isSafePm(h.pMethod)) safe -= Number(h.amount) || 0;
+                        else if (isBankPm(h.pMethod)) bank -= Number(h.amount) || 0;
                         else cash -= Number(h.amount) || 0;
                     });
                     (db.otherIncome || []).forEach(row => {
                         if (!isIn(row.timestamp || row.date)) return;
-                        if (row.pMethod === 'bank') bank += Number(row.amount) || 0;
+                        if (isSafePm(row.pMethod)) safe += Number(row.amount) || 0;
+                        else if (row.pMethod === 'bank') bank += Number(row.amount) || 0;
                         else cash += Number(row.amount) || 0;
                     });
                     (db.bankTransfers || []).forEach(t => {
@@ -520,7 +556,19 @@
                         if (t.type === 'transfer_to_bank') { cash -= Number(t.amount) || 0; bank += Number(t.amount) || 0; }
                         if (t.type === 'transfer_to_cash') { bank -= Number(t.amount) || 0; cash += Number(t.amount) || 0; }
                     });
-                    return { cash, bank };
+                    (db.drawerTransfers || []).forEach(t => {
+                        if (!isIn(t.timestamp || t.date)) return;
+                        const a = Number(t.amount) || 0;
+                        if (a <= 0) return;
+                        if (t.type === 'drawer_to_safe') { cash -= a; safe += a; }
+                        else if (t.type === 'safe_to_drawer') { safe -= a; cash += a; }
+                        else if (t.type === 'safe_to_bank') { safe -= a; bank += a; }
+                        else if (t.type === 'bank_to_safe') { bank -= a; safe += a; }
+                        else if (t.type === 'safe_deposit') { safe += a; }
+                        else if (t.type === 'safe_withdraw') { safe -= a; }
+                        else if (t.type === 'bank_withdraw') { bank -= a; }
+                    });
+                    return { cash, safe, bank };
                 }
 
                 // حساب رصيد الدرج (الوردية الحالية)
@@ -544,11 +592,14 @@
                 let _dCashExp = 0;
                 _todayExpenses.forEach(h => {
                     const a = Number(h.amount) || 0;
-                    if (isExtPm(h.pMethod)) return; // حساب خارجي لا يُخصم من الدرج
+                    if (isExtPm(h.pMethod) || isSafePm(h.pMethod)) return; // الحساب الخارجي والخزينة الرئيسية لا يُخصمان من الدرج
                     const isCash = window.PaymentSplit ? window.PaymentSplit.isCashPaymentMethod(h.pMethod) : !isBankPm(h.pMethod);
                     if (isCash) _dCashExp += a;
                 });
-                const _drawerBalanceNow = shiftFloat + _dCashSales - _dCashExp;
+                const _shiftSafeMoves = window.SafeCore
+                    ? window.SafeCore.summarizeDrawerTransfers(db.drawerTransfers || [], lastZTimeNum, null)
+                    : { drawerToSafe: 0, safeToDrawer: 0 };
+                const _drawerBalanceNow = shiftFloat + _dCashSales - _dCashExp - (_shiftSafeMoves.drawerToSafe || 0) + (_shiftSafeMoves.safeToDrawer || 0);
                 const _networkBalanceNow = _dNetworkSales;
                 const _todayStart = new Date(); _todayStart.setHours(0, 0, 0, 0);
                 const _balancesCurrent = calculateBalancesUpTo(null);
@@ -620,7 +671,8 @@
                         if (selPayFilter !== 'all') {
                             const pm = String(e._displayPMethod || 'cash').trim().toLowerCase();
                             if (selPayFilter === 'external' && !isExtPm(pm)) return false;
-                            if (selPayFilter === 'cash' && (isExtPm(pm) || isBankPm(pm))) return false;
+                            if (selPayFilter === 'safe' && !isSafePm(pm)) return false;
+                            if (selPayFilter === 'cash' && (isExtPm(pm) || isSafePm(pm) || isBankPm(pm))) return false;
                             if (selPayFilter === 'card' && !(pm === 'card' || pm === 'network' || pm === 'شبكة' || pm === 'بطاقة' || pm.includes('مدى') || pm.includes('بطاقة'))) return false;
                             if (selPayFilter === 'bank' && !(pm === 'bank' || pm === 'حوالة' || pm === 'حوالة بنكية' || pm === 'تحويل بنكي')) return false;
                         }
@@ -674,11 +726,13 @@
                         dispFilt.forEach(e => {
                             const m = isExtPm(e._displayPMethod)
                                 ? '<span class="inv-tag tag-safe tag-external"><i class="ph-fill ph-globe"></i> حساب خارجي</span>'
-                                : e._displayPMethod === 'cash'
-                                    ? '<span class="inv-tag tag-safe" style="background:#0f172a; border:1px solid #334155; color:white;"><i class="ph-fill ph-money"></i> كاش نقدي</span>'
-                                    : e._displayPMethod === 'card' 
-                                        ? '<span class="inv-tag tag-safe" style="background:rgba(245,158,11,0.1); color:var(--accent-orange)"><i class="ph-fill ph-credit-card"></i> شبكة / بطاقة</span>' 
-                                        : '<span class="inv-tag tag-safe" style="background:rgba(59,130,246,0.1); color:var(--accent-blue)"><i class="ph-fill ph-bank"></i> حوالة بنكية</span>';
+                                : isSafePm(e._displayPMethod)
+                                    ? '<span class="inv-tag tag-safe tag-safe-vault"><i class="ph-fill ph-vault"></i> الخزينة الرئيسية</span>'
+                                    : e._displayPMethod === 'cash'
+                                        ? '<span class="inv-tag tag-safe" style="background:#0f172a; border:1px solid #334155; color:white;"><i class="ph-fill ph-money"></i> كاش نقدي</span>'
+                                        : e._displayPMethod === 'card'
+                                            ? '<span class="inv-tag tag-safe" style="background:rgba(245,158,11,0.1); color:var(--accent-orange)"><i class="ph-fill ph-credit-card"></i> شبكة / بطاقة</span>'
+                                            : '<span class="inv-tag tag-safe" style="background:rgba(59,130,246,0.1); color:var(--accent-blue)"><i class="ph-fill ph-bank"></i> حوالة بنكية</span>';
                             const amtStr = fmt2(e.amount);
                             const rbStr = fmt2(e._runningBal);
                             const isCancelled = e.status === 'ملغاة';
@@ -783,16 +837,21 @@
                                     <strong style="color:var(--accent-blue);font-size:16px;">${fmt2(networkBalanceNow)} <span>${sym}</span></strong>
                                 </div>
                                 <div class="stat-box" style="padding:10px 20px; border-radius:8px; border:1px solid var(--border-color);">
-                                    <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">رصيد الصندوق الكلي (محاسبياً)</span>
+                                    <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">رصيد الدرج المحاسبي (1110)</span>
                                     <strong style="color:var(--text-primary);font-size:16px;">${fmt2(balancesCurrent.cash)} <span>${sym}</span></strong>
                                 </div>
+                                ${(typeof window.mcHasPerm !== 'function' || window.mcHasPerm('safe_view')) ? `
+                                <div class="stat-box" style="padding:10px 20px; border-radius:8px; border:1px solid rgba(16,185,129,0.4);">
+                                    <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">رصيد الخزينة الرئيسية (1115)</span>
+                                    <strong style="color:#34d399;font-size:16px;">${fmt2(balancesCurrent.safe || 0)} <span>${sym}</span></strong>
+                                </div>` : ''}
                                 <div class="stat-box" style="padding:10px 20px; border-radius:8px; border:1px solid var(--border-color);">
-                                    <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">رصيد البنك الكلي (محاسبياً)</span>
+                                    <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">رصيد البنك الكلي (1120)</span>
                                     <strong style="color:var(--text-primary);font-size:16px;">${fmt2(balancesCurrent.bank)} <span>${sym}</span></strong>
                                 </div>
                                 <div class="stat-box" style="padding:10px 20px; border-radius:8px; border:1px solid var(--border-color);">
-                                    <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">إجمالي نقدية المؤسسة</span>
-                                    <strong style="color:var(--accent-orange);font-size:16px;">${fmt2(balancesCurrent.cash + balancesCurrent.bank)} <span>${sym}</span></strong>
+                                    <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">إجمالي سيولة المؤسسة</span>
+                                    <strong style="color:var(--accent-orange);font-size:16px;">${fmt2(balancesCurrent.cash + (balancesCurrent.safe || 0) + balancesCurrent.bank)} <span>${sym}</span></strong>
                                 </div>
                                 <div class="stat-box" style="padding:10px 20px; border-radius:8px; border:1px solid rgba(139,92,246,0.35);">
                                     <span style="color:var(--text-muted);display:block;margin-bottom:4px;font-size:12px">مصروفات الحساب الخارجي (غير مخصومة)</span>
@@ -827,6 +886,16 @@
                     const hint = document.getElementById(hintId);
                     if (sel && hint) {
                         hint.style.display = isExtPm(sel.value) ? 'block' : 'none';
+                    }
+                    const safeHintId = selectId === 'edit-exp-payment' ? 'edit-exp-safe-hint' : 'exp-safe-hint';
+                    const safeHint = document.getElementById(safeHintId);
+                    if (sel && safeHint) {
+                        safeHint.style.display = isSafePm(sel.value) ? 'block' : 'none';
+                    }
+                    // منع اختيار «الخزينة الرئيسية» لمن لا يملك صلاحية إدارة الخزينة (ما لم يكن السند الحالي مسجلاً عليها مسبقاً)
+                    if (sel && typeof window.mcHasPerm === 'function' && !window.mcHasPerm('safe_manage')) {
+                        const safeOpt = sel.querySelector('option[value="safe"]');
+                        if (safeOpt) safeOpt.disabled = !isSafePm(sel.value);
                     }
                 }
                 const addPaySel = document.getElementById('exp-payment');
@@ -884,6 +953,16 @@
                         timestamp: Date.now(),
                         pMethod: document.getElementById('exp-payment').value
                     };
+
+                    if (isSafePm(newExp.pMethod) && typeof window.mcHasPerm === 'function' && !window.mcHasPerm('safe_manage')) {
+                        alert('لا تملك صلاحية الصرف من الخزينة الرئيسية.');
+                        _expenseWaSending = false;
+                        if (submitBtn) {
+                            submitBtn.disabled = false;
+                            submitBtn.innerHTML = '<i class="ph ph-check-circle"></i> اعتماد سند الصرف وحفظه';
+                        }
+                        return;
+                    }
 
                     try {
                         const dbNow = await window.dbReadSlice(['expenses']);
@@ -1356,6 +1435,11 @@
                             alert('يرجى ملء جميع الحقول بشكل صحيح!');
                             return;
                         }
+                        const origPm = _editingExpense ? _editingExpense.pMethod : ((db.hrExpenses || [])[_editingHrIndex]?.pMethod);
+                        if (isSafePm(newPMethod) && !isSafePm(origPm) && typeof window.mcHasPerm === 'function' && !window.mcHasPerm('safe_manage')) {
+                            alert('لا تملك صلاحية تحويل الصرف إلى الخزينة الرئيسية.');
+                            return;
+                        }
 
                         const dbNow = await window.dbReadSlice(['expenses', 'hrExpenses', 'employees']);
                         if (!dbNow.expenses) dbNow.expenses = [];
@@ -1586,6 +1670,19 @@
                             inAmt: Number(row.amount) || 0,
                             outAmt: 0,
                         })),
+                        ...drawerTransfers.map((tr) => {
+                            const meta = window.SafeCore ? window.SafeCore.getTransferMeta(tr.type) : { shortLabel: tr.type };
+                            const isOut = tr.type === 'safe_withdraw' || tr.type === 'bank_withdraw';
+                            const isIn = tr.type === 'safe_deposit';
+                            return {
+                                date: new Date(tr.timestamp || tr.date || Date.now()),
+                                id: tr.id || 'SAFE',
+                                type: 'خزينة — ' + meta.shortLabel,
+                                desc: (tr.note || meta.label || '') + (tr.handedBy && tr.receivedBy ? ` (${tr.handedBy} ← ${tr.receivedBy})` : ''),
+                                inAmt: isIn ? (Number(tr.amount) || 0) : 0,
+                                outAmt: isOut ? (Number(tr.amount) || 0) : 0,
+                            };
+                        }),
                     ];
                     combinedLedger.sort((a, b) => b.date - a.date);
                     lTbody.innerHTML = '';
@@ -1604,11 +1701,21 @@
 
                 // Balance Sheet
                 if (document.getElementById('bs-cash')) {
+                    const totalAssetsVal = cashBal + safeBal + bankBal;
+                    const bsRetained = netProfit - cashRetOut - bankRetOut;
+                    const totalLiabAndEquity = creditPur + ownerCapitalIn - ownerWithdrawals + externalExp + bsRetained;
                     document.getElementById('bs-cash').innerText = xf(cashBal);
+                    if (document.getElementById('bs-safe')) document.getElementById('bs-safe').innerText = xf(safeBal);
                     document.getElementById('bs-bank').innerText = xf(bankBal);
-                    document.getElementById('bs-total-assets').innerText = xf(cashBal + bankBal);
-                    document.getElementById('bs-retained-earnings').innerText = xf(netProfit);
-                    document.getElementById('bs-total-liabilities').innerText = xf(cashBal + bankBal);
+                    document.getElementById('bs-total-assets').innerText = xf(totalAssetsVal);
+                    if (document.getElementById('bs-suppliers')) document.getElementById('bs-suppliers').innerText = xf(creditPur);
+                    if (document.getElementById('bs-capital')) document.getElementById('bs-capital').innerText = xf(ownerCapitalIn);
+                    if (document.getElementById('bs-owner-withdraw')) {
+                        document.getElementById('bs-owner-withdraw').innerText = ownerWithdrawals > 0 ? '(' + xf(ownerWithdrawals) + ')' : xf(0);
+                    }
+                    if (document.getElementById('bs-external')) document.getElementById('bs-external').innerText = xf(externalExp);
+                    document.getElementById('bs-retained-earnings').innerText = xf(bsRetained);
+                    document.getElementById('bs-total-liabilities').innerText = xf(totalLiabAndEquity);
                 }
             }
         } // End of loadAccountingData

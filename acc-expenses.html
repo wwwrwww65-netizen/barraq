@@ -57,6 +57,36 @@
         body.light-theme .inv-tag.tag-external i {
             color: #6d28d9 !important;
         }
+        .exp-safe-hint {
+            display: none;
+            margin-top: 8px;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            color: #6ee7b7;
+            font-size: 12px;
+            font-weight: 700;
+            line-height: 1.5;
+        }
+        body.light-theme .exp-safe-hint {
+            background: #ecfdf5 !important;
+            border-color: rgba(5, 150, 105, 0.35) !important;
+            color: #047857 !important;
+        }
+        .inv-tag.tag-safe-vault {
+            background: rgba(16, 185, 129, 0.16);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            color: #34d399;
+        }
+        body.light-theme .inv-tag.tag-safe-vault {
+            background: #ecfdf5 !important;
+            border-color: rgba(5, 150, 105, 0.35) !important;
+            color: #047857 !important;
+        }
+        body.light-theme .inv-tag.tag-safe-vault i {
+            color: #047857 !important;
+        }
     </style>
 </head>
 <body>
@@ -127,7 +157,7 @@
                         <h3 style="font-size:28px; color:var(--accent-orange);" id="kpi-total-exp">0.00 <span class="js-cur-sym" style="font-size:14px;">ر.س</span></h3>
                     </div>
                     <div class="kpi-card">
-                        <div class="kpi-title" style="color:white;"><i class="ph-fill ph-bank" style="color:#38bdf8;"></i><span>مصروفات الصندوق والبنك (مخصومة)</span></div>
+                        <div class="kpi-title" style="color:white;"><i class="ph-fill ph-bank" style="color:#38bdf8;"></i><span>مصروفات الصندوق والخزينة والبنك (مخصومة)</span></div>
                         <h3 style="font-size:28px; color:#38bdf8;" id="kpi-internal-exp">0.00 <span class="js-cur-sym" style="font-size:14px;">ر.س</span></h3>
                     </div>
                     <div class="kpi-card">
@@ -140,9 +170,10 @@
                     <div class="acc-panel-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                         <span>قائمة سندات الصرف الأخيرة</span>
                         <div style="display:flex; gap:10px; position:relative; flex-wrap:wrap; align-items:center;">
-                            <select id="exp-payment-filter" class="input-acc no-print" style="width:160px; font-size:13px; padding:6px 10px; cursor:pointer;">
+                            <select id="exp-payment-filter" class="input-acc no-print" style="width:175px; font-size:13px; padding:6px 10px; cursor:pointer;">
                                 <option value="all" selected>كل طرق الدفع</option>
-                                <option value="cash">كاش نقدي</option>
+                                <option value="cash">كاش نقدي (الدرج)</option>
+                                <option value="safe">الخزينة الرئيسية</option>
                                 <option value="card">شبكة / بطاقة</option>
                                 <option value="bank">حوالة بنكية</option>
                                 <option value="external">حساب خارجي</option>
@@ -247,11 +278,16 @@
                 <div class="acc-form-group">
                     <label>من حساب (طريقة الدفع)</label>
                     <select id="exp-payment" class="input-acc" required>
-                        <option value="cash">الصندوق النقدي للفرع (كاش)</option>
+                        <option value="cash">الصندوق النقدي للفرع (درج الكاشير)</option>
+                        <option value="safe">الخزينة الرئيسية — صندوق الإدارة (لا يُخصم من الدرج)</option>
                         <option value="card">بطاقة الصراف / مدى (شبكة)</option>
                         <option value="bank">البنك (حوالة بنكية)</option>
                         <option value="external">حساب خارجي (لا يُخصم من الصندوق أو البنك)</option>
                     </select>
+                    <div id="exp-safe-hint" class="exp-safe-hint">
+                        <i class="ph-fill ph-vault" style="vertical-align:middle; margin-left:4px;"></i>
+                        سيُخصم هذا المصروف من «الخزينة الرئيسية (1115)» فقط ولن يمس رصيد درج الكاشير أو الوردية.
+                    </div>
                     <div id="exp-external-hint" class="exp-ext-hint">
                         <i class="ph-fill ph-info" style="vertical-align:middle; margin-left:4px;"></i>
                         سيُسجّل هذا المصروف كـ «حساب خارجي» ولن يُخصم من الصندوق النقدي أو الشبكة أو البنك.
@@ -315,11 +351,16 @@
                 <div class="acc-form-group">
                     <label>من حساب (طريقة الدفع)</label>
                     <select id="edit-exp-payment" class="input-acc" required>
-                        <option value="cash">الصندوق النقدي للفرع (كاش)</option>
+                        <option value="cash">الصندوق النقدي للفرع (درج الكاشير)</option>
+                        <option value="safe">الخزينة الرئيسية — صندوق الإدارة (لا يُخصم من الدرج)</option>
                         <option value="card">بطاقة الصراف / مدى (شبكة)</option>
                         <option value="bank">البنك (حوالة بنكية)</option>
                         <option value="external">حساب خارجي (لا يُخصم من الصندوق أو البنك)</option>
                     </select>
+                    <div id="edit-exp-safe-hint" class="exp-safe-hint">
+                        <i class="ph-fill ph-vault" style="vertical-align:middle; margin-left:4px;"></i>
+                        سيُخصم هذا المصروف من «الخزينة الرئيسية (1115)» فقط ولن يمس رصيد درج الكاشير أو الوردية.
+                    </div>
                     <div id="edit-exp-external-hint" class="exp-ext-hint">
                         <i class="ph-fill ph-info" style="vertical-align:middle; margin-left:4px;"></i>
                         سيُسجّل هذا المصروف كـ «حساب خارجي» ولن يُخصم من الصندوق النقدي أو الشبكة أو البنك.
@@ -423,6 +464,7 @@
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="payment-split.js"></script>
+    <script src="safe-core.js"></script>
     <script src="acc.js"></script>
     <script>
         function exportExpensesPDF() {

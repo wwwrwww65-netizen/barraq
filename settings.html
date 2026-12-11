@@ -375,7 +375,7 @@
                                         </div>
 
                                         <div class="form-group"
-                                            style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05);">
+                                            style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05); margin-bottom:15px;">
                                             <div
                                                 style="display:flex; justify-content:space-between; align-items:center;">
                                                 <div>
@@ -386,6 +386,24 @@
                                                 </div>
                                                 <label class="switch">
                                                     <input type="checkbox" id="set-wa-reports" checked>
+                                                    <span class="slider round"></span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+                                        <div class="form-group mt-3"
+                                            style="background:rgba(255,255,255,0.02); padding:15px; border-radius:8px; border:1px solid rgba(255,255,255,0.05);">
+                                            <div
+                                                style="display:flex; justify-content:space-between; align-items:center;">
+                                                <div>
+                                                    <h4 style="margin:0; font-size:15px;">إرسال سندات الخزينة وترحيل
+                                                        الدرج للإدارة عبر واتساب</h4>
+                                                    <span style="font-size:13px; color:var(--text-secondary);">إرسال
+                                                        صورة سند ترحيل الدرج وعمليات الخزينة الرئيسية لرقم الإدارة
+                                                        أعلاه.</span>
+                                                </div>
+                                                <label class="switch">
+                                                    <input type="checkbox" id="set-wa-safe" checked>
                                                     <span class="slider round"></span>
                                                 </label>
                                             </div>
@@ -707,6 +725,70 @@
                                     </select>
                                     <p id="set-perf-status"
                                         style="margin-top: 10px; font-size: 12px; color: var(--text-secondary);"></p>
+                                </div>
+
+                                <!-- بطاقة إعدادات الخزينة الرئيسية والترحيل التلقائي -->
+                                <div class="settings-card" style="grid-column: 1 / -1;">
+                                    <div class="sc-header">
+                                        <i class="ph-fill ph-vault" style="color: #10b981;"></i>
+                                        <h3>إعدادات الخزينة الرئيسية والترحيل التلقائي</h3>
+                                    </div>
+                                    <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 18px;">
+                                        تحكّم بترحيل رصيد درج الكاشير تلقائياً إلى الخزينة الرئيسية (صندوق الإدارة) عند إغلاق الوردية أو إقفال اليوم. عند إيقاف هذه الخيارات يتم الإغلاق والإقفال بدون ترحيل تلقائي كما هو معتاد.
+                                    </p>
+
+                                    <div class="form-group"
+                                        style="background:rgba(255,255,255,0.02); padding:15px; border-radius:10px; border:1px solid var(--border-color); margin-bottom:14px;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; gap:14px;">
+                                            <div>
+                                                <h4 style="margin:0 0 4px; font-size:15px;">ترحيل رصيد الدرج للخزينة تلقائياً عند «إغلاق الوردية»</h4>
+                                                <span style="font-size:13px; color:var(--text-secondary);">عند تأكيد إغلاق الوردية يُرحَّل رصيد الدرج النقدي تلقائياً إلى الخزينة الرئيسية بسند رسمي.</span>
+                                            </div>
+                                            <label class="switch">
+                                                <input type="checkbox" id="set-auto-drop-shift">
+                                                <span class="slider round"></span>
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group"
+                                        style="background:rgba(255,255,255,0.02); padding:15px; border-radius:10px; border:1px solid var(--border-color); margin-bottom:14px;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; gap:14px;">
+                                            <div>
+                                                <h4 style="margin:0 0 4px; font-size:15px;">ترحيل رصيد الدرج للخزينة تلقائياً عند «إقفال اليوم الكامل»</h4>
+                                                <span style="font-size:13px; color:var(--text-secondary);">عند تأكيد إقفال اليوم يُرحَّل رصيد الدرج المتبقي تلقائياً إلى الخزينة الرئيسية (لا يُطبَّق على الإقفال الاستدراكي لأيام سابقة).</span>
+                                            </div>
+                                            <label class="switch">
+                                                <input type="checkbox" id="set-auto-drop-day">
+                                                <span class="slider round"></span>
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group"
+                                        style="background:rgba(16,185,129,0.05); padding:15px; border-radius:10px; border:1px solid rgba(16,185,129,0.25); margin-bottom:0;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; gap:14px;">
+                                            <div>
+                                                <h4 style="margin:0 0 4px; font-size:15px;">ترك مبلغ عهدة ثابتة في الدرج عند الترحيل التلقائي</h4>
+                                                <span style="font-size:13px; color:var(--text-secondary);">عند التفعيل يُبقي النظام مبلغ العهدة المحدد أدناه في الدرج كفكّة ويرحّل ما زاد عنه فقط؛ وعند الإيقاف يُرحّل الرصيد كاملاً ويُصفّر الدرج.</span>
+                                            </div>
+                                            <label class="switch">
+                                                <input type="checkbox" id="set-auto-drop-keep-enabled">
+                                                <span class="slider round"></span>
+                                            </label>
+                                        </div>
+
+                                        <div id="set-auto-drop-keep-wrap" style="display:none; margin-top:14px; padding-top:14px; border-top:1px dashed rgba(16,185,129,0.3);">
+                                            <label for="set-auto-drop-keep-amount" style="display:block; margin-bottom:8px; font-weight:700;">
+                                                مبلغ العهدة المتبقي في الدرج (<span class="js-cur-sym">ر.س</span>)
+                                            </label>
+                                            <input type="number" id="set-auto-drop-keep-amount" class="input-modern"
+                                                min="0" step="0.01" placeholder="مثال: 500" style="max-width:280px;">
+                                            <small style="color:var(--text-muted); font-size:12px; margin-top:6px; display:block;">
+                                                مثال: إذا كان في الدرج 2,500 والعهدة المحددة 500، فسيُرحّل النظام 2,000 للخزينة تلقائياً ويبقى 500 في الدرج للوردية/اليوم التالي.
+                                            </small>
+                                        </div>
+                                    </div>
                                 </div>
                                 <!-- منطقة خطرة — يظهر للمدير العام فقط -->
                                 <div id="settings-factory-reset-wrap" class="settings-card"

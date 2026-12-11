@@ -881,6 +881,8 @@
     const totalTax = toNum(data.totalTax ?? data.dayTotalTax);
     const totalReturns = toNum(data.totalReturns ?? data.dayTotalRet);
     const totalExpenses = toNum(data.totalExpenses ?? data.dayTotalExp);
+    const totalSafeDrops = toNum(data.totalSafeDrops ?? data.dayTotalSafeDrops);
+    const totalSafeTopUps = toNum(data.totalSafeTopUps ?? data.dayTotalSafeTopUps);
     const drawerTotal = toNum(data.drawerTotal ?? data.dayDrawerTotal);
 
     const deliveryBreakdown = data.deliveryBreakdown || data.dayDeliveryBreakdown || {};
@@ -966,6 +968,8 @@
           const sInc = sCash + sNet;
           const sRet = toNum(s.totalReturns);
           const sExp = toNum(s.totalExpenses);
+          const sSafeDrop = toNum(s.safeDrops);
+          const sSafeTopUp = toNum(s.safeTopUps);
           const sDrawer = toNum(s.drawerBalance);
 
           sumOrders += sOrders;
@@ -1003,7 +1007,11 @@
               <td class="col-num val-strong">${escapeHtml(curNumber(sInc))}</td>
               <td class="col-num val-negative">${escapeHtml(curNumber(sRet))}</td>
               <td class="col-num val-negative">${escapeHtml(curNumber(sExp))}</td>
-              <td class="col-num val-cash">${escapeHtml(curNumber(sDrawer))}</td>
+              <td class="col-num val-cash">
+                ${escapeHtml(curNumber(sDrawer))}
+                ${sSafeDrop > 0 ? `<div class="delivery-sub" style="color:#047857;">مُرحّل للخزينة: ${escapeHtml(curNumber(sSafeDrop))}</div>` : ''}
+                ${sSafeTopUp > 0 ? `<div class="delivery-sub" style="color:#1d4ed8;">تغذية: +${escapeHtml(curNumber(sSafeTopUp))}</div>` : ''}
+              </td>
             </tr>
           `;
         })
@@ -1199,6 +1207,22 @@
               <td class="kv-k">إجمالي المصروفات</td>
               <td class="kv-v val-negative">${escapeHtml(curFormat(totalExpenses))}</td>
             </tr>
+            ${
+              totalSafeDrops > 0
+                ? `<tr>
+              <td class="kv-k">المُرحَّل إلى الخزينة الرئيسية</td>
+              <td class="kv-v val-cash">${escapeHtml(curFormat(totalSafeDrops))}</td>
+            </tr>`
+                : ''
+            }
+            ${
+              totalSafeTopUps > 0
+                ? `<tr>
+              <td class="kv-k">تغذية الدرج من الخزينة</td>
+              <td class="kv-v val-net">${escapeHtml(curFormat(totalSafeTopUps))}</td>
+            </tr>`
+                : ''
+            }
             <tr class="row-accent-dark">
               <td class="kv-k">إجمالي المبيعات (الدخل)</td>
               <td class="kv-v">${escapeHtml(curFormat(totalIncome))}</td>

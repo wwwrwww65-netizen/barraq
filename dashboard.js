@@ -72,17 +72,44 @@ document.addEventListener('DOMContentLoaded', async () => {
         return pm === 'external' || pm === 'حساب خارجي' || pm.includes('خارجي');
     }
 
-    /** مصروفات الكاش فقط — مصروفات الشبكة/البنك والحساب الخارجي لا تُخصم من الدرج */
+    /** هل وسيلة دفع المصروف «الخزينة الرئيسية» (يُخصم من الخزينة 1115 لا من درج الكاشير)؟ */
+    function isSafeExpenseMethod(pMethod) {
+        if (window.PaymentSplit && typeof window.PaymentSplit.isSafePaymentMethod === 'function') {
+            return window.PaymentSplit.isSafePaymentMethod(pMethod);
+        }
+        const pm = String(pMethod || '').trim().toLowerCase();
+        return pm === 'safe' || pm === 'main_safe' || pm === 'vault' || pm.includes('خزينة رئيسية') || pm.includes('الخزينة الرئيسية');
+    }
+
+    /** مصروفات الكاش فقط — مصروفات الشبكة/البنك والخزينة الرئيسية والحساب الخارجي لا تُخصم من الدرج */
     function sumCashDrawerExpenses(expenseList) {
         let total = 0;
         (expenseList || []).forEach((ex) => {
-            if (isExternalExpenseMethod(ex.pMethod)) return;
+            if (isExternalExpenseMethod(ex.pMethod) || isSafeExpenseMethod(ex.pMethod)) return;
             const pm = String(ex.pMethod || 'cash').trim().toLowerCase();
             if (!['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm)) {
                 total += Number(ex.amount) || 0;
             }
         });
         return total;
+    }
+
+    function summarizeDrawerSafeMoves(transfers, startTs, endTs) {
+        if (window.SafeCore && typeof window.SafeCore.summarizeDrawerTransfers === 'function') {
+            return window.SafeCore.summarizeDrawerTransfers(transfers, startTs, endTs);
+        }
+        let drawerToSafe = 0, safeToDrawer = 0;
+        (transfers || []).forEach((tr) => {
+            if (!tr || (tr.type !== 'drawer_to_safe' && tr.type !== 'safe_to_drawer')) return;
+            const t = Number(tr.timestamp) || new Date(tr.date || 0).getTime() || 0;
+            if (startTs != null && t < startTs) return;
+            if (endTs != null && t >= endTs) return;
+            const amt = Number(tr.amount) || 0;
+            if (amt <= 0) return;
+            if (tr.type === 'drawer_to_safe') drawerToSafe += amt;
+            else if (tr.type === 'safe_to_drawer') safeToDrawer += amt;
+        });
+        return { drawerToSafe, safeToDrawer, netOutFromDrawer: drawerToSafe - safeToDrawer };
     }
 
     const { getReceiptFooterLine, escapeHtmlPrint } = window.MisterCasherReceipt;
@@ -116,7 +143,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function loadDashboardData(period = 'today') {
         let db;
         if (typeof window.dbReadSlice === 'function') {
-            db = await window.dbReadSlice(['orders', 'returns', 'hrExpenses', 'expenses', 'deliveryCompanies', 'inventory']);
+            db = await window.dbReadSlice(['orders', 'returns', 'hrExpenses', 'expenses', 'deliveryCompanies', 'inventory', 'drawerTransfers']);
         } else {
             db = await window.dbReadArchive();
         }
@@ -327,9 +354,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     let shiftTotalExp = 0;
     let shiftNetworkExp = 0;
-    // فصل المصروفات حسب وسيلة الدفع: الكاش لا يؤثر على الشبكة والعكس، والحساب الخارجي لا يؤثر على أي منهما.
+    // فصل المصروفات حسب وسيلة الدفع: الكاش لا يؤثر على الشبكة والعكس، والخزينة الرئيسية والحساب الخارجي لا يؤثران على الدرج أو الشبكة.
     shiftExpenses.forEach(h => {
-        if (isExternalExpenseMethod(h.pMethod)) return;
+        if (isExternalExpenseMethod(h.pMethod) || isSafeExpenseMethod(h.pMethod)) return;
         const pm = String(h.pMethod || 'cash').trim().toLowerCase();
         const amount = Number(h.amount) || 0;
         if (['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm)) {
@@ -339,12 +366,26 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    // الأرصدة التراكمية: رصيد ما قبل الوردية + تحصيل الوردية - مصروفات الوسيلة.
+    // ترحيلات وتغذيات الدرج ↔ الخزينة الرئيسية خلال الوردية الحالية
+    const shiftSafeStats = summarizeDrawerSafeMoves(db.drawerTransfers || [], lastZReport, null);
+    const shiftSafeDrops = shiftSafeStats.drawerToSafe || 0;
+    const shiftSafeTopUps = shiftSafeStats.safeToDrawer || 0;
+
+    // الأرصدة التراكمية: رصيد ما قبل الوردية + تحصيل الوردية - مصروفات الوسيلة - المُرحّل للخزينة + تغذية من الخزينة.
     // لا يعتمد الرصيد على فلتر الفترة المحدد في لوحة القيادة.
-    const drawerBalance = shiftCashFloat + shiftCashSales - shiftTotalExp;
+    const drawerBalance = shiftCashFloat + shiftCashSales - shiftTotalExp - shiftSafeDrops + shiftSafeTopUps;
     const networkBalance = shiftNetworkFloat + shiftNetworkSales - shiftNetworkExp;
 
-    window.__dashboardData = { dailySales, cashSales, networkSales, totalTax, totalReturnsAmt, totalExp, shiftCashFloat, drawerBalance, networkBalance, shiftCashSales, shiftNetworkSales, shiftTotalExp, shiftNetworkExp, shiftHungerStationUnpaid, shiftDeliveryBreakdown };
+    window.__dashboardData = { dailySales, cashSales, networkSales, totalTax, totalReturnsAmt, totalExp, shiftCashFloat, drawerBalance, networkBalance, shiftCashSales, shiftNetworkSales, shiftTotalExp, shiftNetworkExp, shiftSafeDrops, shiftSafeTopUps, shiftHungerStationUnpaid, shiftDeliveryBreakdown };
+
+    // تطبيق صلاحية ترحيل الدرج على أزرار الواجهة
+    try {
+        const canDrop = typeof window.mcHasPerm !== 'function' || window.mcHasPerm('drawer_drop');
+        const btnDropTop = document.getElementById('btn-drawer-safe-drop');
+        const btnDropShift = document.getElementById('btn-shift-quick-drop');
+        if (btnDropTop) btnDropTop.style.display = canDrop ? '' : 'none';
+        if (btnDropShift) btnDropShift.style.display = canDrop ? '' : 'none';
+    } catch (_) {}
 
     document.querySelectorAll('.kpi-cards .kpi-card').forEach((card, idx) => {
         const titleEl = card.querySelector('.kpi-title');
@@ -936,7 +977,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             ? ((Number(d.shiftTotalExp) || 0) + (Number(d.shiftNetworkExp) || 0))
             : (Number(d.totalExp) || 0);
         document.getElementById('shift-expenses').innerText = curPlain(shiftReportExpenses);
-        
+
+        const sDrops = Number(d.shiftSafeDrops) || 0;
+        const sTopUps = Number(d.shiftSafeTopUps) || 0;
+        const sDropRow = document.getElementById('shift-safe-drop-row');
+        const sTopRow = document.getElementById('shift-safe-topup-row');
+        if (document.getElementById('shift-safe-drops')) document.getElementById('shift-safe-drops').innerText = curPlain(sDrops);
+        if (document.getElementById('shift-safe-topups')) document.getElementById('shift-safe-topups').innerText = curPlain(sTopUps);
+        if (sDropRow) sDropRow.style.display = sDrops > 0 ? 'flex' : 'none';
+        if (sTopRow) sTopRow.style.display = sTopUps > 0 ? 'flex' : 'none';
+
         document.getElementById('shift-drawer').innerText = curPlain(d.drawerBalance);
         
         document.getElementById('shift-grand-total').innerText = curPlain(d.dailySales);
@@ -949,33 +999,67 @@ document.addEventListener('DOMContentLoaded', async () => {
         if(modal) window.closeModalLayer(modal);
     };
 
+    let _isClosingShift = false;
     window.confirmCloseShift = async function() {
-        const shiftOk = await window.mcasherConfirm(
-            'هل أنت متأكد من إغلاق الوردية وبدء وردية جديدة؟\nملاحظة: رصيد العهدة الافتتاحي للدرج سيبقى كما هو للوردية الجديدة.',
-            'تأكيد إغلاق الوردية'
-        );
-        if (!shiftOk) return;
+        if (_isClosingShift) return;
+        const autoDropCfg =
+            window.SafeCore && typeof window.SafeCore.getAutoDropSettings === 'function'
+                ? window.SafeCore.getAutoDropSettings()
+                : { autoDropOnShiftClose: false, autoDropOnDayClose: false, autoDropKeepFloatEnabled: false, autoDropKeepFloat: 0 };
 
-        const closeTime = Date.now();
+        let shiftConfirmMsg = 'هل أنت متأكد من إغلاق الوردية وبدء وردية جديدة؟\nملاحظة: رصيد العهدة الافتتاحي للدرج سيبقى كما هو للوردية الجديدة.';
+        if (autoDropCfg.autoDropOnShiftClose) {
+            const liveDrawerPreview = Number(window.__dashboardData && window.__dashboardData.drawerBalance) || 0;
+            const prevPlan = window.SafeCore
+                ? window.SafeCore.computeAutoDropPlan(liveDrawerPreview, autoDropCfg)
+                : { dropAmount: Math.max(0, liveDrawerPreview), drawerAfter: 0, keepTarget: 0 };
+            if (prevPlan.dropAmount > 0) {
+                if (autoDropCfg.autoDropKeepFloatEnabled && prevPlan.keepTarget > 0) {
+                    shiftConfirmMsg =
+                        'هل أنت متأكد من إغلاق الوردية وبدء وردية جديدة؟\n\n' +
+                        'الترحيل التلقائي للخزينة مفعّل:\n' +
+                        `• سيُرحَّل ${curPlain(prevPlan.dropAmount)} تلقائياً إلى الخزينة الرئيسية.\n` +
+                        `• سيبقى ${curPlain(prevPlan.drawerAfter)} كعهدة ثابتة في الدرج للوردية الجديدة.`;
+                } else {
+                    shiftConfirmMsg =
+                        'هل أنت متأكد من إغلاق الوردية وبدء وردية جديدة؟\n\n' +
+                        'الترحيل التلقائي للخزينة مفعّل:\n' +
+                        `• سيُرحَّل كامل رصيد الدرج (${curPlain(prevPlan.dropAmount)}) تلقائياً إلى الخزينة الرئيسية.\n` +
+                        `• سيبدأ الدرج برصيد ${curPlain(0)} للوردية الجديدة.`;
+                }
+            } else {
+                shiftConfirmMsg =
+                    'هل أنت متأكد من إغلاق الوردية وبدء وردية جديدة؟\n\n' +
+                    'الترحيل التلقائي للخزينة مفعّل (لا يوجد فائض متاح في الدرج فوق العهدة للترحيل حالياً).';
+            }
+        }
+
+        const shiftOk = await window.mcasherConfirm(shiftConfirmMsg, 'تأكيد إغلاق الوردية');
+        if (!shiftOk) return;
+        _isClosingShift = true;
+        try {
 
         // ─── حفظ وقت إغلاق الوردية في قائمة التواريخ — لإعادة بناء التقرير لاحقاً ───
         let zTimestamps = [];
         try { zTimestamps = JSON.parse(localStorage.getItem('z_report_timestamps') || '[]'); } catch(e){}
         const lastZTime = parseInt(localStorage.getItem('last_z_report_time')) || 0;
+        const closeTime = Math.max(Date.now(), lastZTime + 2);
 
         // اجمع بيانات الكاشير والمبيعات للوردية الحالية
         const currentUserConf = localStorage.getItem('currentUser');
         let cashierName = 'موظف';
         if (currentUserConf) { try { const p = JSON.parse(currentUserConf); if (p.username || p.name) cashierName = p.username || p.name; } catch(e){} }
         
-        // احصل على بيانات الوردية الحالية من قاعدة البيانات لحفظها في السجل
+        // احصل على أحدث بيانات الوردية الحالية من قاعدة البيانات لحفظها في السجل
+        if (typeof window._invalidateDbSliceCache === 'function') window._invalidateDbSliceCache();
         const db =
             typeof window.dbReadSlice === 'function'
-                ? await window.dbReadSlice(['orders', 'returns', 'hrExpenses', 'expenses'])
+                ? await window.dbReadSlice(['orders', 'returns', 'hrExpenses', 'expenses', 'drawerTransfers', 'shift_history'])
                 : await window.dbReadArchive();
         const allOrders = db.orders || [];
         const allReturns = db.returns || [];
         const allExpenses = (db.hrExpenses || []).concat(db.expenses || []);
+        const allDrawerTransfers = Array.isArray(db.drawerTransfers) ? db.drawerTransfers : [];
         
         // Filter out returned orders to avoid double counting (they're handled via returns)
         const shiftOrders = allOrders.filter(o => o.status !== 'returned' && (o.timestamp || o.createdAt || 0) >= lastZTime);
@@ -1000,9 +1084,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Returns are only tracked for reporting purposes in the returns field below
         let shiftExp = 0;
         let shiftBankExp = 0;
-        // Separate cash vs bank expenses — external expenses affect neither drawer nor network
+        // Separate cash vs bank expenses — external and main safe expenses affect neither drawer nor network
         shiftExpenses.forEach(e => {
-            if (isExternalExpenseMethod(e.pMethod)) return;
+            if (isExternalExpenseMethod(e.pMethod) || isSafeExpenseMethod(e.pMethod)) return;
             const pm = String(e.pMethod || 'cash').trim();
             if (['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm.toLowerCase())) {
                 shiftBankExp += Number(e.amount) || 0;
@@ -1010,15 +1094,64 @@ document.addEventListener('DOMContentLoaded', async () => {
                 shiftExp += Number(e.amount) || 0;
             }
         });
-        
+
+        const shiftCloseSafeStats = summarizeDrawerSafeMoves(allDrawerTransfers, lastZTime, null);
+        let shiftCloseSafeDrops = shiftCloseSafeStats.drawerToSafe || 0;
+        const shiftCloseSafeTopUps = shiftCloseSafeStats.safeToDrawer || 0;
+
         const currentFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
         const currentNetworkFloat = parseFloat(localStorage.getItem('shift_network_float')) || 0;
-        // ترحيل رصيد الكاش والشبكة كاملاً إلى الوردية التالية دون تصفير.
-        const shiftDrawerBalance = currentFloat + shiftCash - shiftExp;
+        // رصيد الكاش والشبكة قبل الترحيل التلقائي للخزينة
+        let shiftDrawerBalance = currentFloat + shiftCash - shiftExp - shiftCloseSafeDrops + shiftCloseSafeTopUps;
         const shiftNetworkBalance = currentNetworkFloat + shiftNetwork - shiftBankExp;
 
+        // الترحيل التلقائي إلى الخزينة الرئيسية (فقط إذا فعّله المدير في الإعدادات)
+        let autoDropRecord = null;
+        if (autoDropCfg.autoDropOnShiftClose) {
+            const dropPlan = window.SafeCore
+                ? window.SafeCore.computeAutoDropPlan(shiftDrawerBalance, autoDropCfg)
+                : { dropAmount: Math.max(0, Math.round(shiftDrawerBalance * 100) / 100), drawerAfter: 0, keepTarget: 0 };
+            if (dropPlan.dropAmount > 0) {
+                let safeBefore = 0;
+                try {
+                    const safeSlice =
+                        typeof window.dbReadSlice === 'function'
+                            ? await window.dbReadSlice(['orders', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'])
+                            : db;
+                    safeBefore = window.SafeCore ? window.SafeCore.computeSafeBalance(safeSlice) : 0;
+                } catch (_) { safeBefore = 0; }
+
+                const dropTs = closeTime - 1; // يدخل ضمن الوردية المغلقة ولا يُخصم مرة ثانية من الوردية الجديدة
+                const safeAfter = Math.round((safeBefore + dropPlan.dropAmount) * 100) / 100;
+                autoDropRecord = {
+                    id: window.SafeCore ? window.SafeCore.generateTransferId(dropTs) : 'SAFE-' + dropTs,
+                    type: 'drawer_to_safe',
+                    amount: dropPlan.dropAmount,
+                    timestamp: dropTs,
+                    date: window.SafeCore ? window.SafeCore.formatLocalYmd(dropTs) : new Date(dropTs).toISOString().slice(0, 10),
+                    handedBy: cashierName,
+                    receivedBy: 'الخزينة الرئيسية (ترحيل تلقائي — إغلاق وردية)',
+                    drawerBefore: Math.round(shiftDrawerBalance * 100) / 100,
+                    drawerAfter: dropPlan.drawerAfter,
+                    safeBefore,
+                    safeAfter,
+                    note:
+                        autoDropCfg.autoDropKeepFloatEnabled && dropPlan.keepTarget > 0
+                            ? 'ترحيل تلقائي عند إغلاق الوردية مع إبقاء عهدة ' + curPlain(dropPlan.keepTarget)
+                            : 'ترحيل تلقائي لكامل رصيد الدرج عند إغلاق الوردية',
+                    createdBy: cashierName,
+                    autoDropped: true,
+                    autoDropSource: 'shift_close',
+                };
+                if (!Array.isArray(db.drawerTransfers)) db.drawerTransfers = [];
+                db.drawerTransfers.push(autoDropRecord);
+                shiftCloseSafeDrops = Math.round((shiftCloseSafeDrops + dropPlan.dropAmount) * 100) / 100;
+                shiftDrawerBalance = dropPlan.drawerAfter;
+            }
+        }
+
         // حفظ سجل الوردية في قاعدة البيانات (للتاريخ والتقارير المستقبلية)
-        if (!db.shift_history) db.shift_history = [];
+        if (!Array.isArray(db.shift_history)) db.shift_history = [];
         db.shift_history.push({
             id: 'SHIFT-' + closeTime,
             startTime: lastZTime,
@@ -1029,6 +1162,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             networkSales: shiftNetwork,
             totalSales: shiftTotal,
             expenses: shiftExp,
+            safeDrops: shiftCloseSafeDrops,
+            safeTopUps: shiftCloseSafeTopUps,
+            autoDropAmount: autoDropRecord ? autoDropRecord.amount : 0,
+            autoDropVoucherId: autoDropRecord ? autoDropRecord.id : undefined,
             returns: shiftReturns.reduce((sum, r) => sum + (r.amount || 0), 0),
             hungerStationUnpaid: shiftHSUnpaid,
             deliveryBreakdown: shiftDeliveryBreakdown,
@@ -1038,22 +1175,43 @@ document.addEventListener('DOMContentLoaded', async () => {
             ordersCount: shiftOrders.length,
             closedAt: closeTime
         });
-        
-        await window.dbWrite(db);
+
+        const shiftWritePayload = { shift_history: db.shift_history };
+        if (autoDropRecord) shiftWritePayload.drawerTransfers = db.drawerTransfers;
+        const shiftSaved = await window.dbWrite(shiftWritePayload);
+        if (!shiftSaved) {
+            throw new Error('تعذر حفظ سجل إغلاق الوردية في قاعدة البيانات.');
+        }
 
         zTimestamps.push({ startTime: lastZTime || closeTime - 3600000, endTime: closeTime, cashierName });
         localStorage.setItem('z_report_timestamps', JSON.stringify(zTimestamps));
 
-        // Mark current time as start of new shift - carry full drawer balance to next shift
+        // Mark current time as start of new shift - carry remaining drawer balance (or 0/float after auto-drop)
         localStorage.setItem('last_z_report_time', String(closeTime));
-        // حفظ الرصيدين الفعليين كما هما؛ لا يتم تصفيرهما عند إغلاق الوردية.
-        // إذا تجاوزت المصروفات الرصيد يبقى العجز ظاهراً ولا يُمحى تلقائياً.
         localStorage.setItem('shift_cash_float', String(shiftDrawerBalance));
         localStorage.setItem('shift_network_float', String(shiftNetworkBalance));
         try { localStorage.removeItem('_dashboard_kpi_snap'); } catch (e) {}
 
-        alert(`تم إغلاق الوردية بنجاح.\n\nملخص الوردية:\n- المبيعات: ${curPlain(shiftTotal)}\n- دخل الكاش: ${curPlain(shiftCash)}\n- دخل الشبكة: ${curPlain(shiftNetwork)}\n- مصروفات الكاش: ${curPlain(shiftExp)}\n- مصروفات الشبكة: ${curPlain(shiftBankExp)}\n- رصيد الكاش المرحّل: ${curPlain(shiftDrawerBalance)}\n- رصيد الشبكة المرحّل: ${curPlain(shiftNetworkBalance)}\n\nتم الاحتفاظ بالرصيدين للوردية الجديدة.`);
+        // إرسال صورة سند الترحيل التلقائي عبر واتساب قبل إعادة تحميل الصفحة
+        if (autoDropRecord && window.MisterSmartSafeVoucher && typeof window.MisterSmartSafeVoucher.notifyAdminSafeTransfer === 'function') {
+            try { await window.MisterSmartSafeVoucher.notifyAdminSafeTransfer(autoDropRecord); } catch (_) {}
+        }
+
+        const safeAlertLines =
+            (shiftCloseSafeDrops > 0 ? `\n- إجمالي المُرحَّل للخزينة الرئيسية: ${curPlain(shiftCloseSafeDrops)}` : '') +
+            (autoDropRecord ? `\n  (شاملاً ترحيل تلقائي بسند ${autoDropRecord.id}: ${curPlain(autoDropRecord.amount)})` : '') +
+            (shiftCloseSafeTopUps > 0 ? `\n- تغذية الدرج من الخزينة: ${curPlain(shiftCloseSafeTopUps)}` : '');
+        const carryNote = autoDropRecord
+            ? 'تم ترحيل الرصيد تلقائياً إلى الخزينة الرئيسية بنجاح.'
+            : 'تم الاحتفاظ بالرصيدين للوردية الجديدة.';
+        alert(`تم إغلاق الوردية بنجاح.\n\nملخص الوردية:\n- المبيعات: ${curPlain(shiftTotal)}\n- دخل الكاش: ${curPlain(shiftCash)}\n- دخل الشبكة: ${curPlain(shiftNetwork)}\n- مصروفات الكاش: ${curPlain(shiftExp)}\n- مصروفات الشبكة: ${curPlain(shiftBankExp)}${safeAlertLines}\n- رصيد الكاش المرحّل للوردية الجديدة: ${curPlain(shiftDrawerBalance)}\n- رصيد الشبكة المرحّل: ${curPlain(shiftNetworkBalance)}\n\n${carryNote}`);
         window.location.reload();
+        } catch (err) {
+            console.error('confirmCloseShift error:', err);
+            alert('تعذر إغلاق الوردية: ' + (err && err.message ? err.message : String(err)));
+        } finally {
+            _isClosingShift = false;
+        }
     };
 
 
@@ -1163,7 +1321,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const ordersKey = isRetro ? 'orders_all' : 'orders';
         let db =
             typeof window.dbReadSlice === 'function'
-                ? await window.dbReadSlice([ordersKey, 'returns', 'hrExpenses', 'expenses', 'day_closures'])
+                ? await window.dbReadSlice([ordersKey, 'returns', 'hrExpenses', 'expenses', 'day_closures', 'drawerTransfers'])
                 : await window.dbReadArchive();
         if (!db || typeof db !== 'object') {
             throw new Error('صيغة قاعدة البيانات غير صالحة (dbRead لم يرجع كائن).');
@@ -1177,6 +1335,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const hrExpenses = Array.isArray(db?.hrExpenses) ? db.hrExpenses : [];
         const extraExpenses = Array.isArray(db?.expenses) ? db.expenses : [];
         const allHrExpenses = hrExpenses.concat(extraExpenses);
+        const allDrawerTransfers = Array.isArray(db?.drawerTransfers) ? db.drawerTransfers : [];
 
         // Filter only TODAY's data (full day, ignore shift boundaries)
         const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -1205,6 +1364,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const todayOrders   = allOrders.filter(o   => isToday(o.timestamp || o.createdAt || o.dateStr || o.date));
         const todayReturns  = allReturns.filter(r  => isToday(r.timestamp || r.date));
         const todayExpenses = allHrExpenses.filter(e => isToday(e.timestamp || e.date || (e.createdAt)));
+        const todayTransfers = allDrawerTransfers.filter(tr => isToday(tr.timestamp || tr.date));
 
         // ---- بناء قائمة الفترات الزمنية لكل وردية — من قاعدة البيانات الفعلية ----
         let zTimestamps = [];
@@ -1288,6 +1448,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
             exp = sumCashDrawerExpenses(rExpenses);
 
+            const rSafeStats = summarizeDrawerSafeMoves(todayTransfers, range.startTime, range.endTime);
+            const rSafeDrops = rSafeStats.drawerToSafe || 0;
+            const rSafeTopUps = rSafeStats.safeToDrawer || 0;
+
             const floatAmt = range.isCurrent ? shiftFloat : 0;
             const activeOrders = rOrders.filter(o => o.status !== 'returned');
 
@@ -1299,22 +1463,23 @@ document.addEventListener('DOMContentLoaded', async () => {
                 totalTax: tax,
                 totalReturns: ret,
                 totalExpenses: exp,
+                safeDrops: rSafeDrops,
+                safeTopUps: rSafeTopUps,
                 hungerStationUnpaid: hsUnpaid,
                 deliveryBreakdown: sDeliveryBreakdown,
-                // للوردية الحالية فقط: عهدة (تشمل كل الورديات السابقة) + كاش الوردية الحالية - مصروفات
-                // للورديات المغلقة: نعرض فقط مبيعات - مصروفات (بدون عهدة لأنها محفوظة ككرصيد إقفال الوردية)
+                // للوردية الحالية فقط: عهدة + كاش الوردية الحالية - مصروفات - المُرحّل للخزينة + تغذية من الخزينة
                 drawerBalance: range.isCurrent
-                    ? Math.max(0, shiftFloat + cash - exp)
+                    ? Math.max(0, shiftFloat + cash - exp - rSafeDrops + rSafeTopUps)
                     : range.isRetro && range.retroFloat != null
-                        ? Math.max(0, range.retroFloat + cash - exp)  // عهدة مدخلة يدوياً
+                        ? Math.max(0, range.retroFloat + cash - exp - rSafeDrops + rSafeTopUps)  // عهدة مدخلة يدوياً
                         : range.isRetro
-                            ? (cash - exp)  // عهدة غير معروفة — صافي الكاش
-                            : Math.max(0, cash - exp)  // وردية مغلقة عادية
+                            ? (cash - exp - rSafeDrops + rSafeTopUps)  // عهدة غير معروفة — صافي الكاش
+                            : Math.max(0, cash - exp - rSafeDrops + rSafeTopUps)  // وردية مغلقة عادية
             };
         });
 
         // ---- Grand Day Totals ----
-        let dayTotalCash = 0, dayTotalNet = 0, dayTotalTax = 0, dayTotalRet = 0, dayTotalExp = 0, dayTotalOrders = 0, dayTotalHSUnpaid = 0;
+        let dayTotalCash = 0, dayTotalNet = 0, dayTotalTax = 0, dayTotalRet = 0, dayTotalExp = 0, dayTotalOrders = 0, dayTotalHSUnpaid = 0, dayTotalSafeDrops = 0, dayTotalSafeTopUps = 0;
         let dayDeliveryBreakdown = {};
         allDayShifts.forEach(s => {
             dayTotalCash    += s.cashSales    || 0;
@@ -1322,6 +1487,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             dayTotalTax     += s.totalTax     || 0;
             dayTotalRet     += s.totalReturns || 0;
             dayTotalExp     += s.totalExpenses|| 0;
+            dayTotalSafeDrops += s.safeDrops  || 0;
+            dayTotalSafeTopUps += s.safeTopUps|| 0;
             dayTotalOrders  += s.ordersCount  || 0;
             dayTotalHSUnpaid += s.hungerStationUnpaid || 0;
             if (s.deliveryBreakdown) {
@@ -1332,10 +1499,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
         const dayTotalIncome = dayTotalCash + dayTotalNet;
         const dayNetTotal    = dayTotalIncome - dayTotalRet - dayTotalExp;
-        // رصيد الدرج = الوردية الحالية (عهدة + كاش الوردية − مصروفات كاش الوردية) — لا نجمع كل يوم مع العهدة لتجنب الازدواج بعد إغلاق Z
+        const dayAllSafeFallback = summarizeDrawerSafeMoves(todayTransfers, null, null);
+        // رصيد الدرج = الوردية الحالية (عهدة + كاش الوردية − مصروفات كاش الوردية − المُرحّل للخزينة + تغذية من الخزينة)
         const dayDrawerTotal = allDayShifts.length > 0
             ? (allDayShifts[allDayShifts.length - 1].drawerBalance || 0)
-            : (shiftFloat + dayTotalCash - sumCashDrawerExpenses(todayExpenses));
+            : (shiftFloat + dayTotalCash - sumCashDrawerExpenses(todayExpenses) - (dayAllSafeFallback.drawerToSafe || 0) + (dayAllSafeFallback.safeToDrawer || 0));
 
         // Populate summary
         document.getElementById('day-shifts-count').innerText  = allDayShifts.length + ' وردية';
@@ -1346,6 +1514,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('day-total-tax').innerText     = curPlain(dayTotalTax);
         document.getElementById('day-total-returns').innerText = curPlain(dayTotalRet);
         document.getElementById('day-total-expenses').innerText= curPlain(dayTotalExp);
+        if (document.getElementById('day-total-safe-drops')) document.getElementById('day-total-safe-drops').innerText = curPlain(dayTotalSafeDrops);
+        if (document.getElementById('day-total-safe-topups')) document.getElementById('day-total-safe-topups').innerText = curPlain(dayTotalSafeTopUps);
+        if (document.getElementById('day-safe-drop-row')) document.getElementById('day-safe-drop-row').style.display = dayTotalSafeDrops > 0 ? 'flex' : 'none';
+        if (document.getElementById('day-safe-topup-row')) document.getElementById('day-safe-topup-row').style.display = dayTotalSafeTopUps > 0 ? 'flex' : 'none';
         document.getElementById('day-total-sales').innerText   = curPlain(dayTotalIncome);
         const hsUnpaidEl = document.getElementById('day-total-hs-unpaid');
         if (hsUnpaidEl) hsUnpaidEl.innerText = curPlain(dayTotalHSUnpaid);
@@ -1409,13 +1581,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <div class="receipt-row"><span>إجمالي الدخل:</span><span style="font-weight:800;">${curPlain(parseFloat(sIncome)||0)}</span></div>
                     <div class="receipt-row"><span>المرتجعات:</span><span style="color:#c00;">${curPlain(s.totalReturns||0)}</span></div>
                     <div class="receipt-row"><span>المصروفات:</span><span style="color:#c00;">${curPlain(s.totalExpenses||0)}</span></div>
+                    ${(s.safeDrops > 0) ? `<div class="receipt-row"><span>المُرحَّل للخزينة:</span><span style="color:#059669; font-weight:700;">${curPlain(s.safeDrops)}</span></div>` : ''}
+                    ${(s.safeTopUps > 0) ? `<div class="receipt-row"><span>تغذية من الخزينة:</span><span style="color:#2563eb; font-weight:700;">${curPlain(s.safeTopUps)}</span></div>` : ''}
                     <div class="receipt-row"><span>رصيد الدرج:</span><span style="font-weight:800; color:#047857;">${curPlain(s.drawerBalance||0)}</span></div>
                 </div>
             `);
         });
 
         // Store snapshot for confirmCloseDay and PDF export
-        window.__dayCloseSnapshot = { allDayShifts, dayTotalCash, dayTotalNet, dayTotalTax, dayTotalRet, dayTotalExp, dayTotalIncome, dayNetTotal, dayDrawerTotal, dayTotalOrders, dayDate: todayStr, closedAt: now.getTime(), dayTotalHSUnpaid, dayDeliveryBreakdown, shiftCashFloat: shiftFloat, isRetro, managerName, timeStr };
+        window.__dayCloseSnapshot = { allDayShifts, dayTotalCash, dayTotalNet, dayTotalTax, dayTotalRet, dayTotalExp, dayTotalSafeDrops, dayTotalSafeTopUps, dayTotalIncome, dayNetTotal, dayDrawerTotal, dayTotalOrders, dayDate: todayStr, closedAt: now.getTime(), dayTotalHSUnpaid, dayDeliveryBreakdown, shiftCashFloat: shiftFloat, isRetro, managerName, timeStr };
 
         window.openModalLayer(modal);
         } catch (error) {
@@ -1464,6 +1638,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 totalTax: snap.dayTotalTax || 0,
                 totalReturns: snap.dayTotalRet || 0,
                 totalExpenses: snap.dayTotalExp || 0,
+                totalSafeDrops: snap.dayTotalSafeDrops || 0,
+                totalSafeTopUps: snap.dayTotalSafeTopUps || 0,
                 totalDelivery: snap.dayTotalHSUnpaid || 0,
                 deliveryBreakdown: snap.dayDeliveryBreakdown || {},
                 drawerTotal: snap.dayDrawerTotal || 0,
@@ -1481,10 +1657,48 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.confirmCloseDay = async function() {
         const snap = window.__dayCloseSnapshot || {};
         const isRetro = snap.isRetro === true;
-        
-        const confirmMsg = isRetro 
-            ? 'هل أنت متأكد من أداء "إقفال استدراكي" لهذا اليوم السابق؟\nسيتم حفظ السجل ولن يؤثر على عهدة اليوم الحالي.'
-            : 'هل أنت متأكد من إقفال اليوم بالكامل؟\nسيتم حفظ السجل، طباعة التقرير، والانتقال لليوم الجديد.\nملاحظة: رصيد العهدة الافتتاحي للدرج سيبقى كما هو.';
+        const autoDropCfg =
+            window.SafeCore && typeof window.SafeCore.getAutoDropSettings === 'function'
+                ? window.SafeCore.getAutoDropSettings()
+                : { autoDropOnShiftClose: false, autoDropOnDayClose: false, autoDropKeepFloatEnabled: false, autoDropKeepFloat: 0 };
+
+        const rawDrawerBeforeDayClose = (snap.dayDrawerTotal != null && !isNaN(snap.dayDrawerTotal))
+            ? Number(snap.dayDrawerTotal)
+            : (() => {
+                const shifts = snap.allDayShifts || [];
+                if (shifts.length) return Number(shifts[shifts.length - 1].drawerBalance) || 0;
+                return parseFloat(localStorage.getItem('shift_cash_float')) || 0;
+            })();
+
+        let confirmMsg;
+        if (isRetro) {
+            confirmMsg = 'هل أنت متأكد من أداء "إقفال استدراكي" لهذا اليوم السابق؟\nسيتم حفظ السجل ولن يؤثر على عهدة اليوم الحالي.';
+        } else if (autoDropCfg.autoDropOnDayClose) {
+            const previewDayPlan = window.SafeCore
+                ? window.SafeCore.computeAutoDropPlan(rawDrawerBeforeDayClose, autoDropCfg)
+                : { dropAmount: Math.max(0, rawDrawerBeforeDayClose), drawerAfter: 0, keepTarget: 0 };
+            if (previewDayPlan.dropAmount > 0) {
+                if (autoDropCfg.autoDropKeepFloatEnabled && previewDayPlan.keepTarget > 0) {
+                    confirmMsg =
+                        'هل أنت متأكد من إقفال اليوم بالكامل؟\nسيتم حفظ السجل، طباعة التقرير، والانتقال لليوم الجديد.\n\n' +
+                        'الترحيل التلقائي للخزينة مفعّل:\n' +
+                        `• سيُرحَّل ${curPlain(previewDayPlan.dropAmount)} تلقائياً إلى الخزينة الرئيسية.\n` +
+                        `• سيبقى ${curPlain(previewDayPlan.drawerAfter)} كعهدة ثابتة في الدرج لليوم الجديد.`;
+                } else {
+                    confirmMsg =
+                        'هل أنت متأكد من إقفال اليوم بالكامل؟\nسيتم حفظ السجل، طباعة التقرير، والانتقال لليوم الجديد.\n\n' +
+                        'الترحيل التلقائي للخزينة مفعّل:\n' +
+                        `• سيُرحَّل كامل رصيد الدرج (${curPlain(previewDayPlan.dropAmount)}) تلقائياً إلى الخزينة الرئيسية.\n` +
+                        `• سيبدأ اليوم الجديد برصيد درج ${curPlain(0)}.`;
+                }
+            } else {
+                confirmMsg =
+                    'هل أنت متأكد من إقفال اليوم بالكامل؟\nسيتم حفظ السجل، طباعة التقرير، والانتقال لليوم الجديد.\n\n' +
+                    'الترحيل التلقائي للخزينة مفعّل (لا يوجد فائض متبقٍ في الدرج للترحيل حالياً).';
+            }
+        } else {
+            confirmMsg = 'هل أنت متأكد من إقفال اليوم بالكامل؟\nسيتم حفظ السجل، طباعة التقرير، والانتقال لليوم الجديد.\nملاحظة: رصيد العهدة الافتتاحي للدرج سيبقى كما هو.';
+        }
             
         const dayOk = await window.mcasherConfirm(confirmMsg, 'تأكيد إقفال اليوم');
         if (!dayOk) return;
@@ -1511,9 +1725,91 @@ document.addEventListener('DOMContentLoaded', async () => {
                 try { const p = JSON.parse(currentUserConf); if (p.username || p.name) managerName = p.username || p.name; } catch (e) {}
             }
 
-            const closedAt = snap.closedAt || Date.now();
+            const lastZForDay = parseInt(localStorage.getItem('last_z_report_time')) || 0;
+            const closedAt = isRetro
+                ? (snap.closedAt || Date.now())
+                : Math.max(snap.closedAt || Date.now(), lastZForDay + 2);
             const closureId = 'DAY-' + closedAt;
-            const shiftDetails = snap.allDayShifts || [];
+            const shiftDetails = Array.isArray(snap.allDayShifts)
+                ? snap.allDayShifts.map((s) => ({ ...s }))
+                : [];
+
+            let finalTotalSafeDrops = Number(snap.dayTotalSafeDrops) || 0;
+            let finalDrawerTotal = (snap.dayDrawerTotal != null && !isNaN(snap.dayDrawerTotal))
+                ? Number(snap.dayDrawerTotal)
+                : 0;
+            let dayAutoDropRecord = null;
+
+            // الترحيل التلقائي للخزينة الرئيسية عند إقفال اليوم العادي (غير الاستدراكي) إذا كان مفعّلاً في الإعدادات
+            if (!isRetro && autoDropCfg.autoDropOnDayClose) {
+                const dayDropPlan = window.SafeCore
+                    ? window.SafeCore.computeAutoDropPlan(rawDrawerBeforeDayClose, autoDropCfg)
+                    : { dropAmount: Math.max(0, Math.round(rawDrawerBeforeDayClose * 100) / 100), drawerAfter: 0, keepTarget: 0 };
+                if (dayDropPlan.dropAmount > 0) {
+                    if (typeof window._invalidateDbSliceCache === 'function') window._invalidateDbSliceCache();
+                    let safeBefore = 0;
+                    let existingTransfers = [];
+                    try {
+                        const safeSlice =
+                            typeof window.dbReadSlice === 'function'
+                                ? await window.dbReadSlice(['orders', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'])
+                                : await window.dbReadArchive();
+                        existingTransfers = Array.isArray(safeSlice.drawerTransfers) ? safeSlice.drawerTransfers : [];
+                        safeBefore = window.SafeCore ? window.SafeCore.computeSafeBalance(safeSlice) : 0;
+                    } catch (_) {
+                        safeBefore = 0;
+                        existingTransfers = [];
+                    }
+
+                    const dropTs = closedAt - 1; // يدخل ضمن اليوم المقفل ولا يُخصم مرة ثانية من اليوم الجديد
+                    const safeAfter = Math.round((safeBefore + dayDropPlan.dropAmount) * 100) / 100;
+                    dayAutoDropRecord = {
+                        id: window.SafeCore ? window.SafeCore.generateTransferId(dropTs) : 'SAFE-' + dropTs,
+                        type: 'drawer_to_safe',
+                        amount: dayDropPlan.dropAmount,
+                        timestamp: dropTs,
+                        date: window.SafeCore ? window.SafeCore.formatLocalYmd(dropTs) : new Date(dropTs).toISOString().slice(0, 10),
+                        handedBy: managerName,
+                        receivedBy: 'الخزينة الرئيسية (ترحيل تلقائي — إقفال يوم)',
+                        drawerBefore: Math.round(rawDrawerBeforeDayClose * 100) / 100,
+                        drawerAfter: dayDropPlan.drawerAfter,
+                        safeBefore,
+                        safeAfter,
+                        note:
+                            autoDropCfg.autoDropKeepFloatEnabled && dayDropPlan.keepTarget > 0
+                                ? 'ترحيل تلقائي عند إقفال اليوم مع إبقاء عهدة ' + curPlain(dayDropPlan.keepTarget)
+                                : 'ترحيل تلقائي لكامل رصيد الدرج عند إقفال اليوم',
+                        createdBy: managerName,
+                        autoDropped: true,
+                        autoDropSource: 'day_close',
+                    };
+                    existingTransfers.push(dayAutoDropRecord);
+                    const dropSaved = await window.dbWrite({ drawerTransfers: existingTransfers });
+                    if (!dropSaved) {
+                        throw new Error('تعذر حفظ سند الترحيل التلقائي للخزينة في قاعدة البيانات.');
+                    }
+
+                    finalTotalSafeDrops = Math.round((finalTotalSafeDrops + dayDropPlan.dropAmount) * 100) / 100;
+                    finalDrawerTotal = dayDropPlan.drawerAfter;
+                    if (shiftDetails.length > 0) {
+                        const lastSh = shiftDetails[shiftDetails.length - 1];
+                        lastSh.safeDrops = Math.round(((Number(lastSh.safeDrops) || 0) + dayDropPlan.dropAmount) * 100) / 100;
+                        lastSh.drawerBalance = dayDropPlan.drawerAfter;
+                    }
+
+                    // تحديث أرقام نافذة الإقفال قبل الطباعة الحرارية لتتطابق مع الترحيل التلقائي
+                    if (document.getElementById('day-total-safe-drops')) {
+                        document.getElementById('day-total-safe-drops').innerText = curPlain(finalTotalSafeDrops);
+                    }
+                    if (document.getElementById('day-safe-drop-row')) {
+                        document.getElementById('day-safe-drop-row').style.display = finalTotalSafeDrops > 0 ? 'flex' : 'none';
+                    }
+                    if (document.getElementById('day-drawer-total')) {
+                        document.getElementById('day-drawer-total').innerText = curPlain(finalDrawerTotal);
+                    }
+                }
+            }
+
             const closureRecord = {
                 id: closureId,
                 date: snap.dayDate,
@@ -1527,12 +1823,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 totalTax: snap.dayTotalTax || 0,
                 totalReturns: snap.dayTotalRet || 0,
                 totalExpenses: snap.dayTotalExp || 0,
+                totalSafeDrops: finalTotalSafeDrops,
+                totalSafeTopUps: snap.dayTotalSafeTopUps || 0,
+                autoDropAmount: dayAutoDropRecord ? dayAutoDropRecord.amount : 0,
+                autoDropVoucherId: dayAutoDropRecord ? dayAutoDropRecord.id : undefined,
                 netTotal: snap.dayNetTotal || 0,
                 hungerStationUnpaid: snap.dayTotalHSUnpaid || 0,
                 deliveryBreakdown: snap.dayDeliveryBreakdown || {},
-                drawerTotal: (snap.dayDrawerTotal != null && !isNaN(snap.dayDrawerTotal))
-                    ? Number(snap.dayDrawerTotal)
-                    : 0
+                drawerTotal: finalDrawerTotal
             };
 
             let dayHistory = [];
@@ -1568,14 +1866,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             // If it is a retroactive close, DO NOT mess with the current live float or Z-report time
             if (!isRetro) {
-                // حفظ رصيد الدرج الحقيقي في نهاية اليوم (عهدة + كاش اليوم - مصروفات كاش اليوم)
-                const drawerToKeep = (snap.dayDrawerTotal != null && !isNaN(snap.dayDrawerTotal))
-                    ? Math.max(0, Number(snap.dayDrawerTotal))
-                    : (() => {
-                        const shifts = snap.allDayShifts || [];
-                        if (shifts.length) return Math.max(0, Number(shifts[shifts.length - 1].drawerBalance) || 0);
-                        return Math.max(0, parseFloat(localStorage.getItem('shift_cash_float')) || 0);
-                    })();
+                // حفظ رصيد الدرج الحقيقي في نهاية اليوم (أو الرصيد المتبقي بعد الترحيل التلقائي للخزينة)
+                const drawerToKeep = Math.max(0, Number(finalDrawerTotal) || 0);
 
                 localStorage.setItem('shift_cash_float', String(drawerToKeep));
                 localStorage.setItem('last_z_report_time', String(closedAt));
@@ -1593,9 +1885,21 @@ document.addEventListener('DOMContentLoaded', async () => {
                 await window.printDayReport();
             }
 
+            // إرسال صورة سند الترحيل التلقائي عبر واتساب قبل إعادة تحميل الصفحة
+            if (dayAutoDropRecord && window.MisterSmartSafeVoucher && typeof window.MisterSmartSafeVoucher.notifyAdminSafeTransfer === 'function') {
+                try { await window.MisterSmartSafeVoucher.notifyAdminSafeTransfer(dayAutoDropRecord); } catch (_) {}
+            }
+
+            const dayDropSummaryLine = dayAutoDropRecord
+                ? `\n- ترحيل تلقائي للخزينة (${dayAutoDropRecord.id}): ${curPlain(dayAutoDropRecord.amount)}\n- رصيد الدرج لليوم الجديد: ${curPlain(finalDrawerTotal)}`
+                : '';
+            const dayCarryNote = dayAutoDropRecord
+                ? 'تم ترحيل الرصيد تلقائياً إلى الخزينة الرئيسية بنجاح.'
+                : 'سيتم الاحتفاظ بالعهدة الأصلية للوردية/اليوم الجديد.';
+
             const successMsg = isRetro 
                 ? `تم الإقفال الاستدراكي لليوم السابق (${snap.dayDate}) بنجاح.\n\nلم يتم تغيير عهدة أو حسابات اليوم الحالي.`
-                : `تم إقفال اليوم بالكامل بنجاح.\n\nملخص اليوم:\n- الطلبات: ${snap.dayTotalOrders || 0}\n- المبيعات: ${curPlain(snap.dayTotalIncome || 0)}\n- المصروفات: ${curPlain(snap.dayTotalExp || 0)}\n\nسيتم الاحتفاظ بالعهدة الأصلية للوردية/اليوم الجديد.`;
+                : `تم إقفال اليوم بالكامل بنجاح.\n\nملخص اليوم:\n- الطلبات: ${snap.dayTotalOrders || 0}\n- المبيعات: ${curPlain(snap.dayTotalIncome || 0)}\n- المصروفات: ${curPlain(snap.dayTotalExp || 0)}${dayDropSummaryLine}\n\n${dayCarryNote}`;
             
             if (typeof window.mcasherAlert === 'function') {
                 await window.mcasherAlert(successMsg, 'تم إقفال اليوم');
@@ -1670,6 +1974,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         const totalTax = document.getElementById('day-total-tax')?.innerText || curPlain(0);
         const totalReturns = document.getElementById('day-total-returns')?.innerText || curPlain(0);
         const totalExpenses = document.getElementById('day-total-expenses')?.innerText || curPlain(0);
+        const dayDropRowVisible = document.getElementById('day-safe-drop-row')?.style.display !== 'none';
+        const dayTopRowVisible = document.getElementById('day-safe-topup-row')?.style.display !== 'none';
+        const totalSafeDropsPrint = document.getElementById('day-total-safe-drops')?.innerText || '';
+        const totalSafeTopUpsPrint = document.getElementById('day-total-safe-topups')?.innerText || '';
         const totalSales = document.getElementById('day-total-sales')?.innerText || curPlain(0);
         
         // Read delivery breakdown from container
@@ -1958,6 +2266,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <tr><td>الضريبة</td><td>${totalTax}</td></tr>
                 <tr><td>المرتجعات</td><td style="color:#c00;">${totalReturns}</td></tr>
                 <tr><td>المصروفات</td><td style="color:#c00;">${totalExpenses}</td></tr>
+                ${dayDropRowVisible ? `<tr><td>المُرحَّل للخزينة</td><td>${totalSafeDropsPrint}</td></tr>` : ''}
+                ${dayTopRowVisible ? `<tr><td>تغذية من الخزينة</td><td>${totalSafeTopUpsPrint}</td></tr>` : ''}
             </tbody>
         </table>
         
@@ -2059,6 +2369,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         const tax = document.getElementById('shift-tax')?.innerText || curPlain(0);
         const returns = document.getElementById('shift-returns')?.innerText || curPlain(0);
         const expenses = document.getElementById('shift-expenses')?.innerText || curPlain(0);
+        const shiftDropVisible = document.getElementById('shift-safe-drop-row')?.style.display !== 'none';
+        const shiftTopVisible = document.getElementById('shift-safe-topup-row')?.style.display !== 'none';
+        const shiftDropsTxt = document.getElementById('shift-safe-drops')?.innerText || '';
+        const shiftTopUpsTxt = document.getElementById('shift-safe-topups')?.innerText || '';
         const drawer = document.getElementById('shift-drawer')?.innerText || curPlain(0);
         const grandTotal = document.getElementById('shift-grand-total')?.innerText || curPlain(0);
 
@@ -2325,6 +2639,8 @@ ${deliveryPrintRows}
             <tbody>
                 <tr><td>المرتجعات</td><td style="color:#c00;">${returns}</td></tr>
                 <tr><td>المصروفات</td><td style="color:#c00;">${expenses}</td></tr>
+                ${shiftDropVisible ? `<tr><td>المُرحَّل للخزينة</td><td>${shiftDropsTxt}</td></tr>` : ''}
+                ${shiftTopVisible ? `<tr><td>تغذية من الخزينة</td><td>${shiftTopUpsTxt}</td></tr>` : ''}
                 <tr class="row-strong"><td>رصيد الدرج</td><td>${drawer}</td></tr>
             </tbody>
         </table>
@@ -2360,5 +2676,346 @@ ${deliveryPrintRows}
         }
     };
 
+    // =============================================
+    // SAFE DROP MODAL (ترحيل أموال الدرج إلى الخزينة الرئيسية)
+    // =============================================
+    const _sdState = {
+        mode: 'amount', // 'amount' | 'keep_float'
+        drawerNow: 0,
+        safeNow: 0,
+        canViewSafe: true,
+        saving: false,
+        lastRecord: null,
+        openedFromShift: false,
+    };
+
+    function _sdShowError(msg) {
+        const el = document.getElementById('sd-error-msg');
+        if (!el) return;
+        if (!msg) {
+            el.style.display = 'none';
+            el.textContent = '';
+        } else {
+            el.textContent = msg;
+            el.style.display = 'block';
+        }
+    }
+
+    function _sdReadDenominations() {
+        const map = {};
+        let total = 0;
+        let hasAny = false;
+        document.querySelectorAll('#safeDropModal .sd-denom-in').forEach((inp) => {
+            const denom = Number(inp.dataset.denom) || 0;
+            const qty = Math.max(0, Math.floor(Number(inp.value) || 0));
+            if (denom > 0 && qty > 0) {
+                map[denom] = qty;
+                total += denom * qty;
+                hasAny = true;
+            }
+        });
+        return { map: hasAny ? map : null, total };
+    }
+
+    function _sdComputeDropAmount() {
+        const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+        if (_sdState.mode === 'keep_float') {
+            const keepVal = Math.max(0, Number(document.getElementById('sd-keep-input')?.value) || 0);
+            return Math.max(0, round2(_sdState.drawerNow - keepVal));
+        }
+        return Math.max(0, round2(Number(document.getElementById('sd-amount-input')?.value) || 0));
+    }
+
+    window.recalcSafeDropPreview = function () {
+        const dropAmt = _sdComputeDropAmount();
+        const drawerAfter = Math.round((_sdState.drawerNow - dropAmt) * 100) / 100;
+        const safeAfter = Math.round((_sdState.safeNow + dropAmt) * 100) / 100;
+
+        const elDrop = document.getElementById('sd-prev-drop');
+        const elDrawerAfter = document.getElementById('sd-prev-drawer-after');
+        const elSafeAfter = document.getElementById('sd-prev-safe-after');
+        if (elDrop) elDrop.textContent = curPlain(dropAmt);
+        if (elDrawerAfter) {
+            elDrawerAfter.textContent = curPlain(drawerAfter);
+            elDrawerAfter.style.color = drawerAfter < 0 ? '#ef4444' : '';
+        }
+        if (elSafeAfter) elSafeAfter.textContent = curPlain(safeAfter);
+
+        _sdShowError('');
+        if (dropAmt > _sdState.drawerNow + 0.009) {
+            _sdShowError('المبلغ المدخل أكبر من رصيد الدرج المتاح حالياً (' + curPlain(_sdState.drawerNow) + ').');
+        }
+    };
+
+    window.setSafeDropMode = function (mode) {
+        _sdState.mode = mode === 'keep_float' ? 'keep_float' : 'amount';
+        document.getElementById('sd-tab-amount')?.classList.toggle('active', _sdState.mode === 'amount');
+        document.getElementById('sd-tab-keep')?.classList.toggle('active', _sdState.mode === 'keep_float');
+        const boxAmt = document.getElementById('sd-box-amount');
+        const boxKeep = document.getElementById('sd-box-keep');
+        if (boxAmt) boxAmt.style.display = _sdState.mode === 'amount' ? 'block' : 'none';
+        if (boxKeep) boxKeep.style.display = _sdState.mode === 'keep_float' ? 'block' : 'none';
+        window.recalcSafeDropPreview();
+    };
+
+    window.fillSafeDropFraction = function (ratio) {
+        window.setSafeDropMode('amount');
+        const val = Math.max(0, Math.floor((_sdState.drawerNow * ratio) * 100) / 100);
+        const inp = document.getElementById('sd-amount-input');
+        if (inp) inp.value = val > 0 ? val.toFixed(2) : '';
+        window.recalcSafeDropPreview();
+    };
+
+    window.setSafeKeepFloat = function (keepAmt) {
+        window.setSafeDropMode('keep_float');
+        const inp = document.getElementById('sd-keep-input');
+        if (inp) inp.value = String(keepAmt);
+        window.recalcSafeDropPreview();
+    };
+
+    window.toggleSafeDenomBox = function () {
+        const body = document.getElementById('sd-denom-body');
+        const caret = document.getElementById('sd-denom-caret');
+        if (!body) return;
+        const open = body.style.display === 'none';
+        body.style.display = open ? 'block' : 'none';
+        if (caret) caret.style.transform = open ? 'rotate(180deg)' : '';
+    };
+
+    window.recalcSafeDenom = function () {
+        const { total } = _sdReadDenominations();
+        const totEl = document.getElementById('sd-denom-total');
+        const varEl = document.getElementById('sd-denom-variance');
+        if (totEl) totEl.textContent = curPlain(total);
+        if (varEl) {
+            if (total <= 0) {
+                varEl.style.display = 'none';
+            } else {
+                const diff = Math.round((total - _sdState.drawerNow) * 100) / 100;
+                varEl.style.display = 'inline-block';
+                if (Math.abs(diff) < 0.01) {
+                    varEl.className = 'sd-variance-badge sd-variance-ok';
+                    varEl.textContent = 'متطابق مع الدرج ✓';
+                } else if (diff < 0) {
+                    varEl.className = 'sd-variance-badge sd-variance-short';
+                    varEl.textContent = 'أقل من الدرج بـ ' + curPlain(Math.abs(diff));
+                } else {
+                    varEl.className = 'sd-variance-badge sd-variance-over';
+                    varEl.textContent = 'زيادة عن الدرج بـ ' + curPlain(diff);
+                }
+            }
+        }
+    };
+
+    window.resetSafeDenom = function () {
+        document.querySelectorAll('#safeDropModal .sd-denom-in').forEach((inp) => { inp.value = ''; });
+        window.recalcSafeDenom();
+    };
+
+    window.applySafeDenomToAmount = function () {
+        const { total } = _sdReadDenominations();
+        if (total <= 0) {
+            _sdShowError('أدخل عدد الأوراق النقدية أولاً في حاسبة الجرد.');
+            return;
+        }
+        window.setSafeDropMode('amount');
+        const inp = document.getElementById('sd-amount-input');
+        if (inp) inp.value = total.toFixed(2);
+        window.recalcSafeDropPreview();
+    };
+
+    window.openSafeDropModal = async function (fromShift = false) {
+        if (typeof window.mcHasPerm === 'function' && !window.mcHasPerm('drawer_drop')) {
+            if (typeof window.mcasherAlert === 'function') {
+                await window.mcasherAlert('لا تملك صلاحية ترحيل أموال الدرج إلى الخزينة. يرجى مراجعة المدير.', 'صلاحية مطلوبة');
+            } else {
+                alert('لا تملك صلاحية ترحيل أموال الدرج إلى الخزينة.');
+            }
+            return;
+        }
+        const modal = document.getElementById('safeDropModal');
+        if (!modal) return;
+
+        _sdState.openedFromShift = !!fromShift;
+        _sdState.lastRecord = null;
+        _sdState.saving = false;
+        _sdState.canViewSafe = typeof window.mcHasPerm !== 'function' || window.mcHasPerm('safe_view');
+
+        // جلب أحدث رصيد درج وخزينة لحظياً من قاعدة البيانات
+        await loadDashboardData(currentDashboardPeriod);
+        _sdState.drawerNow = Math.round(((window.__dashboardData && window.__dashboardData.drawerBalance) || 0) * 100) / 100;
+
+        try {
+            const fullSlice = await window.dbReadSlice([
+                'orders', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'
+            ]);
+            _sdState.safeNow = window.SafeCore ? window.SafeCore.computeSafeBalance(fullSlice) : 0;
+        } catch (_) {
+            _sdState.safeNow = 0;
+        }
+
+        const drawerEl = document.getElementById('sd-drawer-now');
+        const safeEl = document.getElementById('sd-safe-now');
+        const safeStatWrap = document.getElementById('sd-safe-stat-wrap');
+        const prevSafeWrap = document.getElementById('sd-prev-safe-wrap');
+        if (drawerEl) drawerEl.textContent = curPlain(_sdState.drawerNow);
+        if (safeEl) safeEl.textContent = curPlain(_sdState.safeNow);
+        if (safeStatWrap) safeStatWrap.style.display = _sdState.canViewSafe ? '' : 'none';
+        if (prevSafeWrap) prevSafeWrap.style.display = _sdState.canViewSafe ? '' : 'none';
+
+        // تعبئة المسلّم والمستلم افتراضياً
+        let currentName = 'الكاشير';
+        try {
+            const u = JSON.parse(localStorage.getItem('currentUser') || '{}');
+            currentName = u.name || u.username || 'الكاشير';
+        } catch (_) {}
+        const handedEl = document.getElementById('sd-handed-by');
+        const recvEl = document.getElementById('sd-received-by');
+        const noteEl = document.getElementById('sd-note');
+        const amtEl = document.getElementById('sd-amount-input');
+        if (handedEl) handedEl.value = currentName;
+        if (recvEl) recvEl.value = 'المدير / أمين الخزينة';
+        if (noteEl) noteEl.value = '';
+        if (amtEl) amtEl.value = '';
+        window.resetSafeDenom();
+        const denomBody = document.getElementById('sd-denom-body');
+        if (denomBody) denomBody.style.display = 'none';
+
+        // إظهار شاشة النموذج وإخفاء شاشة النجاح
+        document.getElementById('safe-drop-form-view').style.display = 'block';
+        document.getElementById('safe-drop-success-view').style.display = 'none';
+        document.getElementById('sd-actions-form').style.display = 'flex';
+        document.getElementById('sd-actions-success').style.display = 'none';
+        _sdShowError('');
+
+        window.setSafeDropMode('amount');
+        window.openModalLayer(modal, '#sd-amount-input');
+    };
+
+    window.openSafeDropFromShift = function () {
+        window.closeShiftReport();
+        setTimeout(() => { window.openSafeDropModal(true); }, 80);
+    };
+
+    window.closeSafeDropModal = function (reopenShiftIfNeeded = false) {
+        const modal = document.getElementById('safeDropModal');
+        if (modal) window.closeModalLayer(modal);
+        if (reopenShiftIfNeeded && _sdState.openedFromShift) {
+            setTimeout(() => { window.openShiftReport(); }, 120);
+        }
+    };
+
+    window.submitSafeDrop = async function () {
+        if (_sdState.saving) return;
+        if (typeof window.mcHasPerm === 'function' && !window.mcHasPerm('drawer_drop')) {
+            _sdShowError('لا تملك صلاحية ترحيل أموال الدرج.');
+            return;
+        }
+        const dropAmt = _sdComputeDropAmount();
+        const validation = window.SafeCore
+            ? window.SafeCore.validateTransferInput({
+                  type: 'drawer_to_safe',
+                  amount: dropAmt,
+                  drawerBalance: _sdState.drawerNow,
+              })
+            : { ok: dropAmt > 0 && dropAmt <= _sdState.drawerNow + 0.009, error: 'يرجى التحقق من المبلغ المدخل.' };
+
+        if (!validation.ok) {
+            _sdShowError(validation.error || 'المبلغ غير صالح.');
+            return;
+        }
+
+        const handedBy = (document.getElementById('sd-handed-by')?.value || '').trim() || 'الكاشير';
+        const receivedBy = (document.getElementById('sd-received-by')?.value || '').trim() || 'الإدارة / الخزينة الرئيسية';
+        let note = (document.getElementById('sd-note')?.value || '').trim();
+        if (!note && _sdState.mode === 'keep_float') {
+            const keepVal = Math.max(0, Number(document.getElementById('sd-keep-input')?.value) || 0);
+            note = 'ترحيل فائض الدرج للخزينة مع إبقاء عهدة ' + curPlain(keepVal);
+        }
+        if (!note) note = 'توريد نقدي من درج الكاشير إلى الخزينة الرئيسية';
+
+        const btn = document.getElementById('sd-submit-btn');
+        _sdState.saving = true;
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="ph ph-spinner ph-spin"></i> جاري اعتماد الترحيل...';
+        }
+
+        try {
+            const nowTs = Date.now();
+            const { map: denomMap } = _sdReadDenominations();
+            let createdBy = handedBy;
+            try {
+                const u = JSON.parse(localStorage.getItem('currentUser') || '{}');
+                createdBy = u.name || u.username || handedBy;
+            } catch (_) {}
+
+            const drawerAfter = Math.round((_sdState.drawerNow - dropAmt) * 100) / 100;
+            const safeAfter = Math.round((_sdState.safeNow + dropAmt) * 100) / 100;
+
+            const record = {
+                id: window.SafeCore ? window.SafeCore.generateTransferId(nowTs) : 'SAFE-' + nowTs,
+                type: 'drawer_to_safe',
+                amount: dropAmt,
+                timestamp: nowTs,
+                date: window.SafeCore ? window.SafeCore.formatLocalYmd(nowTs) : new Date(nowTs).toISOString().slice(0, 10),
+                handedBy,
+                receivedBy,
+                drawerBefore: _sdState.drawerNow,
+                drawerAfter,
+                safeBefore: _sdState.safeNow,
+                safeAfter,
+                denominations: denomMap || undefined,
+                note,
+                createdBy,
+            };
+
+            const dbSlice = await window.dbReadSlice(['drawerTransfers']);
+            if (!Array.isArray(dbSlice.drawerTransfers)) dbSlice.drawerTransfers = [];
+            dbSlice.drawerTransfers.push(record);
+            const ok = await window.dbWrite({ drawerTransfers: dbSlice.drawerTransfers });
+            if (!ok) throw new Error('تعذر حفظ سند الترحيل في قاعدة البيانات.');
+
+            _sdState.lastRecord = record;
+
+            // إرسال إشعار واتساب اختياري للإدارة (غير معطّل)
+            if (window.MisterSmartSafeVoucher && typeof window.MisterSmartSafeVoucher.notifyAdminSafeTransfer === 'function') {
+                setTimeout(() => window.MisterSmartSafeVoucher.notifyAdminSafeTransfer(record), 250);
+            }
+
+            // تحديث بيانات لوحة القيادة فوراً
+            await loadDashboardData(currentDashboardPeriod);
+
+            // عرض شاشة النجاح وطباعة السند
+            document.getElementById('sd-success-id').textContent = record.id;
+            document.getElementById('sd-success-amt').textContent = curPlain(record.amount);
+            document.getElementById('sd-success-drawer').textContent = curPlain(record.drawerAfter);
+            document.getElementById('sd-success-meta').textContent = `المسلّم: ${record.handedBy}  ←  المستلم: ${record.receivedBy}`;
+
+            document.getElementById('safe-drop-form-view').style.display = 'none';
+            document.getElementById('safe-drop-success-view').style.display = 'block';
+            document.getElementById('sd-actions-form').style.display = 'none';
+            document.getElementById('sd-actions-success').style.display = 'flex';
+        } catch (err) {
+            console.error('[SafeDrop] submit error:', err);
+            _sdShowError(err && err.message ? err.message : 'حدث خطأ أثناء حفظ عملية الترحيل.');
+        } finally {
+            _sdState.saving = false;
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="ph-fill ph-vault"></i> اعتماد الترحيل وحفظ السند';
+            }
+        }
+    };
+
+    window.printLastSafeVoucher = async function () {
+        if (!_sdState.lastRecord || !window.MisterSmartSafeVoucher) return;
+        await window.MisterSmartSafeVoucher.printSafeVoucherThermal(_sdState.lastRecord);
+    };
+
+    window.exportLastSafeVoucherPdf = async function () {
+        if (!_sdState.lastRecord || !window.MisterSmartSafeVoucher) return;
+        await window.MisterSmartSafeVoucher.exportSafeVoucherPDF(_sdState.lastRecord);
+    };
 
 });

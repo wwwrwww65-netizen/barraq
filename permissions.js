@@ -12,6 +12,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const PROMOTION_CHILD_KEYS = [
         'promotions_create', 'promotions_edit', 'promotions_toggle', 'promotions_delete'
     ];
+    const SAFE_PERM_KEYS = [
+        'safe_view', 'drawer_drop', 'safe_manage', 'safe_withdraw'
+    ];
+    const SAFE_VIEW_CHILD_KEYS = [
+        'safe_manage', 'safe_withdraw'
+    ];
 
     const defaultRoles = [
         {
@@ -22,6 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 pos_access: true, pos_discount: true, pos_return: true, sales_access: true,
                 promotions_access: true, promotions_create: true, promotions_edit: true,
                 promotions_toggle: true, promotions_delete: true,
+                safe_view: true, drawer_drop: true, safe_manage: true, safe_withdraw: true,
                 menu_manage: true, inv_manage: true, hr_manage: true, stats_access: true, sys_admin: true,
                 fatora_access: true
             }
@@ -34,6 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 pos_access: true, pos_discount: false, pos_return: false, sales_access: false,
                 promotions_access: false, promotions_create: false, promotions_edit: false,
                 promotions_toggle: false, promotions_delete: false,
+                safe_view: false, drawer_drop: false, safe_manage: false, safe_withdraw: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }
@@ -46,6 +54,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
                 promotions_access: false, promotions_create: false, promotions_edit: false,
                 promotions_toggle: false, promotions_delete: false,
+                safe_view: false, drawer_drop: false, safe_manage: false, safe_withdraw: false,
                 menu_manage: true, inv_manage: true, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }
@@ -58,6 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
                 promotions_access: false, promotions_create: false, promotions_edit: false,
                 promotions_toggle: false, promotions_delete: false,
+                safe_view: false, drawer_drop: false, safe_manage: false, safe_withdraw: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: true
             }
@@ -87,6 +97,11 @@ document.addEventListener('DOMContentLoaded', () => {
                         r.perms[pk] = isSuperRole;
                     }
                 });
+                const isAccManager = isSuperRole || r.perms.hr_manage === true;
+                if (r.perms.safe_view === undefined) r.perms.safe_view = isAccManager;
+                if (r.perms.drawer_drop === undefined) r.perms.drawer_drop = isAccManager;
+                if (r.perms.safe_manage === undefined) r.perms.safe_manage = isAccManager;
+                if (r.perms.safe_withdraw === undefined) r.perms.safe_withdraw = isSuperRole;
             });
             saveRoles();
         }
@@ -121,6 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const permKeys = [
         'pos_access', 'pos_discount', 'pos_return', 'sales_access',
         'promotions_access', 'promotions_create', 'promotions_edit', 'promotions_toggle', 'promotions_delete',
+        'safe_view', 'drawer_drop', 'safe_manage', 'safe_withdraw',
         'menu_manage', 'inv_manage', 'hr_manage', 'stats_access', 'sys_admin', 'fatora_access'
     ];
 
@@ -142,6 +158,29 @@ document.addEventListener('DOMContentLoaded', () => {
             el.addEventListener('change', () => {
                 if (el.checked && promoAccessCheckbox) {
                     promoAccessCheckbox.checked = true;
+                }
+            });
+        }
+    });
+
+    // Smart dependency between safe_view and safe_manage/safe_withdraw (drawer_drop remains independent for blind cash drops)
+    const safeViewCheckbox = document.getElementById('p_safe_view');
+    if (safeViewCheckbox) {
+        safeViewCheckbox.addEventListener('change', () => {
+            if (!safeViewCheckbox.checked) {
+                SAFE_VIEW_CHILD_KEYS.forEach((ck) => {
+                    const el = document.getElementById(`p_${ck}`);
+                    if (el) el.checked = false;
+                });
+            }
+        });
+    }
+    SAFE_VIEW_CHILD_KEYS.forEach((ck) => {
+        const el = document.getElementById(`p_${ck}`);
+        if (el) {
+            el.addEventListener('change', () => {
+                if (el.checked && safeViewCheckbox) {
+                    safeViewCheckbox.checked = true;
                 }
             });
         }
@@ -194,6 +233,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (PROMOTION_CHILD_KEYS.some(ck => roles[currentRoleIndex].perms[ck] === true)) {
                 roles[currentRoleIndex].perms.promotions_access = true;
             }
+            // Guarantee consistency: managing/withdrawing from Main Safe implies viewing Main Safe
+            if (SAFE_VIEW_CHILD_KEYS.some(ck => roles[currentRoleIndex].perms[ck] === true)) {
+                roles[currentRoleIndex].perms.safe_view = true;
+            }
             
             saveRoles();
             
@@ -231,6 +274,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
                 promotions_access: false, promotions_create: false, promotions_edit: false,
                 promotions_toggle: false, promotions_delete: false,
+                safe_view: false, drawer_drop: false, safe_manage: false, safe_withdraw: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }

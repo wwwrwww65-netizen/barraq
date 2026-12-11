@@ -36,11 +36,12 @@
     }
 
     async function paintAccTree() {
-        const db = (await window.dbReadSlice(['orders', 'purchases', 'expenses', 'bankTransfers', 'returns', 'hrExpenses', 'otherIncome'])) || {};
+        const db = (await window.dbReadSlice(['orders', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'])) || {};
         const posOrders = db.orders || [];
         const erpPurchases = db.purchases || [];
         const erpExpenses = db.expenses || [];
         const bankTransfers = db.bankTransfers || [];
+        const drawerTransfers = db.drawerTransfers || [];
         const returnsRows = db.returns || [];
         const hrExps = db.hrExpenses || [];
         const otherIncomeRows = db.otherIncome || [];
@@ -85,24 +86,40 @@
             const s = String(pm || '').trim().toLowerCase();
             return s === 'external' || s === 'حساب خارجي' || s.includes('خارجي');
         };
+        const isSafePm = (pm) => {
+            if (PS() && typeof PS().isSafePaymentMethod === 'function') return PS().isSafePaymentMethod(pm);
+            const s = String(pm || '').trim().toLowerCase();
+            return s === 'safe' || s === 'main_safe' || s.includes('الخزينة الرئيسية');
+        };
         let cashExp = 0;
         let bankExp = 0;
+        let externalExp = 0;
+        let opex = 0;
         let salaries = 0;
         let rent = 0;
+        let staffLiab = 0;
         erpExpenses.forEach((e) => {
             const a = Number(e.amount) || 0;
-            if (!isExtPm(e.pMethod)) {
-                if (e.pMethod === 'cash') cashExp += a;
-                else if (e.pMethod === 'bank') bankExp += a;
+            if (isExtPm(e.pMethod)) {
+                externalExp += a;
+            } else if (!isSafePm(e.pMethod)) {
+                if (e.pMethod === 'bank') bankExp += a;
+                else cashExp += a;
             }
             if (e.cat && e.cat.includes('رواتب')) salaries += a;
             else if (e.cat && e.cat.includes('إيجار')) rent += a;
+            else opex += a;
         });
         hrExps.forEach((h) => {
-            if (!hrAffectsLiquidity(h)) return;
             const a = Number(h.amount) || 0;
+            if (!hrAffectsLiquidity(h)) {
+                staffLiab += a;
+                return;
+            }
             salaries += a;
-            if (!isExtPm(h.pMethod)) {
+            if (isExtPm(h.pMethod)) {
+                externalExp += a;
+            } else if (!isSafePm(h.pMethod)) {
                 if (h.pMethod === 'bank') bankExp += a;
                 else cashExp += a;
             }
@@ -121,21 +138,49 @@
         let manualCashOut = 0;
         let manualBankIn = 0;
         let manualBankOut = 0;
+        let manualCapDeposits = 0;
         bankTransfers.forEach((t) => {
-            if (t.type === 'deposit_cash') manualCashIn += t.amount;
-            if (t.type === 'deposit_bank') manualBankIn += t.amount;
+            const a = Number(t.amount) || 0;
+            if (t.type === 'deposit_cash') {
+                manualCashIn += a;
+                manualCapDeposits += a;
+            }
+            if (t.type === 'deposit_bank') {
+                manualBankIn += a;
+                manualCapDeposits += a;
+            }
             if (t.type === 'transfer_to_bank') {
-                manualCashOut += t.amount;
-                manualBankIn += t.amount;
+                manualCashOut += a;
+                manualBankIn += a;
             }
             if (t.type === 'transfer_to_cash') {
-                manualBankOut += t.amount;
-                manualCashIn += t.amount;
+                manualBankOut += a;
+                manualCashIn += a;
             }
         });
 
-        const cashBal = cashRev - cashPur - cashExp - cashRetOut + manualCashIn - manualCashOut;
-        const bankBal = bankRev - bankPur - bankExp - bankRetOut + manualBankIn - manualBankOut;
+        let fallbackSafeDep = 0;
+        let fallbackOwnerWithdraw = 0;
+        let fallbackBankWithdraw = 0;
+        drawerTransfers.forEach((t) => {
+            const a = Number(t.amount) || 0;
+            if (a <= 0) return;
+            if (t.type === 'safe_deposit') fallbackSafeDep += a;
+            else if (t.type === 'safe_withdraw') fallbackOwnerWithdraw += a;
+            else if (t.type === 'bank_withdraw') {
+                fallbackOwnerWithdraw += a;
+                fallbackBankWithdraw += a;
+            }
+        });
+
+        const liq = window.SafeCore ? window.SafeCore.computeLiquiditySummary(db) : null;
+        const cashBal = liq ? liq.drawerCashBal : cashRev - cashPur - cashExp - cashRetOut + manualCashIn - manualCashOut;
+        const safeBal = liq ? liq.safeBal : 0;
+        const bankBal = liq ? liq.bankBal : bankRev - bankPur - bankExp - bankRetOut + manualBankIn - manualBankOut - fallbackBankWithdraw;
+
+        const capitalIn = liq && liq.equity ? liq.equity.capitalIn : manualCapDeposits + fallbackSafeDep;
+        const ownerWithdrawals = liq && liq.equity ? liq.equity.ownerWithdrawals : fallbackOwnerWithdraw;
+        const externalFunding = liq && liq.equity ? liq.equity.externalFunding : externalExp;
 
         const fmt = (n) =>
             window.MisterCasherCurrency
@@ -147,12 +192,30 @@
             if (el) el.innerText = text;
         };
 
+        // 1. الأصول
         set('tree-cash', fmt(cashBal));
+        set('tree-safe', fmt(safeBal));
         set('tree-bank', fmt(bankBal));
-        set('tree-rev', fmt(totalRevNet));
-        set('tree-pur', fmt(erpPurchases.reduce((s, p) => s + (Number(p.total) || 0), 0)));
-        set('tree-sal', fmt(salaries + rent));
+
+        // 2. الخصوم والالتزامات
         set('tree-suppliers', fmt(creditPur));
+        set('tree-staff-liab', fmt(staffLiab));
+
+        // 3. حقوق الملكية
+        set('tree-capital', fmt(capitalIn));
+        set('tree-owner-withdraw', ownerWithdrawals > 0 ? '(' + fmt(ownerWithdrawals) + ')' : fmt(0));
+        set('tree-external', fmt(externalFunding));
+
+        // 4. الإيرادات
+        set('tree-rev', fmt(totalRev));
+        set('tree-returns', totalReturns > 0 ? '(' + fmt(totalReturns) + ')' : fmt(0));
+        set('tree-other-inc', fmt(totalOtherIncome));
+
+        // 5. المصروفات والتكاليف
+        set('tree-pur', fmt(erpPurchases.reduce((s, p) => s + (Number(p.total) || 0), 0)));
+        set('tree-opex', fmt(opex));
+        set('tree-sal', fmt(salaries));
+        set('tree-rent', fmt(rent));
     }
 
     document.addEventListener('DOMContentLoaded', async () => {

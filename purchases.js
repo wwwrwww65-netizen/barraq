@@ -9,6 +9,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const xf = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.format(n) : Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س');
 
+    // منع اختيار «الخزينة الرئيسية» لمن لا يملك صلاحية إدارة الخزينة
+    try {
+        if (typeof window.mcHasPerm === 'function' && !window.mcHasPerm('safe_manage')) {
+            ['inv-payment', 'edit-inv-payment'].forEach((selId) => {
+                const opt = document.querySelector(`#${selId} option[value="safe"]`);
+                if (opt) opt.disabled = true;
+            });
+        }
+    } catch (_) {}
+
     const purTbody = document.getElementById('pur-tbody');
     if (purTbody) {
         purTbody.innerHTML = Array(6).fill(`
@@ -57,7 +67,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const thisMonth = purchases.filter(p => isThisMonth(p.date));
         document.getElementById('kpi-count').innerText = thisMonth.length + ' فاتورة';
 
-        const paid = purchases.filter(p => ['cash', 'bank'].includes(p.payMethod)).reduce((s, p) => s + p.total, 0);
+        const paid = purchases.filter(p => ['cash', 'safe', 'bank'].includes(p.payMethod)).reduce((s, p) => s + p.total, 0);
         document.getElementById('kpi-paid').innerText = xf(paid);
 
         const credit = purchases.filter(p => p.payMethod === 'credit').reduce((s, p) => s + p.total, 0);
@@ -113,7 +123,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const fragment = document.createDocumentFragment();
         pageItems.forEach(p => {
-            let pLabel = p.payMethod === 'cash' ? 'كاش من الخزينة' : (p.payMethod === 'bank' ? 'حوالة بنكية' : 'دفع آجل (ذمم)');
+            let pLabel = p.payMethod === 'cash'
+                ? 'كاش (درج الكاشير)'
+                : p.payMethod === 'safe'
+                  ? 'الخزينة الرئيسية'
+                  : (p.payMethod === 'bank' ? 'حوالة بنكية' : 'دفع آجل (ذمم)');
             let pColor = p.payMethod === 'credit' ? 'color:var(--accent-red)' : 'color:var(--accent-green)';
 
             const isReceived  = p.status === 'مستلمة بالمخزن';
@@ -481,6 +495,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             const supId = document.getElementById('inv-supplier').value;
             const supObj = suppliers.find(s => s.id === supId);
             const pMethod = document.getElementById('inv-payment').value;
+            if (pMethod === 'safe' && typeof window.mcHasPerm === 'function' && !window.mcHasPerm('safe_manage')) {
+                alert('لا تملك صلاحية الدفع من الخزينة الرئيسية.');
+                return;
+            }
             const destWh = document.getElementById('inv-warehouse').value;
             const grandTotalRaw = document.getElementById('grandtotal').innerText;
             const grandTot =
@@ -757,6 +775,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('edit-inv-ref').value = pur.ref || '';
         document.getElementById('edit-inv-date').value = pur.date || '';
         document.getElementById('edit-inv-payment').value = pur.payMethod || 'cash';
+        try {
+            const canManageSafe = typeof window.mcHasPerm !== 'function' || window.mcHasPerm('safe_manage');
+            const editSafeOpt = document.querySelector('#edit-inv-payment option[value="safe"]');
+            if (editSafeOpt) editSafeOpt.disabled = !canManageSafe && pur.payMethod !== 'safe';
+        } catch (_) {}
         document.getElementById('edit-inv-warehouse').value = pur.destWh || 'main';
 
         // ملء الأصناف
@@ -907,6 +930,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         const supId = document.getElementById('edit-inv-supplier').value;
         const supObj = suppliers.find(s => s.id === supId);
         const newPayMethod = document.getElementById('edit-inv-payment').value;
+        if (newPayMethod === 'safe' && editingPurchase.payMethod !== 'safe' && typeof window.mcHasPerm === 'function' && !window.mcHasPerm('safe_manage')) {
+            await window.mcasherAlert('لا تملك صلاحية تحويل الدفع إلى الخزينة الرئيسية.');
+            return;
+        }
         const grandTotalRaw = document.getElementById('edit-grandtotal').innerText;
         const grandTot = window.MisterCasherCurrency && MisterCasherCurrency.parseLoose
             ? MisterCasherCurrency.parseLoose(grandTotalRaw) || 0
@@ -1153,7 +1180,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         }
 
-        const methodStr = pur.payMethod === 'cash' ? 'نقداً' : (pur.payMethod === 'bank' ? 'حوالة بنكية' : 'آجل (ذمة)');
+        const methodStr = pur.payMethod === 'cash'
+            ? 'نقداً (درج الكاشير)'
+            : pur.payMethod === 'safe'
+              ? 'الخزينة الرئيسية (صندوق الإدارة)'
+              : (pur.payMethod === 'bank' ? 'حوالة بنكية' : 'آجل (ذمة)');
         const taxPct = getSystemTaxRate();
         const sub = pur.total / (1 + taxPct / 100);
         const tax = pur.total - sub;
