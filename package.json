@@ -1,6 +1,6 @@
 {
     "name": "baraaq",
-    "version": "1.0.37",
+    "version": "1.0.38",
     "main": "main.js",
     "description": "Mister Smart Desktop — نظام نقاط البيع المتكامل للمطاعم",
     "scripts": {
@@ -21,7 +21,7 @@
     "build": {
         "appId": "com.mistercasher.pos",
         "productName": "Mister Smart",
-        "compression": "store",
+        "compression": "maximum",
         "asar": true,
         "directories": {
             "output": "dist"
@@ -51,6 +51,13 @@
             "!test-env/**/*",
             "!scratch/**/*",
             "!mister cacher/**/*",
+            "!Mister Smart web/**/*",
+            "!backups/**/*",
+            "!مجلد جديد/**/*",
+            "!wa_debug_*.png",
+            "!wa_error.png",
+            "!Fatora-Online-Payment-HTML-integration.zip",
+            "!*.pdf",
             "!MisterCasherPOS_backup_*/**/*",
             "!build-*.log",
             "!build-*.err.log",

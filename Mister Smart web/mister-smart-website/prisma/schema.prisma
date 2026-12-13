@@ -1,0 +1,433 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// MISTER SMART — Independent Website Database Schema
+// Never connects to or modifies the existing platform database.
+// ============================================================
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  fullName     String
+  role         String   @default("CUSTOMER") // SUPER_ADMIN, CONTENT_MANAGER, SALES_MANAGER, SUPPORT_AGENT, MARKETER_MANAGER, ACCOUNTANT, CUSTOMER, MARKETER
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
+
+  customerProfile CustomerProfile?
+  marketerProfile MarketerProfile?
+  orders          Order[]
+  tickets         SupportTicket[]     @relation("CustomerTickets")
+  assignedTickets SupportTicket[]     @relation("AssignedTickets")
+  ticketMessages  TicketMessage[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+}
+
+model CustomerProfile {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  company   String?
+  city      String?
+  country   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MarketerProfile {
+  id               String   @id @default(uuid())
+  userId           String   @unique
+  status           String   @default("PENDING_REVIEW") // PENDING_REVIEW, ACTIVE, REJECTED, SUSPENDED, CLOSED
+  city             String?
+  country          String?
+  preferredContact String?
+  reviewedBy       String?
+  reviewNote       String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referralCodes      ReferralCode[]
+  attributions       ReferralAttribution[]
+  conversions        Conversion[]
+  commissions        Commission[]
+  withdrawalRequests WithdrawalRequest[]
+}
+
+model Category {
+  id          String    @id @default(uuid())
+  slug        String    @unique
+  nameAr      String
+  nameEn      String
+  descriptionAr String?
+  descriptionEn String?
+  createdAt   DateTime  @default(now())
+  products    Product[]
+}
+
+model Product {
+  id             String      @id @default(uuid())
+  slug           String      @unique
+  categoryId     String?
+  nameAr         String
+  nameEn         String
+  summaryAr      String
+  summaryEn      String
+  descriptionAr  String
+  descriptionEn  String
+  requirementsAr String?
+  requirementsEn String?
+  price          Decimal?
+  currency       String      @default("USD")
+  platformUrl    String?
+  isPublished    Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  deletedAt      DateTime?
+
+  category        Category?        @relation(fields: [categoryId], references: [id])
+  orderItems      OrderItem[]
+  commissionRules CommissionRule[]
+}
+
+model Service {
+  id            String      @id @default(uuid())
+  slug          String      @unique
+  nameAr        String
+  nameEn        String
+  summaryAr     String
+  summaryEn     String
+  descriptionAr String
+  descriptionEn String
+  price         Decimal?
+  currency      String      @default("USD")
+  isPublished   Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  deletedAt     DateTime?
+
+  orderItems      OrderItem[]
+  commissionRules CommissionRule[]
+}
+
+model Page {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  titleAr     String
+  titleEn     String
+  contentAr   String
+  contentEn   String
+  isPublished Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+}
+
+model Article {
+  id              String   @id @default(uuid())
+  slug            String   @unique
+  titleAr         String
+  titleEn         String
+  excerptAr       String
+  excerptEn       String
+  contentAr       String
+  contentEn       String
+  seoTitleAr      String?
+  seoTitleEn      String?
+  seoDescriptionAr String?
+  seoDescriptionEn String?
+  isPublished     Boolean  @default(false)
+  publishedAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model AdsCampaignDraft {
+  id              String   @id @default(uuid())
+  name            String
+  finalUrl        String
+  articleId       String?
+  countriesJson   String   @default("[]")
+  keywordsJson    String   @default("[]")
+  headlinesJson   String   @default("[]")
+  descriptionsJson String  @default("[]")
+  dailyBudget     Int
+  currency        String   @default("SAR")
+  status          String   @default("DRAFT")
+  googleCampaignId String?
+  googleAdGroupId String?
+  googleBudgetId  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model Faq {
+  id          String   @id @default(uuid())
+  questionAr  String
+  questionEn  String
+  answerAr    String
+  answerEn    String
+  sortOrder   Int      @default(0)
+  isPublished Boolean  @default(true)
+}
+
+model Lead {
+  id            String   @id @default(uuid())
+  fullName      String
+  contact       String
+  subject       String
+  message       String
+  referralCode  String?
+  status        String   @default("NEW")
+  createdAt     DateTime @default(now())
+}
+
+model Order {
+  id            String      @id @default(uuid())
+  referenceCode String      @unique
+  userId        String
+  status        String      @default("NEW") // NEW, IN_REVIEW, AWAITING_INFO, IN_PROGRESS, COMPLETED, CANCELLED
+  totalAmount   Decimal     @default(0)
+  currency      String      @default("USD")
+  notes         String?
+  internalNotes String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id])
+  items       OrderItem[]
+  conversions Conversion[]
+}
+
+model OrderItem {
+  id        String   @id @default(uuid())
+  orderId   String
+  productId String?
+  serviceId String?
+  title     String
+  quantity  Int      @default(1)
+  unitPrice Decimal  @default(0)
+  currency  String   @default("USD")
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id])
+  service Service? @relation(fields: [serviceId], references: [id])
+}
+
+model SupportTicket {
+  id           String   @id @default(uuid())
+  referenceCode String  @unique
+  userId       String
+  assignedToId String?
+  productOrService String?
+  issueType    String
+  priority     String   @default("NORMAL") // LOW, NORMAL, HIGH, URGENT
+  status       String   @default("NEW") // NEW, OPEN, IN_PROGRESS, AWAITING_CUSTOMER, RESOLVED, CLOSED
+  subject      String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user        User               @relation("CustomerTickets", fields: [userId], references: [id])
+  assignedTo  User?              @relation("AssignedTickets", fields: [assignedToId], references: [id])
+  messages    TicketMessage[]
+  attachments TicketAttachment[]
+}
+
+model TicketMessage {
+  id         String   @id @default(uuid())
+  ticketId   String
+  senderId   String
+  body       String
+  isInternal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User          @relation(fields: [senderId], references: [id])
+}
+
+model TicketAttachment {
+  id        String   @id @default(uuid())
+  ticketId  String
+  fileName  String
+  mimeType  String
+  sizeBytes Int
+  storageKey String
+  createdAt DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+}
+
+model ReferralCode {
+  id         String   @id @default(uuid())
+  marketerId String
+  code       String   @unique
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  marketer MarketerProfile @relation(fields: [marketerId], references: [id], onDelete: Cascade)
+  visits   ReferralVisit[]
+}
+
+model ReferralVisit {
+  id             String   @id @default(uuid())
+  referralCodeId String
+  visitorHash    String
+  landingPath    String
+  createdAt      DateTime @default(now())
+
+  referralCode ReferralCode @relation(fields: [referralCodeId], references: [id], onDelete: Cascade)
+}
+
+model ReferralAttribution {
+  id           String   @id @default(uuid())
+  marketerId   String
+  visitorHash  String
+  customerId   String?
+  policy       String   @default("LAST_TOUCH") // FIRST_TOUCH, LAST_TOUCH
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  marketer MarketerProfile @relation(fields: [marketerId], references: [id], onDelete: Cascade)
+}
+
+model Conversion {
+  id             String   @id @default(uuid())
+  idempotencyKey String   @unique
+  marketerId     String
+  orderId        String?
+  externalRef    String?
+  amount         Decimal
+  currency       String   @default("USD")
+  status         String   @default("PENDING_VERIFICATION") // PENDING_VERIFICATION, CONFIRMED, REJECTED, CANCELLED
+  verifiedBy     String?
+  verificationNote String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  marketer    MarketerProfile @relation(fields: [marketerId], references: [id])
+  order       Order?          @relation(fields: [orderId], references: [id])
+  commissions Commission[]
+}
+
+model CommissionRule {
+  id         String    @id @default(uuid())
+  name       String
+  productId  String?
+  serviceId  String?
+  type       String    // PERCENTAGE, FIXED
+  value      Decimal
+  currency   String    @default("USD")
+  startsAt   DateTime?
+  endsAt     DateTime?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+
+  product Product? @relation(fields: [productId], references: [id])
+  service Service? @relation(fields: [serviceId], references: [id])
+}
+
+model Commission {
+  id               String   @id @default(uuid())
+  marketerId       String
+  conversionId     String
+  ruleSnapshotJson String   // Immutable snapshot of the commission rule at calculation time
+  amount           Decimal
+  currency         String   @default("USD")
+  status           String   @default("PENDING_VERIFICATION") // PENDING_VERIFICATION, PENDING, APPROVED, AVAILABLE, PAYING, PAID, REJECTED, REVERSED
+  statusReason     String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  marketer   MarketerProfile @relation(fields: [marketerId], references: [id])
+  conversion Conversion      @relation(fields: [conversionId], references: [id])
+}
+
+model WithdrawalRequest {
+  id            String   @id @default(uuid())
+  marketerId    String
+  amount        Decimal
+  currency      String   @default("USD")
+  paymentMethod String
+  paymentDetail String
+  status        String   @default("NEW") // NEW, IN_REVIEW, APPROVED, PROCESSING, PAID, REJECTED, CANCELLED
+  reviewedBy    String?
+  reviewNote    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  marketer MarketerProfile @relation(fields: [marketerId], references: [id])
+  payouts  Payout[]
+}
+
+model Payout {
+  id                  String   @id @default(uuid())
+  withdrawalRequestId String
+  amount              Decimal
+  currency            String   @default("USD")
+  paymentReference    String
+  executedBy          String
+  executedAt          DateTime @default(now())
+
+  withdrawalRequest WithdrawalRequest @relation(fields: [withdrawalRequestId], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  details    String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id])
+}
+
+model IntegrationEvent {
+  id             String   @id @default(uuid())
+  idempotencyKey String   @unique
+  source         String
+  eventType      String
+  payloadJson    String
+  status         String   @default("RECEIVED")
+  createdAt      DateTime @default(now())
+}
+
+model ExternalIdMapping {
+  id           String   @id @default(uuid())
+  entityType   String
+  localId      String
+  externalId   String
+  source       String
+  createdAt    DateTime @default(now())
+
+  @@unique([entityType, externalId, source])
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

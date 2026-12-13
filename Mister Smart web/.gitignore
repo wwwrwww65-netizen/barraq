@@ -1,0 +1,25 @@
+# Dependencies & Next.js build
+**/node_modules/
+**/.next/
+**/out/
+
+# Environment secrets
+**/.env
+**/.env.local
+**/.env.*.local
+
+# Local SQLite DB
+**/prisma/dev.db
+**/prisma/dev.db-journal
+**/*.db
+**/*.db-journal
+
+# Large installers (>100MB rejected by GitHub)
+**/public/downloads/*.exe
+**/public/downloads/*.msi
+**/public/downloads/*.zip
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db

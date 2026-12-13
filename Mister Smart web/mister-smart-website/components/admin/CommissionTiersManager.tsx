@@ -1,0 +1,260 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Award, Percent, Save, CheckCircle2 } from "lucide-react";
+import type { MarketerTiersConfig, MarketerTier } from "@/lib/commissions-config";
+
+export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
+  const isAr = locale === "ar";
+  const [config, setConfig] = useState<MarketerTiersConfig | null>(null);
+  const [activeTierId, setActiveTierId] = useState<string>("bronze");
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  useEffect(() => {
+    fetch("/api/admin/commissions")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.config) {
+          setConfig(data.config);
+          if (data.config.tiers?.[0]?.id) {
+            setActiveTierId(data.config.tiers[0].id);
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  if (!config) {
+    return (
+      <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0B1026] p-6 text-sm text-slate-600 dark:text-slate-300">
+        {isAr ? "جاري تحميل إعدادات الشرائح والعمولات..." : "Loading commission tiers..."}
+      </div>
+    );
+  }
+
+  const activeTier = config.tiers.find((t) => t.id === activeTierId) || config.tiers[0];
+
+  function updateTier(id: string, patch: Partial<MarketerTier>) {
+    if (!config) return;
+    setConfig({
+      ...config,
+      tiers: config.tiers.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    });
+    setStatus("idle");
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!config) return;
+    setStatus("saving");
+    try {
+      const res = await fetch("/api/admin/commissions", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(config),
+      });
+      if (!res.ok) throw new Error();
+      setStatus("saved");
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  return (
+    <form onSubmit={handleSave} className="space-y-6">
+      {/* Global Referral Rules */}
+      <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0B1026] p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Percent className="h-5 w-5 text-purple-700 dark:text-cyan-400" />
+          <h2 className="text-lg font-bold text-slate-950 dark:text-white">
+            {isAr ? "إعدادات نظام الإحالة العامة" : "Global Referral System Rules"}
+          </h2>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "سياسة الإسناد" : "Attribution Policy"}
+            </label>
+            <select
+              value={config.attributionPolicy}
+              onChange={(e) =>
+                setConfig({ ...config, attributionPolicy: e.target.value as "LAST_TOUCH" | "FIRST_TOUCH" })
+              }
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-3.5 py-2.5 text-sm font-medium"
+            >
+              <option value="LAST_TOUCH">{isAr ? "آخر إحالة (Last Touch)" : "Last Touch"}</option>
+              <option value="FIRST_TOUCH">{isAr ? "أول إحالة (First Touch)" : "First Touch"}</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "مدة حفظ الإحالة (بالأيام)" : "Referral Cookie Duration (Days)"}
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={365}
+              value={config.cookieDays}
+              onChange={(e) => setConfig({ ...config, cookieDays: Number(e.target.value) })}
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm font-semibold text-slate-950 dark:text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "الحد الأدنى للسحب (ر.س)" : "Minimum Withdrawal (SAR)"}
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={config.minWithdrawalSar}
+              onChange={(e) => setConfig({ ...config, minWithdrawalSar: Number(e.target.value) })}
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm font-semibold text-slate-950 dark:text-white"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Tier Tabs */}
+      <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0B1026] p-6 space-y-6">
+        <div className="flex items-center gap-2">
+          <Award className="h-5 w-5 text-purple-700 dark:text-cyan-400" />
+          <h2 className="text-lg font-bold text-slate-950 dark:text-white">
+            {isAr ? "شرائح المسوقين وتحديد نسب العمولة" : "Marketer Tiers & Commission Rates"}
+          </h2>
+        </div>
+
+        {/* Active Tabs Bar */}
+        <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-white/10 pb-3">
+          {config.tiers.map((tier) => {
+            const isSelected = tier.id === activeTier.id;
+            return (
+              <button
+                key={tier.id}
+                type="button"
+                onClick={() => setActiveTierId(tier.id)}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all ${
+                  isSelected
+                    ? "btn-brand-gradient text-white shadow-md shadow-purple-500/25"
+                    : "border border-slate-200 dark:border-white/15 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10"
+                }`}
+              >
+                <span>{isAr ? tier.nameAr : tier.nameEn}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs ${
+                    isSelected ? "bg-white/20 text-white" : "bg-purple-100 dark:bg-cyan-500/20 text-purple-900 dark:text-cyan-300"
+                  }`}
+                >
+                  {tier.value}
+                  {tier.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active Tier Editor */}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-extrabold text-slate-950 dark:text-white">
+              {isAr ? activeTier.nameAr : activeTier.nameEn}
+            </h3>
+            <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={activeTier.isActive}
+                onChange={(e) => updateTier(activeTier.id, { isActive: e.target.checked })}
+                className="h-4 w-4 accent-purple-600"
+              />
+              <span>{isAr ? "تفعيل هذه الشريحة" : "Tier Active"}</span>
+            </label>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                {isAr ? "نوع العمولة" : "Commission Type"}
+              </label>
+              <select
+                value={activeTier.type}
+                onChange={(e) => updateTier(activeTier.id, { type: e.target.value as "PERCENTAGE" | "FIXED" })}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-3.5 py-2.5 text-sm font-medium"
+              >
+                <option value="PERCENTAGE">{isAr ? "نسبة مئوية (%)" : "Percentage (%)"}</option>
+                <option value="FIXED">{isAr ? "مبلغ ثابت (ر.س)" : "Fixed Amount (SAR)"}</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                {activeTier.type === "PERCENTAGE"
+                  ? isAr
+                    ? "نسبة المسوق (%)"
+                    : "Commission Rate (%)"
+                  : isAr
+                    ? "مبلغ العمولة (ر.س)"
+                    : "Commission Amount (SAR)"}
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={activeTier.value}
+                onChange={(e) => updateTier(activeTier.id, { value: Number(e.target.value) })}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm font-bold text-slate-950 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                {isAr ? "الحد الأدنى للتحويلات المؤكدة" : "Min Verified Conversions"}
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={activeTier.minConversions}
+                onChange={(e) => updateTier(activeTier.id, { minConversions: Number(e.target.value) })}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm font-bold text-slate-950 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "وصف ومزايا الشريحة" : "Tier Description & Perks"}
+            </label>
+            <textarea
+              rows={2}
+              value={isAr ? activeTier.perksAr : activeTier.perksEn}
+              onChange={(e) =>
+                updateTier(activeTier.id, isAr ? { perksAr: e.target.value } : { perksEn: e.target.value })
+              }
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-200 dark:border-white/10">
+          <button
+            type="submit"
+            disabled={status === "saving"}
+            className="inline-flex items-center gap-2 rounded-xl btn-brand-gradient text-white font-semibold px-6 py-2.5 text-sm disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {status === "saving" ? (isAr ? "جاري الحفظ..." : "Saving...") : isAr ? "حفظ الشرائح والنسب" : "Save Tiers & Rates"}
+          </button>
+
+          {status === "saved" && (
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="h-4 w-4" />
+              {isAr ? "تم حفظ نسب الشرائح بنجاح." : "Tiers and rates saved."}
+            </span>
+          )}
+          {status === "error" && (
+            <span className="text-sm font-semibold text-red-600">
+              {isAr ? "تعذر حفظ الإعدادات." : "Failed to save settings."}
+            </span>
+          )}
+        </div>
+      </div>
+    </form>
+  );
+}

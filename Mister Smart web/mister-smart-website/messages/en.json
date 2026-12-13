@@ -1,0 +1,61 @@
+{
+  "brand": "MISTER SMART",
+  "nav": {
+    "home": "Home",
+    "about": "About",
+    "products": "System & Features",
+    "services": "Onboarding & Support",
+    "support": "Support",
+    "contact": "Contact",
+    "login": "Sign In",
+    "marketer": "Join as Marketer",
+    "account": "My Account",
+    "admin": "Admin"
+  },
+  "hero": {
+    "badge": "Official Commercial Website",
+    "title": "Enterprise Software & Digital Solutions by MISTER SMART",
+    "subtitle": "A unified platform for showcasing software products and services, customer orders, technical support, and a transparent affiliate & commission program.",
+    "ctaPrimary": "Explore Products",
+    "ctaSecondary": "Join as Marketer",
+    "ctaContact": "Contact Us"
+  },
+  "home": {
+    "aboutTitle": "About MISTER SMART",
+    "aboutDesc": "Owner-approved company overview detailing our software products, vision, and commercial services.",
+    "productsTitle": "Featured Products",
+    "productsEmpty": "Approved software products and packages will appear here once published from the Admin Panel.",
+    "servicesTitle": "Services",
+    "servicesEmpty": "Approved services, scope, and pricing will appear here once published by the owner.",
+    "benefitsTitle": "Why Choose MISTER SMART",
+    "benefits": [
+      { "title": "Security & Reliability", "desc": "Server-side RBAC, secure sessions, and full audit logging." },
+      { "title": "Structured Support", "desc": "End-to-end ticketing system with attachments and status tracking." },
+      { "title": "Transparent Affiliate Program", "desc": "Unique referral links with verified conversion and commission tracking." }
+    ],
+    "stepsTitle": "How It Works",
+    "steps": [
+      "Browse approved products or services.",
+      "Create an account and submit your request with a unique reference code.",
+      "Track order progress and support tickets from your customer dashboard."
+    ],
+    "faqTitle": "Frequently Asked Questions",
+    "faqs": [
+      { "q": "How do I request a product or service?", "a": "Select a product or service and submit a request to receive a unique reference number and track updates." },
+      { "q": "How does the Marketer Program work?", "a": "Apply, wait for admin approval, receive your unique referral link, and earn commissions on verified commercial conversions." }
+    ],
+    "ctaTitle": "Ready to Get Started?",
+    "ctaDesc": "Contact our team for a service request or apply to join our marketer program."
+  },
+  "footer": {
+    "about": "The official commercial web presence of MISTER SMART.",
+    "pages": "Pages",
+    "offerings": "Products & Services",
+    "legal": "Legal",
+    "privacy": "Privacy Policy",
+    "terms": "Terms & Conditions",
+    "marketerTerms": "Marketer Program Terms",
+    "contactNote": "Official contact channels will be displayed here once approved by the owner.",
+    "rights": "All rights reserved to MISTER SMART."
+  }
+}

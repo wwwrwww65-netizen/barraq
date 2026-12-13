@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+  body {
+    @apply bg-white text-slate-950 dark:bg-[#070B1E] dark:text-slate-100 antialiased overflow-x-hidden;
+  }
+  p, li, label, span {
+    @apply leading-relaxed;
+  }
+}
+
+/* Crisp dark brand gradient for Light mode */
+.text-brand-gradient {
+  background: linear-gradient(135deg, #86198f 0%, #4c1d95 50%, #0c4a6e 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Bright neon brand gradient for Dark mode and dark Hero sections */
+.dark .text-brand-gradient,
+.text-brand-gradient-neon {
+  background: linear-gradient(135deg, #f0abfc 0%, #c084fc 45%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.btn-brand-gradient {
+  background: linear-gradient(135deg, #a21caf 0%, #6d28d9 48%, #0369a1 100%);
+}
+
+.btn-brand-gradient:hover {
+  filter: brightness(1.08);
+}
+
+/* Custom sleek inner scrollbar for Admin Sidebar */
+.admin-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+.admin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.admin-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(124, 58, 237, 0.35);
+  border-radius: 9999px;
+}
+.admin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(124, 58, 237, 0.65);
+}
+.dark .admin-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.35);
+}
+.dark .admin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.65);
+}
