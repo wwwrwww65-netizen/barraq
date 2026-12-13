@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { CheckCircle2, MessageCircle } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { isValidLocale } from "@/lib/i18n";
 import { buildPageMetadata } from "@/lib/seo-server";
+import { getPublicSiteSettings } from "@/lib/site-settings";
 import { notFound } from "next/navigation";
-import { WHATSAPP_URL } from "@/lib/data/mister-smart-catalog";
+import { DownloadButton } from "@/components/download/DownloadButton";
 
 export async function generateMetadata({
   params,
@@ -27,6 +28,7 @@ export default async function ServicesPage({ params }: { params: Promise<{ local
   const { locale } = await params;
   if (!isValidLocale(locale)) notFound();
   const isAr = locale === "ar";
+  const { download } = await getPublicSiteSettings();
 
   const items = [
     {
@@ -74,15 +76,7 @@ export default async function ServicesPage({ params }: { params: Promise<{ local
               : "All our services are exclusively dedicated to deploying, onboarding, and supporting MISTER SMART POS & ERP."}
           </p>
         </div>
-        <a
-          href={WHATSAPP_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-5 py-2.5 text-sm"
-        >
-          <MessageCircle className="h-4 w-4" />
-          {isAr ? "تواصل عبر واتساب" : "Contact on WhatsApp"}
-        </a>
+        <DownloadButton locale={locale} initialConfig={download} />
       </div>
 
       <div className="grid gap-6 md:grid-cols-2">

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Locale } from "@/lib/i18n";
-import { prisma } from "@/lib/db/prisma";
-import { DEFAULT_CONTACT_INFO, buildWhatsappUrl, type SiteContactInfo } from "@/lib/contact-config";
+import { buildWhatsappUrl, type SiteContactInfo } from "@/lib/contact-config";
+import { getPublicSiteSettings } from "@/lib/site-settings";
 
 interface FooterProps {
   locale: Locale;
@@ -12,13 +12,8 @@ interface FooterProps {
 }
 
 async function getFooterContact(): Promise<SiteContactInfo> {
-  try {
-    const row = await prisma.setting.findUnique({ where: { key: "site_contact_info" } });
-    if (row) return { ...DEFAULT_CONTACT_INFO, ...JSON.parse(row.value) };
-  } catch {
-    // fallback
-  }
-  return DEFAULT_CONTACT_INFO;
+  const { contact } = await getPublicSiteSettings();
+  return contact;
 }
 
 export async function Footer({
@@ -41,6 +36,8 @@ export async function Footer({
               alt={`${siteName} Logo`}
               width={96}
               height={96}
+              loading="lazy"
+              decoding="async"
               className="h-24 w-24 object-contain shrink-0"
             />
             <span>{siteName}</span>

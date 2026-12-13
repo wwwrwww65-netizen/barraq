@@ -1,21 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
 import { DEFAULT_CONTACT_INFO, type SiteContactInfo } from "@/lib/contact-config";
+import { getPublicSiteSettings, SITE_SETTINGS_TAG } from "@/lib/site-settings";
 
 const SETTING_KEY = "site_contact_info";
 
 export async function GET() {
-  try {
-    const row = await prisma.setting.findUnique({ where: { key: SETTING_KEY } });
-    if (row) {
-      return NextResponse.json({ contact: { ...DEFAULT_CONTACT_INFO, ...JSON.parse(row.value) } });
+  const { contact } = await getPublicSiteSettings();
+  return NextResponse.json(
+    { contact },
+    {
+      headers: {
+        "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+      },
     }
-  } catch {
-    // fallback
-  }
-  return NextResponse.json({ contact: DEFAULT_CONTACT_INFO });
+  );
 }
 
 export async function PUT(req: NextRequest) {
@@ -40,6 +42,8 @@ export async function PUT(req: NextRequest) {
       update: { value: JSON.stringify(updated) },
       create: { key: SETTING_KEY, value: JSON.stringify(updated) },
     });
+
+    revalidateTag(SITE_SETTINGS_TAG);
 
     await prisma.auditLog.create({
       data: {

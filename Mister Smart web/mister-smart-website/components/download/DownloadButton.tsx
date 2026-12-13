@@ -4,18 +4,28 @@ import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { DEFAULT_DOWNLOAD_CONFIG, type AppDownloadConfig } from "@/lib/download-config";
 
-export function DownloadButton({ locale }: { locale: "ar" | "en" }) {
+export function DownloadButton({
+  locale,
+  initialConfig,
+}: {
+  locale: "ar" | "en";
+  initialConfig?: AppDownloadConfig;
+}) {
   const isAr = locale === "ar";
-  const [config, setConfig] = useState<AppDownloadConfig>(DEFAULT_DOWNLOAD_CONFIG);
+  const [config, setConfig] = useState<AppDownloadConfig>(initialConfig || DEFAULT_DOWNLOAD_CONFIG);
 
   useEffect(() => {
+    if (initialConfig) {
+      setConfig(initialConfig);
+      return;
+    }
     fetch("/api/public/download")
       .then((r) => r.json())
       .then((d) => {
         if (d?.config) setConfig(d.config);
       })
       .catch(() => {});
-  }, []);
+  }, [initialConfig]);
 
   if (!config.enabled || !config.downloadUrl) return null;
 
@@ -24,6 +34,7 @@ export function DownloadButton({ locale }: { locale: "ar" | "en" }) {
   return (
     <a
       href={config.downloadUrl}
+      data-analytics-download="1"
       download={!isExternal ? true : undefined}
       target={isExternal ? "_blank" : undefined}
       rel={isExternal ? "noopener noreferrer" : undefined}
@@ -32,8 +43,8 @@ export function DownloadButton({ locale }: { locale: "ar" | "en" }) {
       <Download className="h-5 w-5" />
       <span>
         {isAr
-          ? `تحميل مستر سمارت (v${config.version}) — تجربة 7 أيام`
-          : `Download MISTER SMART (v${config.version}) — 7-Day Trial`}
+          ? `تحميل مستر سمارت (v${config.version}) — تجربة 7 أيام مجانية`
+          : `Download MISTER SMART (v${config.version}) — 7-Day Free Trial`}
       </span>
     </a>
   );

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
+import { ensureAnalyticsSchema } from "@/lib/analytics";
 
 export async function GET() {
   const session = await getSession();
@@ -48,6 +49,29 @@ export async function GET() {
   const visitsCount = profile.referralCodes.reduce((sum, c) => sum + c._count.visits, 0);
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 
+  // Downloads & unique visitors brought by this marketer (from analytics tables)
+  let downloads = 0;
+  let uniqueVisitors = 0;
+  try {
+    await ensureAnalyticsSchema();
+    const codes = profile.referralCodes.map((c) => c.code);
+    if (codes.length) {
+      const ph = codes.map(() => "?").join(",");
+      const d = await prisma.$queryRawUnsafe<Array<{ n: number | bigint }>>(
+        `SELECT COUNT(*) as n FROM "SiteConversionEvent" WHERE "eventType"='APP_DOWNLOAD' AND "referralCode" IN (${ph})`,
+        ...codes
+      );
+      const u = await prisma.$queryRawUnsafe<Array<{ n: number | bigint }>>(
+        `SELECT COUNT(DISTINCT "visitorId") as n FROM "SiteAnalyticsEvent" WHERE "referralCode" IN (${ph})`,
+        ...codes
+      );
+      downloads = Number(d[0]?.n || 0);
+      uniqueVisitors = Number(u[0]?.n || 0);
+    }
+  } catch {
+    // analytics optional
+  }
+
   return NextResponse.json({
     isMarketer: true,
     status: profile.status,
@@ -56,6 +80,8 @@ export async function GET() {
     isLinkActive: primaryCode?.isActive ?? false,
     stats: {
       visits: visitsCount,
+      downloads,
+      uniqueVisitors,
       attributions: profile._count.attributions,
       conversions: profile._count.conversions,
       commissions: profile._count.commissions,

@@ -22,19 +22,23 @@ import {
   Settings,
   FileText,
   Megaphone,
+  BarChart3,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { PricingManager } from "@/components/admin/PricingManager";
 import { CommissionTiersManager } from "@/components/admin/CommissionTiersManager";
-import { DownloadManager } from "@/components/admin/DownloadManager";
 import { WithdrawalsManager } from "@/components/admin/WithdrawalsManager";
-import { ContactInfoManager } from "@/components/admin/ContactInfoManager";
-import { PaymentGatewayManager } from "@/components/admin/PaymentGatewayManager";
-import { GoogleAuthManager } from "@/components/admin/GoogleAuthManager";
-import { SeoManager } from "@/components/admin/SeoManager";
-import { ArticlesManager } from "@/components/admin/ArticlesManager";
-import { GoogleAdsManager } from "@/components/admin/GoogleAdsManager";
 
-type TabId = "overview" | "pricing" | "tiers" | "download" | "contactInfo" | "paymentGateway" | "googleAuth" | "seo" | "articles" | "googleAds" | "withdrawals" | "orders" | "marketers" | "support" | "integration" | "audit";
+const DownloadManager = dynamic(() => import("@/components/admin/DownloadManager").then((m) => m.DownloadManager));
+const ContactInfoManager = dynamic(() => import("@/components/admin/ContactInfoManager").then((m) => m.ContactInfoManager));
+const PaymentGatewayManager = dynamic(() => import("@/components/admin/PaymentGatewayManager").then((m) => m.PaymentGatewayManager));
+const GoogleAuthManager = dynamic(() => import("@/components/admin/GoogleAuthManager").then((m) => m.GoogleAuthManager));
+const SeoManager = dynamic(() => import("@/components/admin/SeoManager").then((m) => m.SeoManager));
+const ArticlesManager = dynamic(() => import("@/components/admin/ArticlesManager").then((m) => m.ArticlesManager));
+const GoogleAdsManager = dynamic(() => import("@/components/admin/GoogleAdsManager").then((m) => m.GoogleAdsManager));
+const AnalyticsManager = dynamic(() => import("@/components/admin/AnalyticsManager").then((m) => m.AnalyticsManager));
+
+type TabId = "overview" | "analytics" | "pricing" | "tiers" | "download" | "contactInfo" | "paymentGateway" | "googleAuth" | "seo" | "articles" | "googleAds" | "withdrawals" | "orders" | "marketers" | "support" | "integration" | "audit";
 
 interface AdminData {
   kpis: {
@@ -100,6 +104,7 @@ export function AdminDashboardClient({
 
   const tabs: { id: TabId; icon: React.ComponentType<{ className?: string }>; ar: string; en: string }[] = [
     { id: "overview", icon: LayoutDashboard, ar: "نظرة عامة والمؤشرات", en: "Overview & KPIs" },
+    { id: "analytics", icon: BarChart3, ar: "تحليلات الزوار والصفحات", en: "Visitor & Page Analytics" },
     { id: "pricing", icon: BadgeDollarSign, ar: "إدارة الباقات والأسعار", en: "Pricing & Packages" },
     { id: "tiers", icon: Award, ar: "نسب العمولات والشرائح", en: "Commission Tiers" },
     { id: "download", icon: Download, ar: "تحميل البرنامج والإصدارات", en: "App Download & Releases" },
@@ -351,6 +356,8 @@ export function AdminDashboardClient({
               </div>
             </>
           )}
+
+          {activeTab === "analytics" && <AnalyticsManager locale={locale} />}
 
           {activeTab === "pricing" && <PricingManager locale={locale} />}
 

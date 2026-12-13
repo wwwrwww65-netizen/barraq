@@ -1,11 +1,17 @@
 "use client";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { CheckCircle2, LogIn, UserPlus, ShieldCheck } from "lucide-react";
-import { MarketerDashboard, type MarketerDetails } from "@/components/marketer/MarketerDashboard";
+import { Suspense, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { CheckCircle2, LogIn, UserPlus } from "lucide-react";
+import type { MarketerDetails } from "@/components/marketer/MarketerDashboard";
+import MarketerLoading from "./loading";
 
-export default function MarketerPage() {
+const MarketerDashboard = dynamic(() =>
+  import("@/components/marketer/MarketerDashboard").then((m) => m.MarketerDashboard)
+);
+
+function MarketerPageContent() {
   const params = useParams<{ locale: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -17,7 +23,7 @@ export default function MarketerPage() {
     status: string;
     referralLink: string | null;
     isLinkActive: boolean;
-    stats: { visits: number; attributions: number; conversions: number; commissions: number; withdrawals: number };
+    stats: { visits: number; downloads?: number; uniqueVisitors?: number; attributions: number; conversions: number; commissions: number; withdrawals: number };
     details?: MarketerDetails;
   } | null>(null);
   const [userName, setUserName] = useState("");
@@ -334,5 +340,13 @@ export default function MarketerPage() {
         </form>
       )}
     </div>
+  );
+}
+
+export default function MarketerPage() {
+  return (
+    <Suspense fallback={<MarketerLoading />}>
+      <MarketerPageContent />
+    </Suspense>
   );
 }

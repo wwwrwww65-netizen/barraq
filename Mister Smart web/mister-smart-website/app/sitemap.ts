@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 const PUBLIC_PATHS = [
   { path: "", priority: 1.0, changeFrequency: "daily" as const },
+  { path: "/install", priority: 0.95, changeFrequency: "weekly" as const },
   { path: "/about", priority: 0.8, changeFrequency: "weekly" as const },
   { path: "/products", priority: 0.9, changeFrequency: "weekly" as const },
   { path: "/services", priority: 0.85, changeFrequency: "weekly" as const },

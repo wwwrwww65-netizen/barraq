@@ -15,5 +15,6 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|brand/|downloads/|api/).*)"],
+  // Only intercept root Google Search Console verification files — zero overhead on regular pages
+  matcher: ["/google:token*.html"],
 };

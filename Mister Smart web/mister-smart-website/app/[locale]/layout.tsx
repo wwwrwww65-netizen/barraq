@@ -1,7 +1,8 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Script from "next/script";
 import { notFound } from "next/navigation";
-import { getDirection, getMessages, isValidLocale } from "@/lib/i18n";
+import { SUPPORTED_LOCALES, getDirection, getMessages, isValidLocale } from "@/lib/i18n";
 import { getSeoConfig } from "@/lib/seo-server";
 import { ThemeProvider } from "@/components/ui/ThemeProvider";
 import { CurrencyProvider } from "@/components/ui/CurrencyProvider";
@@ -9,7 +10,13 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { ConditionalFooter } from "@/components/layout/ConditionalFooter";
 import { InteractiveHeroBg } from "@/components/ui/InteractiveHeroBg";
+import { NavigationProgress } from "@/components/ui/NavigationProgress";
+import { AnalyticsTracker } from "@/components/analytics/AnalyticsTracker";
 import { StructuredData } from "@/components/seo/StructuredData";
+
+export function generateStaticParams() {
+  return SUPPORTED_LOCALES.map((locale) => ({ locale }));
+}
 
 export async function generateMetadata({
   params,
@@ -143,6 +150,10 @@ export default async function LocaleLayout({
 
         <ThemeProvider>
           <CurrencyProvider>
+            <Suspense fallback={null}>
+              <NavigationProgress locale={locale} />
+              <AnalyticsTracker locale={locale} />
+            </Suspense>
             <InteractiveHeroBg />
             <Navbar locale={locale} siteName={siteName} logoUrl={logoUrl} nav={messages.nav} />
             <main className="relative z-10 flex-1">{children}</main>

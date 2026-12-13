@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { CheckCircle2, Coins } from "lucide-react";
+import { InstantLink } from "@/components/ui/InstantLink";
 import { useCurrency } from "@/components/ui/CurrencyProvider";
 import {
   CURRENCIES,
@@ -14,19 +14,29 @@ import {
 } from "@/lib/currency";
 import { PRICING_PLANS, WHATSAPP_URL } from "@/lib/data/mister-smart-catalog";
 
-export function PricingSection({ locale }: { locale: "ar" | "en" }) {
+export function PricingSection({
+  locale,
+  initialPricing,
+}: {
+  locale: "ar" | "en";
+  initialPricing?: EditablePricing;
+}) {
   const isAr = locale === "ar";
   const { currency, setCurrency } = useCurrency();
-  const [pricing, setPricing] = useState<EditablePricing>(DEFAULT_PRICING_SAR);
+  const [pricing, setPricing] = useState<EditablePricing>(initialPricing || DEFAULT_PRICING_SAR);
 
   useEffect(() => {
+    if (initialPricing) {
+      setPricing(initialPricing);
+      return;
+    }
     fetch("/api/public/pricing")
       .then((r) => r.json())
       .then((data) => {
         if (data?.pricing) setPricing(data.pricing);
       })
       .catch(() => {});
-  }, []);
+  }, [initialPricing]);
 
   const currInfo = CURRENCIES[currency] || CURRENCIES.SAR;
   const symbol = isAr ? currInfo.symbolAr : currInfo.symbolEn;
@@ -134,8 +144,10 @@ export function PricingSection({ locale }: { locale: "ar" | "en" }) {
                 </ul>
               </div>
 
-              <Link
+              <InstantLink
                 href={`/${locale}/checkout?plan=${plan.id}`}
+                prefetch={true}
+                pendingLabel={isAr ? "جاري الفتح..." : "Opening..."}
                 className={`block text-center rounded-xl py-2.5 text-sm font-semibold transition-all ${
                   plan.highlighted
                     ? "btn-brand-gradient text-white shadow-lg shadow-purple-500/30"
@@ -143,7 +155,7 @@ export function PricingSection({ locale }: { locale: "ar" | "en" }) {
                 }`}
               >
                 {isAr ? "اطلب هذه الباقة الآن" : "Order This Plan"}
-              </Link>
+              </InstantLink>
             </div>
           );
         })}

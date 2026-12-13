@@ -9,13 +9,13 @@ import {
   FileCheck2,
   Layers,
   DatabaseZap,
-  MessageCircle,
   ArrowLeft,
   ArrowRight,
 } from "lucide-react";
 import { isValidLocale } from "@/lib/i18n";
-import { buildPageMetadata, getSeoConfig } from "@/lib/seo-server";
-import { WHATSAPP_URL } from "@/lib/data/mister-smart-catalog";
+import { buildPageMetadata } from "@/lib/seo-server";
+import { getPublicSiteSettings } from "@/lib/site-settings";
+import { DownloadButton } from "@/components/download/DownloadButton";
 
 export async function generateMetadata({
   params,
@@ -40,7 +40,7 @@ export default async function AboutPage({ params }: { params: Promise<{ locale: 
   if (!isValidLocale(locale)) notFound();
   const isAr = locale === "ar";
   const Arrow = isAr ? ArrowLeft : ArrowRight;
-  const seo = await getSeoConfig();
+  const { seo, download } = await getPublicSiteSettings();
   const logoUrl = seo.logoUrl || "/brand/logo.png?v=2";
   const siteName = isAr ? seo.siteNameAr : seo.siteNameEn;
 
@@ -210,15 +210,7 @@ export default async function AboutPage({ params }: { params: Promise<{ locale: 
             : "Explore all 16 modules free for 7 days, or talk to our team for a live demo and data migration."}
         </p>
         <div className="flex flex-wrap justify-center gap-4 pt-2">
-          <a
-            href={WHATSAPP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-6 py-3 text-sm"
-          >
-            <MessageCircle className="h-5 w-5" />
-            {isAr ? "تواصل عبر واتساب" : "Chat on WhatsApp"}
-          </a>
+          <DownloadButton locale={locale} initialConfig={download} />
           <Link
             href={`/${locale}/products`}
             className="inline-flex items-center gap-2 rounded-xl btn-brand-gradient text-white font-bold px-6 py-3 text-sm"

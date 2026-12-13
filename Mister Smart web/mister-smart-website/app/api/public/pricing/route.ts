@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
 import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
+import { getPublicSiteSettings, SITE_SETTINGS_TAG } from "@/lib/site-settings";
 
 const SETTING_KEY = "pricing_plans_sar";
 
@@ -16,16 +18,15 @@ const pricingSchema = z.object({
 });
 
 export async function GET() {
-  try {
-    const row = await prisma.setting.findUnique({ where: { key: SETTING_KEY } });
-    if (row) {
-      const parsed = JSON.parse(row.value) as EditablePricing;
-      return NextResponse.json({ pricing: { ...DEFAULT_PRICING_SAR, ...parsed } });
+  const { pricing } = await getPublicSiteSettings();
+  return NextResponse.json(
+    { pricing },
+    {
+      headers: {
+        "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+      },
     }
-  } catch {
-    // Fallback to defaults if DB not initialized
-  }
-  return NextResponse.json({ pricing: DEFAULT_PRICING_SAR });
+  );
 }
 
 export async function PUT(req: NextRequest) {
@@ -46,6 +47,8 @@ export async function PUT(req: NextRequest) {
       update: { value: JSON.stringify(parsed.data) },
       create: { key: SETTING_KEY, value: JSON.stringify(parsed.data) },
     });
+
+    revalidateTag(SITE_SETTINGS_TAG);
 
     return NextResponse.json({ ok: true, pricing: parsed.data });
   } catch {

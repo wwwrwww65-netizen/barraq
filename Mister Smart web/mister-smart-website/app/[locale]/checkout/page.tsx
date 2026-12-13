@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import CheckoutLoading from "./loading";
 import {
   ShieldCheck,
   CheckCircle2,
@@ -26,8 +27,9 @@ import {
 } from "@/lib/currency";
 import { PRICING_PLANS } from "@/lib/data/mister-smart-catalog";
 import { DEFAULT_CONTACT_INFO, buildWhatsappUrl, type SiteContactInfo } from "@/lib/contact-config";
+import { trackConversionEvent } from "@/components/analytics/AnalyticsTracker";
 
-export default function CheckoutPage() {
+function CheckoutPageContent() {
   const params = useParams<{ locale: string }>();
   const searchParams = useSearchParams();
   const locale = params?.locale === "en" ? "en" : "ar";
@@ -129,6 +131,7 @@ export default function CheckoutPage() {
       });
       if (!res.ok) throw new Error();
       const data = await res.json();
+      trackConversionEvent("CHECKOUT_SUBMIT", `${planName} (${displayPrice} ${symbol})`, paymentMethod);
       if (data.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
@@ -546,5 +549,13 @@ export default function CheckoutPage() {
         </aside>
       </div>
     </div>
+  );
+}
+
+export default function CheckoutPage() {
+  return (
+    <Suspense fallback={<CheckoutLoading />}>
+      <CheckoutPageContent />
+    </Suspense>
   );
 }

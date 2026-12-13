@@ -33,6 +33,8 @@ interface MarketerDashboardProps {
   isLinkActive: boolean;
   stats: {
     visits: number;
+    downloads?: number;
+    uniqueVisitors?: number;
     attributions: number;
     conversions: number;
     commissions: number;
@@ -232,6 +234,8 @@ export function MarketerDashboard({
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {[
                   { id: "visits" as MarketerTab, icon: BarChart3, ar: "عدد الزيارات", en: "Total Visits", value: stats.visits },
+                  { id: "visits" as MarketerTab, icon: Users, ar: "زوار فريدون", en: "Unique Visitors", value: stats.uniqueVisitors ?? 0 },
+                  { id: "visits" as MarketerTab, icon: Link2, ar: "تحميلات البرنامج عبر رابطك", en: "Software Downloads", value: stats.downloads ?? 0 },
                   { id: "attributions" as MarketerTab, icon: Users, ar: "الإحالات المسجلة", en: "Attributions", value: stats.attributions },
                   { id: "conversions" as MarketerTab, icon: Check, ar: "التحويلات المؤكدة", en: "Verified Conversions", value: stats.conversions },
                   { id: "commissions" as MarketerTab, icon: BadgeDollarSign, ar: "العمولات المسجلة", en: "Commissions", value: stats.commissions },

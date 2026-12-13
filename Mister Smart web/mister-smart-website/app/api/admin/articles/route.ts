@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
@@ -35,6 +36,10 @@ export async function POST(request: NextRequest) {
     const data = cleanInput(await request.json());
     if (!data) return NextResponse.json({ error: "يرجى تعبئة الحقول المطلوبة والتأكد من أطوالها." }, { status: 400 });
     const article = await prisma.article.create({ data: { ...data, publishedAt: data.isPublished ? new Date() : null } });
+    revalidatePath("/ar/articles");
+    revalidatePath("/en/articles");
+    revalidatePath(`/ar/articles/${article.slug}`);
+    revalidatePath(`/en/articles/${article.slug}`);
     await prisma.auditLog.create({ data: { actorId: session.userId === "admin-owner" ? undefined : session.userId, action: "ARTICLE_CREATED", entityType: "Article", entityId: article.id, details: article.slug } });
     return NextResponse.json({ article }, { status: 201 });
   } catch (error) {
@@ -55,6 +60,10 @@ export async function PUT(request: NextRequest) {
     const prior = await prisma.article.findUnique({ where: { id }, select: { publishedAt: true } });
     if (!prior) return NextResponse.json({ error: "المقال غير موجود." }, { status: 404 });
     const article = await prisma.article.update({ where: { id }, data: { ...data, publishedAt: data.isPublished ? (prior.publishedAt ?? new Date()) : null } });
+    revalidatePath("/ar/articles");
+    revalidatePath("/en/articles");
+    revalidatePath(`/ar/articles/${article.slug}`);
+    revalidatePath(`/en/articles/${article.slug}`);
     await prisma.auditLog.create({ data: { actorId: session.userId === "admin-owner" ? undefined : session.userId, action: "ARTICLE_UPDATED", entityType: "Article", entityId: article.id, details: article.slug } });
     return NextResponse.json({ article });
   } catch (error) {

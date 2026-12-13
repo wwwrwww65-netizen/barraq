@@ -36,13 +36,26 @@ export function Navbar({
   const { theme, toggleTheme } = useTheme();
   const { currency, setCurrency } = useCurrency();
   const pathname = usePathname();
+  const isAuthArea =
+    pathname?.includes("/account") ||
+    pathname?.includes("/marketer") ||
+    pathname?.includes("/admin") ||
+    pathname?.includes("/login");
 
   useEffect(() => {
-    fetch("/api/account/me")
+    let cancelled = false;
+    fetch("/api/account/me", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setUserRole(d?.user?.role || null))
-      .catch(() => setUserRole(null));
-  }, [pathname]);
+      .then((d) => {
+        if (!cancelled) setUserRole(d?.user?.role || null);
+      })
+      .catch(() => {
+        if (!cancelled) setUserRole(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthArea]);
 
   const isMarketerLoggedIn = userRole === "MARKETER";
   const marketerBtnLabel = isMarketerLoggedIn
@@ -85,7 +98,8 @@ export function Navbar({
             width={88}
             height={88}
             loading="eager"
-            decoding="sync"
+            fetchPriority="high"
+            decoding="async"
             className="h-20 w-20 sm:h-[88px] sm:w-[88px] object-contain shrink-0"
           />
           <span className="text-brand-gradient">{siteName}</span>
@@ -115,7 +129,8 @@ export function Navbar({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`whitespace-nowrap rounded-xl px-3 py-2 border transition-all duration-200 ${
+                  prefetch={true}
+                  className={`whitespace-nowrap rounded-xl px-3 py-2 border active:scale-[0.97] transition-all duration-150 ${
                     isActive
                       ? "border-purple-500/60 dark:border-cyan-400/60 bg-purple-100/90 dark:bg-cyan-500/15 text-purple-900 dark:text-cyan-300 shadow-sm shadow-purple-500/15 dark:shadow-cyan-500/20"
                       : "border-slate-200/90 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.03] text-slate-900 dark:text-slate-100 hover:bg-purple-100/90 dark:hover:bg-cyan-500/15 hover:border-purple-400 dark:hover:border-cyan-400/60 hover:text-purple-900 dark:hover:text-cyan-300 hover:shadow-md hover:shadow-purple-500/20 dark:hover:shadow-cyan-400/25"
@@ -160,7 +175,8 @@ export function Navbar({
           {userRole !== "MARKETER" && userRole !== "CUSTOMER" && (
             <Link
               href={`/${locale}/login`}
-              className="whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+              prefetch={true}
+              className="whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-[0.97] transition-transform"
             >
               {nav.login}
             </Link>
@@ -168,7 +184,8 @@ export function Navbar({
           {!isAdminPage && (
             <Link
               href={`/${locale}/marketer`}
-              className="whitespace-nowrap rounded-xl btn-brand-gradient text-white px-3.5 py-2 text-xs font-bold shadow-md shadow-purple-500/25 transition-all"
+              prefetch={true}
+              className="whitespace-nowrap rounded-xl btn-brand-gradient text-white px-3.5 py-2 text-xs font-bold shadow-md shadow-purple-500/25 active:scale-[0.97] transition-all"
             >
               {marketerBtnLabel}
             </Link>
@@ -216,6 +233,7 @@ export function Navbar({
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={true}
                     onClick={() => setOpen(false)}
                     className="block rounded-xl px-3 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/10"
                   >

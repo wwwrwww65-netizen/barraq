@@ -1,31 +1,10 @@
 import type { Metadata } from "next";
-import { prisma } from "@/lib/db/prisma";
-import { DEFAULT_SEO_CONFIG, type SeoConfig } from "@/lib/seo-config";
-
-const SETTING_KEY = "seo_search_console_config";
+import { type SeoConfig } from "@/lib/seo-config";
+import { getPublicSiteSettings } from "@/lib/site-settings";
 
 export async function getSeoConfig(): Promise<SeoConfig> {
-  try {
-    const row = await prisma.setting.findUnique({ where: { key: SETTING_KEY } });
-    if (row) {
-      const parsed = JSON.parse(row.value) as Partial<SeoConfig>;
-      return {
-        ...DEFAULT_SEO_CONFIG,
-        ...parsed,
-        siteUrl: (parsed.siteUrl || DEFAULT_SEO_CONFIG.siteUrl).replace(/\/$/, ""),
-        socialLinks: {
-          ...DEFAULT_SEO_CONFIG.socialLinks,
-          ...(parsed.socialLinks || {}),
-        },
-      };
-    }
-  } catch {
-    // Fallback to defaults if DB is not initialized yet
-  }
-  return {
-    ...DEFAULT_SEO_CONFIG,
-    siteUrl: DEFAULT_SEO_CONFIG.siteUrl.replace(/\/$/, ""),
-  };
+  const { seo } = await getPublicSiteSettings();
+  return seo;
 }
 
 export async function buildPageMetadata({

@@ -1,22 +1,19 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import {
   ShieldCheck,
-  CheckCircle2,
   ArrowLeft,
   ArrowRight,
-  MessageCircle,
-  Sparkles,
   Layers,
   Cloud,
   FileCheck2,
+  Sparkles,
 } from "lucide-react";
+import { InstantLink } from "@/components/ui/InstantLink";
 import { isValidLocale } from "@/lib/i18n";
-import { getSeoConfig } from "@/lib/seo-server";
+import { getPublicSiteSettings } from "@/lib/site-settings";
 import { notFound } from "next/navigation";
-import { SYSTEM_MODULES, WHATSAPP_URL } from "@/lib/data/mister-smart-catalog";
+import { SYSTEM_MODULES } from "@/lib/data/mister-smart-catalog";
 import { PricingSection } from "@/components/pricing/PricingSection";
-import { DownloadButton } from "@/components/download/DownloadButton";
 
 export async function generateMetadata({
   params,
@@ -25,7 +22,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   const isAr = locale !== "en";
-  const seo = await getSeoConfig();
+  const { seo } = await getPublicSiteSettings();
   return {
     title: {
       absolute: isAr ? seo.defaultTitleAr : seo.defaultTitleEn,
@@ -43,7 +40,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
   if (!isValidLocale(locale)) notFound();
   const isAr = locale === "ar";
   const Arrow = isAr ? ArrowLeft : ArrowRight;
-  const seo = await getSeoConfig();
+  const { seo, pricing, download } = await getPublicSiteSettings();
   const logoUrl = seo.logoUrl || "/brand/logo.png?v=2";
   const siteName = isAr ? seo.siteNameAr : seo.siteNameEn;
 
@@ -109,7 +106,8 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
               width={240}
               height={240}
               loading="eager"
-              decoding="sync"
+              fetchPriority="high"
+              decoding="async"
               className="h-full w-full object-contain"
             />
           </div>
@@ -130,30 +128,39 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
               ? "نظام شامل ومتقدم لإدارة المطاعم والمقاهي والمنشآت التجارية يجمع نقاط البيع، المحاسبة، المخزون، الموارد البشرية، شاشات المطبخ (KDS)، الواتساب المدمج، وشركات التوصيل — يعمل دون إنترنت مع مزامنة محلية وتخزين سحابي مباشر."
               : "A complete POS & ERP platform for restaurants, cafes, and commercial businesses combining sales, accounting, inventory, HR, KDS, built-in WhatsApp, and delivery apps — Offline-First with LAN Sync and direct cloud storage."}
           </p>
-          <div className="mt-10 flex flex-wrap justify-center gap-4">
-            <DownloadButton locale={locale} />
-            <a
-              href={WHATSAPP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-xl btn-brand-gradient text-white font-bold px-7 py-3.5 shadow-lg shadow-purple-500/30 transition-all"
+          <div className="mt-10 flex flex-col items-center gap-4">
+            {/* Featured Primary CTA — Above Secondary Options */}
+            <InstantLink
+              href={`/${locale}/install`}
+              prefetch={true}
+              pendingLabel={isAr ? "جاري الانتقال..." : "Opening..."}
+              className="group relative inline-flex items-center justify-center gap-3 rounded-2xl btn-brand-gradient text-white font-extrabold text-base sm:text-lg px-10 py-4 shadow-2xl shadow-purple-600/35 dark:shadow-cyan-500/25 ring-4 ring-purple-500/20 dark:ring-cyan-400/25 hover:scale-[1.02] transition-all duration-200"
             >
-              <MessageCircle className="h-5 w-5" />
-              {isAr ? "اطلب عرضاً وتجربة 7 أيام عبر واتساب" : "Request 7-Day Trial on WhatsApp"}
-            </a>
-            <Link
-              href={`/${locale}/products`}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-cyan-400/40 bg-white dark:bg-cyan-500/10 hover:bg-slate-100 dark:hover:bg-cyan-500/20 text-slate-900 dark:text-cyan-200 font-bold px-6 py-3.5 transition-colors"
-            >
-              {isAr ? "استعرض المواصفات الكاملة" : "Explore Full Specs"}
-              <Arrow className="h-4 w-4" />
-            </Link>
-            <Link
-              href={`/${locale}/marketer`}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-white/20 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-900 dark:text-white font-semibold px-6 py-3.5 transition-colors"
-            >
-              {isAr ? "انضم كمسوق" : "Join as Marketer"}
-            </Link>
+              <Sparkles className="h-5 w-5 text-cyan-200 transition-transform duration-200 group-hover:rotate-12" />
+              <span>{isAr ? "ابدأ الآن مجاناً" : "Start Free Now"}</span>
+              <Arrow className="h-5 w-5 transition-transform duration-200 group-hover:-translate-x-0.5 rtl:group-hover:-translate-x-1 ltr:group-hover:translate-x-1" />
+            </InstantLink>
+
+            {/* Secondary Action Buttons Row */}
+            <div className="flex flex-wrap justify-center gap-3.5">
+              <InstantLink
+                href={`/${locale}/products`}
+                prefetch={true}
+                pendingLabel={isAr ? "جاري الفتح..." : "Opening..."}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-cyan-400/40 bg-white dark:bg-cyan-500/10 hover:bg-slate-100 dark:hover:bg-cyan-500/20 text-slate-900 dark:text-cyan-200 font-bold px-6 py-3.5 transition-colors"
+              >
+                {isAr ? "استعرض المواصفات الكاملة" : "Explore Full Specs"}
+                <Arrow className="h-4 w-4" />
+              </InstantLink>
+              <InstantLink
+                href={`/${locale}/marketer`}
+                prefetch={true}
+                pendingLabel={isAr ? "جاري الفتح..." : "Opening..."}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-white/20 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-900 dark:text-white font-semibold px-6 py-3.5 transition-colors"
+              >
+                {isAr ? "انضم كمسوق" : "Join as Marketer"}
+              </InstantLink>
+            </div>
           </div>
         </div>
       </section>
@@ -208,7 +215,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
       </section>
 
       {/* 3. Pricing Packages (Live Editable + Multi-Currency) */}
-      <PricingSection locale={locale} />
+      <PricingSection locale={locale} initialPricing={pricing} />
 
       {/* 4. Core Modules Overview */}
       <section className="bg-slate-50 dark:bg-slate-900/50 py-20">
@@ -237,10 +244,15 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
             ))}
           </div>
           <div className="text-center mt-10">
-            <Link href={`/${locale}/products`} className="inline-flex items-center gap-2 rounded-xl bg-brand-navy dark:bg-sky-500 text-white dark:text-slate-950 font-semibold px-6 py-3 text-sm">
+            <InstantLink
+              href={`/${locale}/products`}
+              prefetch={true}
+              pendingLabel={isAr ? "جاري الفتح..." : "Opening..."}
+              className="inline-flex items-center gap-2 rounded-xl bg-brand-navy dark:bg-sky-500 text-white dark:text-slate-950 font-semibold px-6 py-3 text-sm"
+            >
               {isAr ? "عرض الدليل الفني والمواصفات الكاملة" : "View Full Technical Guide"}
               <Arrow className="h-4 w-4" />
-            </Link>
+            </InstantLink>
           </div>
         </div>
       </section>
@@ -253,22 +265,27 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
           </h2>
           <p className="mt-3 text-slate-300 max-w-xl mx-auto">
             {isAr
-              ? "تواصل معنا مباشرة عبر واتساب لطلب عرض توضيحي وتجربة عملية للنظام، أو انضم إلى برنامج المسوقين."
-              : "Reach out on WhatsApp for a live demo and 7-day trial, or join our affiliate marketer program."}
+              ? "حمّل النسخة التجريبية المجانية لمدة 7 أيام بجميع المميزات مفتوحة، أو انضم إلى برنامج المسوقين."
+              : "Download the 7-day free trial with all features unlocked, or join our affiliate marketer program."}
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-4">
-            <a
-              href={WHATSAPP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-6 py-3"
+            <InstantLink
+              href={`/${locale}/install`}
+              prefetch={true}
+              pendingLabel={isAr ? "جاري الانتقال..." : "Opening..."}
+              className="inline-flex items-center gap-2 rounded-xl btn-brand-gradient text-white font-extrabold px-7 py-3 shadow-lg shadow-purple-500/30"
             >
-              <MessageCircle className="h-5 w-5" />
-              {isAr ? "تواصل عبر واتساب" : "Chat on WhatsApp"}
-            </a>
-            <Link href={`/${locale}/marketer`} className="rounded-xl border border-white/25 hover:bg-white/10 px-6 py-3 font-semibold">
+              <Sparkles className="h-4 w-4 text-cyan-200" />
+              <span>{isAr ? "ابدأ الآن مجاناً" : "Start Free Now"}</span>
+            </InstantLink>
+            <InstantLink
+              href={`/${locale}/marketer`}
+              prefetch={true}
+              pendingLabel={isAr ? "جاري الفتح..." : "Opening..."}
+              className="rounded-xl border border-white/25 hover:bg-white/10 px-6 py-3 font-semibold"
+            >
               {isAr ? "انضم كمسوق" : "Join as Marketer"}
-            </Link>
+            </InstantLink>
           </div>
         </div>
       </section>

@@ -1,25 +1,8 @@
-import { prisma } from "@/lib/db/prisma";
-import { getSeoConfig } from "@/lib/seo-server";
-import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
-import { DEFAULT_CONTACT_INFO, type SiteContactInfo } from "@/lib/contact-config";
+import { getPublicSiteSettings } from "@/lib/site-settings";
 
 export async function StructuredData({ locale }: { locale: "ar" | "en" }) {
   const isAr = locale === "ar";
-  const seo = await getSeoConfig();
-
-  let pricing: EditablePricing = DEFAULT_PRICING_SAR;
-  let contact: SiteContactInfo = DEFAULT_CONTACT_INFO;
-
-  try {
-    const [pricingRow, contactRow] = await Promise.all([
-      prisma.setting.findUnique({ where: { key: "pricing_plans_sar" } }),
-      prisma.setting.findUnique({ where: { key: "site_contact_info" } }),
-    ]);
-    if (pricingRow) pricing = { ...DEFAULT_PRICING_SAR, ...JSON.parse(pricingRow.value) };
-    if (contactRow) contact = { ...DEFAULT_CONTACT_INFO, ...JSON.parse(contactRow.value) };
-  } catch {
-    // Fallback to defaults
-  }
+  const { seo, pricing, contact } = await getPublicSiteSettings();
 
   const baseUrl = seo.siteUrl.replace(/\/$/, "");
   const logoAbsolute = seo.logoUrl.startsWith("http")

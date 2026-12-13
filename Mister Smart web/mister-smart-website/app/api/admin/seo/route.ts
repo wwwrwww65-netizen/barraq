@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
@@ -11,6 +12,7 @@ import {
   type SeoConfig,
 } from "@/lib/seo-config";
 import { getSeoConfig } from "@/lib/seo-server";
+import { SITE_SETTINGS_TAG } from "@/lib/site-settings";
 
 const SETTING_KEY = "seo_search_console_config";
 
@@ -100,6 +102,8 @@ export async function PUT(req: NextRequest) {
       update: { value: JSON.stringify(updated) },
       create: { key: SETTING_KEY, value: JSON.stringify(updated) },
     });
+
+    revalidateTag(SITE_SETTINGS_TAG);
 
     // Also persist physical HTML verification file into public/ when writable (local / VPS)
     if (updated.enabled && updated.verificationFileName && updated.verificationFileContent) {

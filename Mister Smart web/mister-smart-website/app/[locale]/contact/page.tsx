@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { MessageCircle, PhoneCall, Mail, Globe2, Send, CheckCircle2, Sparkles } from "lucide-react";
 import { DEFAULT_CONTACT_INFO, buildWhatsappUrl, type SiteContactInfo } from "@/lib/contact-config";
+import { trackConversionEvent } from "@/components/analytics/AnalyticsTracker";
 
 export default function ContactPage() {
   const params = useParams<{ locale: string }>();
@@ -37,6 +38,7 @@ export default function ContactPage() {
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error();
+      trackConversionEvent("CONTACT_SUBMIT", form.subject || "Contact Form", form.contact);
       setStatus("success");
       setForm({ fullName: "", contact: "", subject: "", message: "", privacyAccepted: false });
     } catch {

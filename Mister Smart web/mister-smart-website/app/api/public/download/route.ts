@@ -1,21 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
 import { DEFAULT_DOWNLOAD_CONFIG, type AppDownloadConfig } from "@/lib/download-config";
+import { getPublicSiteSettings, SITE_SETTINGS_TAG } from "@/lib/site-settings";
 
 const SETTING_KEY = "app_download_config";
 
 export async function GET() {
-  try {
-    const row = await prisma.setting.findUnique({ where: { key: SETTING_KEY } });
-    if (row) {
-      return NextResponse.json({ config: { ...DEFAULT_DOWNLOAD_CONFIG, ...JSON.parse(row.value) } });
+  const { download } = await getPublicSiteSettings();
+  return NextResponse.json(
+    { config: download },
+    {
+      headers: {
+        "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+      },
     }
-  } catch {
-    // fallback
-  }
-  return NextResponse.json({ config: DEFAULT_DOWNLOAD_CONFIG });
+  );
 }
 
 export async function PUT(req: NextRequest) {
@@ -38,6 +40,8 @@ export async function PUT(req: NextRequest) {
       update: { value: JSON.stringify(updated) },
       create: { key: SETTING_KEY, value: JSON.stringify(updated) },
     });
+
+    revalidateTag(SITE_SETTINGS_TAG);
 
     await prisma.auditLog.create({
       data: {

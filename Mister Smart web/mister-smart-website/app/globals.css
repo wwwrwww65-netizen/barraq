@@ -62,3 +62,53 @@
 .dark .admin-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(56, 189, 248, 0.65);
 }
+
+/* Tactile instant press feedback & ultra-modern shimmer skeleton */
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes ms-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.ms-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.16);
+}
+.dark .ms-skeleton {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ms-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  animation: ms-shimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.dark .ms-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.14) 50%,
+    transparent 100%
+  );
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-skeleton::after {
+    animation: none;
+  }
+}

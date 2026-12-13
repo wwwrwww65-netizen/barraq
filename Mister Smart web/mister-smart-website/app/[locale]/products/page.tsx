@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { CheckCircle2, MessageCircle } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { isValidLocale } from "@/lib/i18n";
 import { buildPageMetadata } from "@/lib/seo-server";
+import { getPublicSiteSettings } from "@/lib/site-settings";
 import { notFound } from "next/navigation";
-import { SYSTEM_MODULES, WHATSAPP_URL } from "@/lib/data/mister-smart-catalog";
+import { SYSTEM_MODULES } from "@/lib/data/mister-smart-catalog";
 import { PricingSection } from "@/components/pricing/PricingSection";
 import { DownloadButton } from "@/components/download/DownloadButton";
 
@@ -29,6 +30,7 @@ export default async function ProductsPage({ params }: { params: Promise<{ local
   const { locale } = await params;
   if (!isValidLocale(locale)) notFound();
   const isAr = locale === "ar";
+  const { pricing, download } = await getPublicSiteSettings();
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 space-y-16">
@@ -47,16 +49,7 @@ export default async function ProductsPage({ params }: { params: Promise<{ local
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <DownloadButton locale={locale} />
-          <a
-            href={WHATSAPP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl btn-brand-gradient text-white font-bold px-5 py-3 text-sm"
-          >
-            <MessageCircle className="h-5 w-5" />
-            {isAr ? "تواصل عبر واتساب" : "Chat on WhatsApp"}
-          </a>
+          <DownloadButton locale={locale} initialConfig={download} />
         </div>
       </div>
 
@@ -80,7 +73,7 @@ export default async function ProductsPage({ params }: { params: Promise<{ local
       </div>
 
       {/* Pricing Summary */}
-      <PricingSection locale={locale} />
+      <PricingSection locale={locale} initialPricing={pricing} />
     </div>
   );
 }
