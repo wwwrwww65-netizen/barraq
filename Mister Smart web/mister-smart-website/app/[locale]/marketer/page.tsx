@@ -173,10 +173,10 @@ function MarketerPageContent() {
           </h2>
           <div>
             <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
-              {isAr ? "البريد الإلكتروني المسجل" : "Registered Email"}
+              {isAr ? "اسم المستخدم أو البريد الإلكتروني" : "Username or Email"}
             </label>
             <input
-              type="email"
+              type="text"
               required
               dir="ltr"
               value={loginForm.email}

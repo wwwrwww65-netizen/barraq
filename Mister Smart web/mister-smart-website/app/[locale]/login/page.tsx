@@ -43,9 +43,9 @@ export default function LoginPage() {
         <h1 className="text-2xl font-extrabold mb-6">{isAr ? "تسجيل الدخول" : "Sign In"}</h1>
         <form onSubmit={onSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-1">{isAr ? "البريد الإلكتروني" : "Email"}</label>
+            <label className="block text-sm font-medium mb-1">{isAr ? "اسم المستخدم أو البريد الإلكتروني" : "Username or Email"}</label>
             <input
-              type="email"
+              type="text"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}

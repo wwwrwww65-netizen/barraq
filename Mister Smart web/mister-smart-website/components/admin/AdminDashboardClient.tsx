@@ -37,6 +37,9 @@ const SeoManager = dynamic(() => import("@/components/admin/SeoManager").then((m
 const ArticlesManager = dynamic(() => import("@/components/admin/ArticlesManager").then((m) => m.ArticlesManager));
 const GoogleAdsManager = dynamic(() => import("@/components/admin/GoogleAdsManager").then((m) => m.GoogleAdsManager));
 const AnalyticsManager = dynamic(() => import("@/components/admin/AnalyticsManager").then((m) => m.AnalyticsManager));
+const AdminCreateMarketerForm = dynamic(() =>
+  import("@/components/admin/AdminCreateMarketerForm").then((m) => m.AdminCreateMarketerForm)
+);
 
 type TabId = "overview" | "analytics" | "pricing" | "tiers" | "download" | "contactInfo" | "paymentGateway" | "googleAuth" | "seo" | "articles" | "googleAds" | "withdrawals" | "orders" | "marketers" | "support" | "integration" | "audit";
 
@@ -415,49 +418,53 @@ export function AdminDashboardClient({
           )}
 
           {activeTab === "marketers" && (
-            <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0B1026] p-6 space-y-4">
-              <h2 className="text-lg font-bold text-slate-950 dark:text-white">
-                {isAr ? "إدارة المسوقين وطلبات الانضمام" : "Marketers & Applications"}
-              </h2>
-              {!data?.marketers.length ? (
-                <p className="text-sm text-slate-600 dark:text-slate-300">
-                  {isAr ? "لا توجد طلبات مسوقين حالياً." : "No marketer applications yet."}
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {data.marketers.map((m) => (
-                    <div
-                      key={m.id}
-                      className="rounded-xl border border-slate-200 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-4"
-                    >
-                      <div>
-                        <p className="font-bold text-slate-900 dark:text-white">{m.user.fullName}</p>
-                        <p className="text-xs text-slate-600 dark:text-slate-300">
-                          {m.user.email} {m.user.phone ? `• ${m.user.phone}` : ""} • {m.status}
-                        </p>
+            <div className="space-y-6">
+              <AdminCreateMarketerForm locale={locale} onCreated={loadData} />
+
+              <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0B1026] p-6 space-y-4">
+                <h2 className="text-lg font-bold text-slate-950 dark:text-white">
+                  {isAr ? "إدارة المسوقين وطلبات الانضمام" : "Marketers & Applications"}
+                </h2>
+                {!data?.marketers.length ? (
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    {isAr ? "لا توجد طلبات مسوقين حالياً." : "No marketer applications yet."}
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {data.marketers.map((m) => (
+                      <div
+                        key={m.id}
+                        className="rounded-xl border border-slate-200 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-4"
+                      >
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-white">{m.user.fullName}</p>
+                          <p className="text-xs text-slate-600 dark:text-slate-300">
+                            {m.user.email} {m.user.phone ? `• ${m.user.phone}` : ""} • {m.status}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => updateMarketerStatus(m.id, "ACTIVE")}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {isAr ? "تفعيل" : "Approve"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateMarketerStatus(m.id, "REJECTED")}
+                            className="inline-flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-semibold"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            {isAr ? "رفض" : "Reject"}
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => updateMarketerStatus(m.id, "ACTIVE")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          {isAr ? "تفعيل" : "Approve"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateMarketerStatus(m.id, "REJECTED")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-semibold"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          {isAr ? "رفض" : "Reject"}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
