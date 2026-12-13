@@ -431,3 +431,67 @@ model Setting {
   value     String
   updatedAt DateTime @updatedAt
 }
+
+model SiteAnalyticsEvent {
+  id           String @id
+  visitorId    String
+  sessionId    String
+  path         String
+  fullPath     String
+  pageTitle    String @default("")
+  locale       String @default("ar")
+  referrer     String @default("")
+  referrerHost String @default("direct")
+  utmSource    String @default("")
+  utmMedium    String @default("")
+  utmCampaign  String @default("")
+  referralCode String @default("")
+  deviceType   String @default("desktop")
+  browser      String @default("Other")
+  os           String @default("Other")
+  country      String @default("")
+  city         String @default("")
+  screenRes    String @default("")
+  language     String @default("")
+  isNewVisitor Int    @default(0)
+  isEntry      Int    @default(0)
+  isBot        Int    @default(0)
+  durationSec  Int    @default(0)
+  maxScrollPct Int    @default(0)
+  clickCount   Int    @default(0)
+  lastAction   String @default("")
+  createdAt    String
+  lastSeenAt   String
+
+  @@index([createdAt], map: "idx_sae_createdAt")
+  @@index([lastSeenAt], map: "idx_sae_lastSeenAt")
+  @@index([path], map: "idx_sae_path")
+  @@index([visitorId], map: "idx_sae_visitorId")
+  @@index([sessionId], map: "idx_sae_sessionId")
+  @@index([referralCode], map: "idx_sae_refCode")
+}
+
+model SiteConversionEvent {
+  id           String @id
+  eventType    String
+  visitorId    String
+  sessionId    String
+  path         String @default("")
+  locale       String @default("ar")
+  referralCode String @default("")
+  referrerHost String @default("direct")
+  utmSource    String @default("")
+  utmCampaign  String @default("")
+  deviceType   String @default("desktop")
+  browser      String @default("Other")
+  os           String @default("Other")
+  country      String @default("")
+  city         String @default("")
+  targetLabel  String @default("")
+  targetMeta   String @default("")
+  createdAt    String
+
+  @@index([createdAt], map: "idx_sce_createdAt")
+  @@index([eventType], map: "idx_sce_eventType")
+  @@index([referralCode], map: "idx_sce_refCode")
+}

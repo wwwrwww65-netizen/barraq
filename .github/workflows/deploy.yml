@@ -1,0 +1,556 @@
+name: Deploy MISTER SMART (Website, Cloud API & Windows Installer)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      deploy_website:
+        description: "نشر الموقع وتحديث جداول Prisma فقط (دون مسح بيانات الموقع)"
+        type: boolean
+        default: true
+      deploy_cloud_server:
+        description: "تحديث كود السيرفر السحابي وطبقة القاعدة فقط (دون مسح بيانات المطاعم)"
+        type: boolean
+        default: false
+      build_installer:
+        description: "بناء ملف التنصيب Windows (.exe) ورفعه للسيرفر وتحديث الإصدار"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy-mr-smart
+  cancel-in-progress: false
+
+jobs:
+  # ============================================================================
+  # 1) كشف ذكي للتغييرات لتشغيل ما تغيّر فقط دون التأثير على بقية الخدمات
+  # ============================================================================
+  detect-changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      website: ${{ steps.detect.outputs.website }}
+      cloud: ${{ steps.detect.outputs.cloud }}
+      installer: ${{ steps.detect.outputs.installer }}
+      app_version: ${{ steps.detect.outputs.app_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine jobs to run
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_VERSION=$(node -p "require('./package.json').version")
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+
+          WEBSITE="false"
+          CLOUD="false"
+          INSTALLER="false"
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            WEBSITE="${{ inputs.deploy_website }}"
+            CLOUD="${{ inputs.deploy_cloud_server }}"
+            INSTALLER="${{ inputs.build_installer }}"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            INSTALLER="true"
+          else
+            BEFORE="${{ github.event.before }}"
+            AFTER="${{ github.sha }}"
+
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              if git rev-parse HEAD~1 >/dev/null 2>&1; then
+                BEFORE=$(git rev-parse HEAD~1)
+              else
+                BEFORE=""
+              fi
+            fi
+
+            if [ -n "$BEFORE" ]; then
+              CHANGED_FILES=$(git diff --name-only "$BEFORE" "$AFTER")
+              echo "Changed files:"
+              echo "$CHANGED_FILES"
+
+              if echo "$CHANGED_FILES" | grep -q '^Mister Smart web/mister-smart-website/'; then
+                WEBSITE="true"
+              fi
+
+              if echo "$CHANGED_FILES" | grep -qE '^(cloud-server/|admin-dashboard\.html$)'; then
+                CLOUD="true"
+              fi
+
+              if echo "$CHANGED_FILES" | grep -q '^package\.json$'; then
+                OLD_VER=$(git show "${BEFORE}:package.json" 2>/dev/null | node -e "const fs=require('fs'); try { console.log(JSON.parse(fs.readFileSync(0,'utf8')).version || ''); } catch { console.log(''); }")
+                if [ -n "$OLD_VER" ] && [ "$OLD_VER" != "$APP_VERSION" ]; then
+                  echo "Detected package.json version bump: ${OLD_VER} -> ${APP_VERSION}"
+                  INSTALLER="true"
+                fi
+              fi
+            fi
+          fi
+
+          echo "website=${WEBSITE}" >> "$GITHUB_OUTPUT"
+          echo "cloud=${CLOUD}" >> "$GITHUB_OUTPUT"
+          echo "installer=${INSTALLER}" >> "$GITHUB_OUTPUT"
+          echo "Plan -> website=${WEBSITE}, cloud=${CLOUD}, installer=${INSTALLER}, version=${APP_VERSION}"
+
+  # ============================================================================
+  # 2) نشر موقع الويب (بناء معزول في Staging + نسخة احتياطية مدوّرة 5 نسخ فقط)
+  #    لا يمس بيانات الموقع الحية ولا ملفات التحميل ولا mister-casher-cloud.service
+  # ============================================================================
+  deploy-website:
+    name: Deploy Website (Next.js)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.website == 'true'
+    runs-on: ubuntu-latest
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_PORT: ${{ secrets.SERVER_PORT }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSHPASS: ${{ secrets.SERVER_PASSWORD }}
+    steps:
+      - name: Verify required secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in SERVER_HOST SERVER_PORT SERVER_USER SSHPASS; do
+            if [ -z "${!v:-}" ]; then
+              echo "::error::Missing required GitHub Secret for $v"
+              exit 1
+            fi
+          done
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Pre-deploy TypeScript & Prisma check (before touching server)
+        working-directory: Mister Smart web/mister-smart-website
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npx prisma generate
+          npx tsc --noEmit
+
+      - name: Install SSH & rsync tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass rsync
+
+      - name: Sync website source to staging directory on server
+        run: |
+          set -euo pipefail
+          SSH_OPTS="-p ${SERVER_PORT} -o StrictHostKeyChecking=no -o ServerAliveInterval=15"
+          sshpass -e ssh ${SSH_OPTS} "${SERVER_USER}@${SERVER_HOST}" "mkdir -p /opt/mister-smart-web-staging"
+          rsync -az --delete \
+            --exclude='node_modules/' \
+            --exclude='.next/' \
+            --exclude='public/downloads/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='*.db' \
+            --exclude='*.db-*' \
+            --exclude='tsconfig.tsbuildinfo' \
+            -e "sshpass -e ssh ${SSH_OPTS}" \
+            "Mister Smart web/mister-smart-website/" \
+            "${SERVER_USER}@${SERVER_HOST}:/opt/mister-smart-web-staging/"
+
+      - name: Build in staging, backup DB (max 5), sync schema safely & reload web service
+        run: |
+          set -euo pipefail
+          SSH_OPTS="-p ${SERVER_PORT} -o StrictHostKeyChecking=no -o ServerAliveInterval=15"
+          sshpass -e ssh ${SSH_OPTS} "${SERVER_USER}@${SERVER_HOST}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          export PATH="/usr/local/bin:/usr/bin:/bin"
+
+          echo "=== 1. Load production env (never stored in git) ==="
+          set -a
+          source /etc/mister-smart-web/.env
+          set +a
+
+          echo "=== 2. Install deps & build in isolated staging dir (zero impact if build fails) ==="
+          cd /opt/mister-smart-web-staging
+          nice -n 19 ionice -c 3 npm install --no-audit --no-fund
+          nice -n 19 npx prisma generate
+          nice -n 19 ionice -c 3 env NODE_OPTIONS="--max-old-space-size=1024" npm run build
+
+          echo "=== 3. Pre-deploy DB backup with rotation (keep latest 5 only) ==="
+          mkdir -p /var/lib/mister-smart-web/backups
+          STAMP=$(date +%Y%m%d-%H%M%S)
+          if [ -f /var/lib/mister-smart-web/mister-smart.db ]; then
+            cp -p /var/lib/mister-smart-web/mister-smart.db "/var/lib/mister-smart-web/backups/pre-deploy-${STAMP}.db"
+            chown mister-smart-web:mister-smart-web "/var/lib/mister-smart-web/backups/pre-deploy-${STAMP}.db"
+            chmod 600 "/var/lib/mister-smart-web/backups/pre-deploy-${STAMP}.db"
+            ls -1t /var/lib/mister-smart-web/backups/pre-deploy-*.db 2>/dev/null | tail -n +6 | xargs -r rm -f
+          fi
+
+          echo "=== 4. Non-destructive schema sync (NEVER uses --accept-data-loss) ==="
+          nice -n 19 npx prisma db push --skip-generate
+
+          echo "=== 5. Promote verified build to /opt/mister-smart-web (preserving downloads, brand & DB) ==="
+          rsync -a --delete \
+            --exclude='public/downloads/' \
+            --exclude='public/brand/' \
+            --exclude='.next/cache/' \
+            --exclude='.env' \
+            --exclude='*.db' \
+            --exclude='*.db-*' \
+            /opt/mister-smart-web-staging/ /opt/mister-smart-web/
+          mkdir -p /opt/mister-smart-web/public/brand /opt/mister-smart-web/public/downloads /opt/mister-smart-web/.next/cache
+          rsync -a --ignore-existing /opt/mister-smart-web-staging/public/brand/ /opt/mister-smart-web/public/brand/ 2>/dev/null || true
+
+          chown -R root:mister-smart-web /opt/mister-smart-web
+          chmod -R a+rX /opt/mister-smart-web/public
+          chown -R mister-smart-web:mister-smart-web \
+            /opt/mister-smart-web/.next/cache \
+            /opt/mister-smart-web/public \
+            /opt/mister-smart-web/app \
+            /var/lib/mister-smart-web
+          chmod 755 /opt/mister-smart-web /opt/mister-smart-web/public /opt/mister-smart-web/public/brand /opt/mister-smart-web/public/downloads
+          chmod 700 /var/lib/mister-smart-web /var/lib/mister-smart-web/backups
+
+          echo "=== 6. Restart ONLY mister-smart-web.service & verify ==="
+          systemctl restart mister-smart-web.service
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:3000/ar >/dev/null 2>&1; then
+              echo "Website healthy on attempt $i"
+              break
+            fi
+            sleep 2
+            if [ "$i" -eq 10 ]; then
+              echo "::error::mister-smart-web failed health check!"
+              journalctl -u mister-smart-web.service -n 30 --no-pager
+              exit 1
+            fi
+          done
+
+          echo "=== 7. Confirm mister-casher-cloud.service untouched & healthy ==="
+          curl -fsS http://127.0.0.1:8787/health
+          echo ""
+          echo "WEBSITE_DEPLOY_OK"
+          REMOTE
+
+  # ============================================================================
+  # 3) تحديث كود السيرفر السحابي وطبقة القاعدة (cloud-server/) فقط
+  #    لا يمس /etc/mister-casher-cloud/.env ولا بيانات المطاعم الحية
+  #    يتضمن فحصاً نحوياً + نسخة احتياطية مدوّرة (5 نسخ) + استرجاعاً تلقائياً
+  # ============================================================================
+  deploy-cloud-server:
+    name: Deploy Cloud Server & DB Layer
+    needs: detect-changes
+    if: needs.detect-changes.outputs.cloud == 'true'
+    runs-on: ubuntu-latest
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_PORT: ${{ secrets.SERVER_PORT }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSHPASS: ${{ secrets.SERVER_PASSWORD }}
+    steps:
+      - name: Verify required secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in SERVER_HOST SERVER_PORT SERVER_USER SSHPASS; do
+            if [ -z "${!v:-}" ]; then
+              echo "::error::Missing required GitHub Secret for $v"
+              exit 1
+            fi
+          done
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 & syntax-check cloud-server files
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Validate JS syntax before upload
+        run: |
+          set -euo pipefail
+          node --check cloud-server/server.js
+          node --check cloud-server/sql-database.js
+          test -s admin-dashboard.html
+          echo "Cloud server syntax OK"
+
+      - name: Install SSH tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass
+
+      - name: Upload staged cloud-server files & apply safely with auto-rollback
+        run: |
+          set -euo pipefail
+          SSH_OPTS="-p ${SERVER_PORT} -o StrictHostKeyChecking=no -o ServerAliveInterval=15"
+          sshpass -e ssh ${SSH_OPTS} "${SERVER_USER}@${SERVER_HOST}" "rm -rf /tmp/mc-cloud-stage && mkdir -p /tmp/mc-cloud-stage"
+          sshpass -e scp -P "${SERVER_PORT}" -o StrictHostKeyChecking=no \
+            cloud-server/server.js \
+            cloud-server/sql-database.js \
+            cloud-server/package.json \
+            admin-dashboard.html \
+            "${SERVER_USER}@${SERVER_HOST}:/tmp/mc-cloud-stage/"
+
+          sshpass -e ssh ${SSH_OPTS} "${SERVER_USER}@${SERVER_HOST}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          export PATH="/usr/local/bin:/usr/bin:/bin"
+
+          echo "=== 1. Validate staged code on server ==="
+          /usr/local/bin/node --check /tmp/mc-cloud-stage/server.js
+          /usr/local/bin/node --check /tmp/mc-cloud-stage/sql-database.js
+
+          echo "=== 2. Pre-deploy backup (code + control cloud.sqlite) with rotation (keep latest 5) ==="
+          STAMP=$(date +%Y%m%d-%H%M%S)
+          BK_ROOT="/var/lib/mister-casher-cloud/deploy-backups"
+          BK_DIR="${BK_ROOT}/pre-deploy-${STAMP}"
+          mkdir -p "$BK_DIR"
+          cp -p /opt/mister-casher-cloud/server.js "$BK_DIR/server.js"
+          cp -p /opt/mister-casher-cloud/sql-database.js "$BK_DIR/sql-database.js"
+          cp -p /opt/mister-casher-cloud/package.json "$BK_DIR/package.json"
+          [ -f /opt/mister-casher-cloud/admin-dashboard.html ] && cp -p /opt/mister-casher-cloud/admin-dashboard.html "$BK_DIR/admin-dashboard.html"
+
+          # Safe online SQLite backup of control plane DB only (tenant DBs already have 6h automatic backups)
+          /usr/local/bin/node -e '
+            const Database = require("/opt/mister-casher-cloud/node_modules/better-sqlite3");
+            const db = new Database("/var/lib/mister-casher-cloud/cloud.sqlite", { readonly: true, fileMustExist: true });
+            db.backup(process.argv[1]).then(() => db.close()).catch((e) => { db.close(); process.exit(1); });
+          ' "${BK_DIR}/cloud.sqlite"
+
+          chown -R mister-casher-cloud:mister-casher-cloud "$BK_ROOT"
+          chmod 700 "$BK_ROOT" "$BK_DIR"
+          ls -1dt "${BK_ROOT}"/pre-deploy-* 2>/dev/null | tail -n +6 | xargs -r rm -rf
+
+          echo "=== 3. Check if dependencies changed ==="
+          PKG_CHANGED="false"
+          if ! cmp -s /opt/mister-casher-cloud/package.json /tmp/mc-cloud-stage/package.json; then
+            PKG_CHANGED="true"
+          fi
+
+          echo "=== 4. Apply new code files (NEVER touching .env or /var/lib/mister-casher-cloud/*.db) ==="
+          cp /tmp/mc-cloud-stage/server.js /opt/mister-casher-cloud/server.js
+          cp /tmp/mc-cloud-stage/sql-database.js /opt/mister-casher-cloud/sql-database.js
+          cp /tmp/mc-cloud-stage/package.json /opt/mister-casher-cloud/package.json
+          cp /tmp/mc-cloud-stage/admin-dashboard.html /opt/mister-casher-cloud/admin-dashboard.html
+          chown mister-casher-cloud:mister-casher-cloud \
+            /opt/mister-casher-cloud/server.js \
+            /opt/mister-casher-cloud/sql-database.js \
+            /opt/mister-casher-cloud/admin-dashboard.html
+          chown root:mister-casher-cloud /opt/mister-casher-cloud/package.json
+          chmod 640 /opt/mister-casher-cloud/server.js /opt/mister-casher-cloud/sql-database.js /opt/mister-casher-cloud/package.json /opt/mister-casher-cloud/admin-dashboard.html
+
+          if [ "$PKG_CHANGED" = "true" ]; then
+            echo "Installing updated cloud-server production dependencies..."
+            cd /opt/mister-casher-cloud
+            nice -n 19 npm install --omit=dev --no-audit --no-fund
+          fi
+
+          echo "=== 5. Restart mister-casher-cloud.service & verify /health (auto-rollback on failure) ==="
+          systemctl restart mister-casher-cloud.service
+          HEALTHY="false"
+          for i in 1 2 3 4 5 6 7 8; do
+            if curl -fsS http://127.0.0.1:8787/health | grep -q '"ok":true'; then
+              HEALTHY="true"
+              break
+            fi
+            sleep 2
+          done
+
+          rm -rf /tmp/mc-cloud-stage
+
+          if [ "$HEALTHY" != "true" ]; then
+            echo "::error::Health check failed! Rolling back to pre-deploy backup..."
+            cp -p "$BK_DIR/server.js" /opt/mister-casher-cloud/server.js
+            cp -p "$BK_DIR/sql-database.js" /opt/mister-casher-cloud/sql-database.js
+            cp -p "$BK_DIR/package.json" /opt/mister-casher-cloud/package.json
+            [ -f "$BK_DIR/admin-dashboard.html" ] && cp -p "$BK_DIR/admin-dashboard.html" /opt/mister-casher-cloud/admin-dashboard.html
+            systemctl restart mister-casher-cloud.service
+            sleep 3
+            curl -fsS http://127.0.0.1:8787/health || true
+            exit 1
+          fi
+
+          echo "CLOUD_SERVER_DEPLOY_OK"
+          REMOTE
+
+  # ============================================================================
+  # 4) بناء ملف التنصيب Windows (.exe) ورفعه للسيرفر وتحديث الإصدار تلقائياً
+  #    يعمل تلقائياً عند تغيير رقم version في package.json أو Tag v* أو يدوياً
+  # ============================================================================
+  build-and-upload-installer:
+    name: Build & Upload Windows Installer (.exe)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.installer == 'true'
+    runs-on: windows-latest
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_PORT: ${{ secrets.SERVER_PORT }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SSHPASS: ${{ secrets.SERVER_PASSWORD }}
+      APP_VERSION: ${{ needs.detect-changes.outputs.app_version }}
+    steps:
+      - name: Verify required secrets
+        shell: pwsh
+        run: |
+          foreach ($k in @('SERVER_HOST','SERVER_PORT','SERVER_USER','SSHPASS')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($k))) {
+              Write-Error "Missing required GitHub Secret: $k"
+              exit 1
+            }
+          }
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install dependencies & build compressed Windows installer
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify clean app.asar (block accidental web/backup leaks) & compute SHA256
+        id: verify
+        shell: pwsh
+        run: |
+          $ver = $env:APP_VERSION
+          $exe = Join-Path (Get-Location) "dist\Mister Smart Setup $ver.exe"
+          if (-not (Test-Path -LiteralPath $exe)) {
+            $found = Get-ChildItem -Path "dist" -Filter "Mister Smart Setup *.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if (-not $found) { Write-Error "Built installer .exe not found in dist/"; exit 1 }
+            $exe = $found.FullName
+          }
+
+          $asarCheck = @(
+            "const fs = require('fs');"
+            "const fd = fs.openSync('dist/win-unpacked/resources/app.asar', 'r');"
+            "const hdrLen = Buffer.alloc(16);"
+            "fs.readSync(fd, hdrLen, 0, 16, 0);"
+            "const size = hdrLen.readUInt32LE(12);"
+            "const buf = Buffer.alloc(size);"
+            "fs.readSync(fd, buf, 0, size, 16);"
+            "fs.closeSync(fd);"
+            "const files = Object.keys(JSON.parse(buf.toString('utf8')).files || {});"
+            "for (const forbidden of ['Mister Smart web', 'backups', 'cloud-server']) {"
+            "  if (files.includes(forbidden)) {"
+            "    console.error('SECURITY BLOCK: Forbidden folder found in app.asar:', forbidden);"
+            "    process.exit(1);"
+            "  }"
+            "}"
+            "console.log('app.asar verified clean (no website/backups/cloud-server leaked).');"
+          ) -join "`n"
+          $asarCheck | node
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $item = Get-Item -LiteralPath $exe
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower()
+          $sizeMb = "$([math]::Round($item.Length / 1MB)) MB"
+
+          "exe_path=$exe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "exe_bytes=$($item.Length)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "exe_size_mb=$sizeMb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "exe_sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output "Built: $($item.Name) | $sizeMb ($($item.Length) bytes) | SHA256=$hash"
+
+      - name: Upload installer to server, verify SHA256 atomically & update site version
+        shell: pwsh
+        env:
+          EXE_PATH: ${{ steps.verify.outputs.exe_path }}
+          EXE_BYTES: ${{ steps.verify.outputs.exe_bytes }}
+          EXE_SIZE_MB: ${{ steps.verify.outputs.exe_size_mb }}
+          EXE_SHA256: ${{ steps.verify.outputs.exe_sha256 }}
+        run: |
+          $askpass = Join-Path $env:RUNNER_TEMP "ssh-askpass.cmd"
+          Set-Content -Path $askpass -Value '@echo %SSHPASS%' -Encoding ASCII
+          $env:SSH_ASKPASS = $askpass
+          $env:SSH_ASKPASS_REQUIRE = 'force'
+
+          try {
+            $target = "$($env:SERVER_USER)@$($env:SERVER_HOST)"
+            $port = $env:SERVER_PORT
+
+            Write-Output "Uploading installer to /opt/mister-smart-web/public/downloads/MisterSmart-Setup.exe.part ..."
+            & scp -P $port -o StrictHostKeyChecking=no $env:EXE_PATH "${target}:/opt/mister-smart-web/public/downloads/MisterSmart-Setup.exe.part"
+            if ($LASTEXITCODE -ne 0) { throw "scp failed with exit code $LASTEXITCODE" }
+
+            $remoteLines = @(
+              'set -euo pipefail'
+              'export PATH="/usr/local/bin:/usr/bin:/bin"'
+              'PART="/opt/mister-smart-web/public/downloads/MisterSmart-Setup.exe.part"'
+              'FINAL="/opt/mister-smart-web/public/downloads/MisterSmart-Setup.exe"'
+              "EXPECTED_SHA=""$($env:EXE_SHA256)"""
+              "NEW_VERSION=""$($env:APP_VERSION)"""
+              "NEW_SIZE=""$($env:EXE_SIZE_MB)"""
+              'ACTUAL_SHA=$(sha256sum "$PART" | cut -d" " -f1)'
+              'echo "Remote SHA256=$ACTUAL_SHA"'
+              'if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then rm -f "$PART"; echo "SHA256_MISMATCH"; exit 1; fi'
+              'mv -f "$PART" "$FINAL"'
+              'chown mister-smart-web:mister-smart-web "$FINAL"'
+              'chmod 644 "$FINAL"'
+              'set -a; source /etc/mister-smart-web/.env; set +a'
+              'cd /opt/mister-smart-web'
+              'export NEW_VERSION NEW_SIZE'
+              '/usr/local/bin/node <<''NODEJS'''
+              'const { PrismaClient } = require("@prisma/client");'
+              'const prisma = new PrismaClient();'
+              '(async () => {'
+              '  const key = "app_download_config";'
+              '  const row = await prisma.setting.findUnique({ where: { key } });'
+              '  const current = row ? JSON.parse(row.value) : {'
+              '    downloadUrl: "/downloads/MisterSmart-Setup.exe",'
+              '    platform: "Windows 10 / 11",'
+              '    releaseNotesAr: "نسخة تجريبية مجانية لمدة 7 أيام — جميع المميزات والوحدات مفتوحة بالكامل.",'
+              '    releaseNotesEn: "7-Day Free Trial — All 16 modules & features unlocked.",'
+              '    enabled: true'
+              '  };'
+              '  const updated = {'
+              '    ...current,'
+              '    downloadUrl: "/downloads/MisterSmart-Setup.exe",'
+              '    version: process.env.NEW_VERSION,'
+              '    fileSize: process.env.NEW_SIZE,'
+              '    enabled: true'
+              '  };'
+              '  await prisma.setting.upsert({'
+              '    where: { key },'
+              '    update: { value: JSON.stringify(updated) },'
+              '    create: { key, value: JSON.stringify(updated) }'
+              '  });'
+              '  console.log("Updated app_download_config:", updated.version, updated.fileSize);'
+              '  await prisma.$disconnect();'
+              '})().catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });'
+              'NODEJS'
+              'chown -R mister-smart-web:mister-smart-web /var/lib/mister-smart-web'
+              'echo "=== Verify public download endpoint ==="'
+              'curl -fsSI "https://mr-smart.basmasoft.com/downloads/MisterSmart-Setup.exe" | grep -iE "^(HTTP/|content-length|accept-ranges)"'
+              'echo "=== Verify Cloud API still healthy ==="'
+              'curl -fsS http://127.0.0.1:8787/health'
+              'echo ""'
+              'echo "INSTALLER_UPLOAD_OK"'
+            )
+            $remoteScript = ($remoteLines -join "`n") + "`n"
+            $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($remoteScript))
+            & ssh -p $port -o StrictHostKeyChecking=no $target "echo '$b64' | base64 -d | bash"
+            if ($LASTEXITCODE -ne 0) { throw "Remote verification failed with exit code $LASTEXITCODE" }
+          } finally {
+            Remove-Item -LiteralPath $askpass -Force -ErrorAction SilentlyContinue
+          }
