@@ -183,9 +183,9 @@ jobs:
           source /etc/mister-smart-web/.env
           set +a
 
-          echo "=== 2. Install deps & build in isolated staging dir (zero impact if build fails) ==="
+          echo "=== 2. Install deps (including build devDependencies) & build in isolated staging dir ==="
           cd /opt/mister-smart-web-staging
-          nice -n 19 ionice -c 3 npm install --no-audit --no-fund
+          nice -n 19 ionice -c 3 env NODE_ENV=development npm install --include=dev --no-audit --no-fund
           nice -n 19 npx prisma generate
           nice -n 19 ionice -c 3 env NODE_OPTIONS="--max-old-space-size=1024" npm run build
 
