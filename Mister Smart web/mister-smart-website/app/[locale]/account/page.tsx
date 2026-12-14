@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { getSession } from "@/lib/auth/session";
 import { isValidLocale } from "@/lib/i18n";
 import { notFound } from "next/navigation";
+import { OwnerPortalClient } from "@/components/account/OwnerPortalClient";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -17,48 +19,41 @@ export default async function AccountPage({ params }: { params: Promise<{ locale
   if (!session) {
     return (
       <div className="mx-auto max-w-xl px-4 py-20 text-center space-y-4">
-        <h1 className="text-2xl font-bold">{isAr ? "لوحة العميل" : "Customer Portal"}</h1>
-        <p className="text-slate-600 dark:text-slate-400">
-          {isAr ? "يرجى تسجيل الدخول لمتابعة طلباتك وتذاكر الدعم والإشعارات." : "Please sign in to access your orders, support tickets, and notifications."}
+        <h1 className="text-2xl font-extrabold text-slate-950 dark:text-white">
+          {isAr ? "بوابة صاحب المطعم" : "Restaurant Owner Portal"}
+        </h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+          {isAr
+            ? "سجّل الدخول بنفس رقم جوالك أو بريدك المسجل في البرنامج لإدارة باقتك وتجديد اشتراكك والأجهزة المرتبطة."
+            : "Sign in with your registered POS phone or email to manage your subscription, renewals, and linked devices."}
         </p>
-        <Link href={`/${locale}/login`} className="inline-block rounded-xl bg-brand-blue text-white px-6 py-2.5 text-sm font-semibold">
-          {isAr ? "تسجيل الدخول" : "Sign In"}
-        </Link>
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <Link
+            href={`/${locale}/login`}
+            className="inline-block rounded-xl btn-brand-gradient text-white px-6 py-2.5 text-sm font-bold"
+          >
+            {isAr ? "تسجيل الدخول" : "Sign In"}
+          </Link>
+          <Link
+            href={`/${locale}/install`}
+            className="inline-block rounded-xl border border-slate-300 dark:border-white/15 px-6 py-2.5 text-sm font-bold text-slate-800 dark:text-slate-200"
+          >
+            {isAr ? "تحميل البرنامج أولاً" : "Download POS First"}
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6">
-        <div>
-          <h1 className="text-2xl font-extrabold">{isAr ? `مرحباً، ${session.fullName}` : `Welcome, ${session.fullName}`}</h1>
-          <p className="text-sm text-slate-500">{session.email} — {session.role}</p>
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-6xl px-4 py-16 text-center text-sm text-slate-600 dark:text-slate-300">
+          {isAr ? "جاري تحميل بوابة المالك..." : "Loading owner portal..."}
         </div>
-        <div className="flex gap-3">
-          <Link href={`/${locale}/support`} className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium">
-            {isAr ? "فتح تذكرة دعم" : "Open Ticket"}
-          </Link>
-          <form action="/api/auth/logout" method="POST">
-            <button type="submit" className="rounded-xl bg-slate-900 dark:bg-slate-800 text-white px-4 py-2 text-sm font-medium">
-              {isAr ? "تسجيل الخروج" : "Sign Out"}
-            </button>
-          </form>
-        </div>
-      </div>
-
-      <div className="grid gap-6 md:grid-cols-3">
-        {[
-          { titleAr: "طلبات البرامج والخدمات", titleEn: "Orders & Requests", descAr: "تابع حالة طلباتك وأرقامها المرجعية.", descEn: "Track order statuses and reference codes." },
-          { titleAr: "تذاكر الدعم الفني", titleEn: "Support Tickets", descAr: "عرض التذاكر والردود والمرفقات.", descEn: "View tickets, replies, and attachments." },
-          { titleAr: "الإشعارات", titleEn: "Notifications", descAr: "تنبيهات تحديث الطلبات والتذاكر.", descEn: "Updates on your orders and tickets." },
-        ].map((card) => (
-          <div key={card.titleEn} className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
-            <h2 className="font-bold text-lg mb-2">{isAr ? card.titleAr : card.titleEn}</h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">{isAr ? card.descAr : card.descEn}</p>
-          </div>
-        ))}
-      </div>
-    </div>
+      }
+    >
+      <OwnerPortalClient locale={locale as "ar" | "en"} />
+    </Suspense>
   );
 }

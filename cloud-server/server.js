@@ -16,12 +16,19 @@ const backupHours = Number(process.env.BACKUP_INTERVAL_HOURS || 6);
 const retentionDays = Number(process.env.BACKUP_RETENTION_DAYS || 14);
 const BACKUP_INTERVAL_MS = (Number.isFinite(backupHours) ? Math.max(1, backupHours) : 6) * 60 * 60 * 1000;
 const BACKUP_RETENTION_DAYS = Number.isFinite(retentionDays) ? Math.max(1, retentionDays) : 14;
+const GRACE_PERIOD_DAYS = Math.max(0, Math.min(30, Number(process.env.GRACE_PERIOD_DAYS ?? 3) || 0));
+const GRACE_PERIOD_MS = GRACE_PERIOD_DAYS * 86400000;
+const WEBSITE_BASE_URL = String(process.env.WEBSITE_BASE_URL || 'https://mr-smart.basmasoft.com').replace(/\/+$/, '');
+const WEBSITE_WEBHOOK_URL = String(process.env.WEBSITE_WEBHOOK_URL || '').trim();
+const PLATFORM_WEBHOOK_SECRET = String(process.env.PLATFORM_WEBHOOK_SECRET || '').trim();
 const ADMIN_KEY = String(process.env.CLOUD_ADMIN_KEY || '');
 if (ADMIN_KEY.length < 32) throw new Error('Set CLOUD_ADMIN_KEY to a random secret of at least 32 characters');
 const DATA_KEY = Buffer.from(String(process.env.CLOUD_DATA_KEY || ''), 'base64');
 if (DATA_KEY.length !== 32) throw new Error('Set CLOUD_DATA_KEY to a base64-encoded 32-byte random key');
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 });
+const { createLicenseSigner } = require('./license-signer');
+const licenseSigner = createLicenseSigner(DATA_DIR);
 const db = new Database(path.join(DATA_DIR, 'cloud.sqlite'));
 const tenantDbApi = require('./sql-database');
 let openTenantId = null;
@@ -76,6 +83,26 @@ CREATE TABLE IF NOT EXISTS activation_requests (
  admin_username TEXT, admin_full_name TEXT, current_allowed INTEGER,
  requested_devices_count INTEGER, message TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS web_handoff_tokens (
+ token_hash TEXT PRIMARY KEY, restaurant_id TEXT NOT NULL REFERENCES restaurants(id),
+ hub_device_id TEXT NOT NULL, intent TEXT NOT NULL DEFAULT 'billing',
+ created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS device_pairing_codes (
+ pairing_id TEXT PRIMARY KEY, restaurant_id TEXT NOT NULL REFERENCES restaurants(id),
+ code_hash TEXT NOT NULL UNIQUE, created_by_device TEXT NOT NULL, label TEXT,
+ created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER,
+ consumed_by_device TEXT
+);
+CREATE TABLE IF NOT EXISTS subscription_events (
+ id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE,
+ restaurant_id TEXT NOT NULL REFERENCES restaurants(id), event_type TEXT NOT NULL,
+ plan TEXT NOT NULL, license_type TEXT NOT NULL, amount REAL NOT NULL DEFAULT 0,
+ currency TEXT NOT NULL DEFAULT 'SAR', referral_code TEXT, invoice_id TEXT,
+ actor TEXT, notes TEXT, webhook_status TEXT NOT NULL DEFAULT 'pending',
+ webhook_attempts INTEGER NOT NULL DEFAULT 0, webhook_last_error TEXT,
+ created_at INTEGER NOT NULL, delivered_at INTEGER
+);
 `);
 try { db.exec('ALTER TABLE restaurants ADD COLUMN trial_ends_at INTEGER'); } catch (_) {}
 try { db.exec('ALTER TABLE restaurants ADD COLUMN trial_started_at INTEGER'); } catch (_) {}
@@ -92,8 +119,22 @@ try { db.exec('ALTER TABLE restaurants ADD COLUMN last_devices_sync_at INTEGER')
 try { db.exec('ALTER TABLE restaurants ADD COLUMN license_started_at INTEGER'); } catch (_) {}
 try { db.exec('ALTER TABLE restaurants ADD COLUMN license_ends_at INTEGER'); } catch (_) {}
 try { db.exec('ALTER TABLE restaurants ADD COLUMN notes TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN owner_email TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN owner_phone TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN owner_password_hash TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN hub_secret_hash TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN referral_code TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN referred_at INTEGER'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN grace_ends_at INTEGER'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN license_type TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN web_user_id TEXT'); } catch (_) {}
 try { db.exec('ALTER TABLE activation_requests ADD COLUMN requested_plan TEXT'); } catch (_) {}
 try { db.exec('ALTER TABLE activation_requests ADD COLUMN requested_days INTEGER'); } catch (_) {}
+try { db.exec('ALTER TABLE activation_requests ADD COLUMN referral_code TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE activation_requests ADD COLUMN owner_email TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE activation_requests ADD COLUMN action_type TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE activation_requests ADD COLUMN amount REAL'); } catch (_) {}
+try { db.exec('ALTER TABLE activation_requests ADD COLUMN currency TEXT'); } catch (_) {}
 try { db.exec('ALTER TABLE devices ADD COLUMN sync_revision INTEGER DEFAULT 0'); } catch (_) {}
 try { db.exec('ALTER TABLE devices ADD COLUMN sync_hash TEXT'); } catch (_) {}
 try { db.exec('ALTER TABLE devices ADD COLUMN sync_pending_count INTEGER DEFAULT 0'); } catch (_) {}
@@ -104,10 +145,67 @@ try { db.exec('ALTER TABLE devices ADD COLUMN sync_in_sync INTEGER DEFAULT 0'); 
 try { db.exec('ALTER TABLE devices ADD COLUMN sync_meta_json TEXT'); } catch (_) {}
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_restaurants_firebase_license ON restaurants(firebase_license_id) WHERE firebase_license_id IS NOT NULL');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_restaurants_hub_device ON restaurants(hub_device_id) WHERE hub_device_id IS NOT NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_restaurants_referral_code ON restaurants(referral_code) WHERE referral_code IS NOT NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_restaurants_owner_email ON restaurants(owner_email) WHERE owner_email IS NOT NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_restaurants_owner_phone ON restaurants(owner_phone) WHERE owner_phone IS NOT NULL');
+db.exec('CREATE INDEX IF NOT EXISTS idx_subscription_events_restaurant ON subscription_events(restaurant_id, created_at DESC)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_device_pairing_restaurant ON device_pairing_codes(restaurant_id, expires_at DESC)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_web_handoff_expires ON web_handoff_tokens(expires_at)');
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const token = () => crypto.randomBytes(32).toString('base64url');
 const employeeJoinAttempts = new Map();
+const pairingClaimAttempts = new Map();
+const webHandoffAttempts = new Map();
+const PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function generatePairingCode() {
+  const bytes = crypto.randomBytes(8);
+  let raw = '';
+  for (let i = 0; i < 8; i++) raw += PAIRING_ALPHABET[bytes[i] % PAIRING_ALPHABET.length];
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+function normalizePairingCode(val) {
+  return String(val || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
+}
+function normalizeReferralCode(val) {
+  const clean = String(val || '').trim().toUpperCase();
+  return /^[A-Z0-9_-]{3,48}$/.test(clean) ? clean : '';
+}
+function normalizePhone(val) {
+  return String(val || '').trim().replace(/[\s\-()]+/g, '').slice(0, 40);
+}
+function normalizeEmail(val) {
+  const clean = String(val || '').trim().toLowerCase().slice(0, 200);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean) ? clean : '';
+}
+function isScryptPasswordHash(value) {
+  return typeof value === 'string' && /^scrypt\$v1\$[0-9a-f]{32}\$[0-9a-f]{128}$/i.test(value);
+}
+function hashOwnerPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const key = crypto.scryptSync(String(password), salt, 64);
+  return 'scrypt$v1$' + salt.toString('hex') + '$' + key.toString('hex');
+}
+function verifyOwnerPassword(password, stored) {
+  if (!isScryptPasswordHash(stored)) return false;
+  const parts = stored.split('$');
+  const salt = Buffer.from(parts[2], 'hex');
+  const expected = Buffer.from(parts[3], 'hex');
+  const actual = crypto.scryptSync(String(password), salt, expected.length);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+function checkIpRateLimit(map, req, maxAttempts, windowMs = 15 * 60 * 1000) {
+  const ip = String(req.headers['x-real-ip'] || (req.socket && req.socket.remoteAddress) || 'unknown').replace(/^::ffff:/, '');
+  const now = Date.now();
+  const entry = map.get(ip) || { count: 0, resetAt: now + windowMs };
+  if (now >= entry.resetAt) { entry.count = 0; entry.resetAt = now + windowMs; }
+  return {
+    ip,
+    allowed: entry.count < maxAttempts,
+    bump: () => { entry.count++; map.set(ip, entry); },
+    reset: () => { map.delete(ip); },
+  };
+}
 function encryptPayload(value) {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', DATA_KEY, iv);
@@ -127,7 +225,7 @@ const equal = (a, b) => {
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
-  'access-control-allow-headers': 'content-type, authorization, x-admin-key',
+  'access-control-allow-headers': 'content-type, authorization, x-admin-key, x-hub-secret',
 };
 function send(res, code, body) {
   const raw = JSON.stringify(body);
@@ -143,16 +241,29 @@ function normalizeServices(raw) {
 }
 const PLAN_PRESET_DAYS = {
   '1m': 30,
+  monthly: 30,
   '3m': 90,
   '6m': 180,
   '1y': 365,
+  yearly: 365,
 };
+function resolveLicenseType(row, services) {
+  const explicit = String(row.license_type || '').trim().toLowerCase();
+  if (['trial', 'monthly', 'yearly', 'lifetime-local', 'lifetime-cloud', 'custom'].includes(explicit)) {
+    return explicit;
+  }
+  if (row.status === 'trial') return 'trial';
+  const rawPlan = String(row.plan || '').trim().toLowerCase();
+  if (rawPlan === '1m' || rawPlan === 'monthly') return 'monthly';
+  if (rawPlan === '1y' || rawPlan === 'yearly') return 'yearly';
+  if (!row.license_ends_at) return services.cloud ? 'lifetime-cloud' : 'lifetime-local';
+  return 'custom';
+}
 function enforceRestaurantExpiration(row) {
   if (!row) return null;
   const now = Date.now();
-  const activeExpired = row.status === 'active' && row.license_ends_at != null && Number(row.license_ends_at) > 0 && Number(row.license_ends_at) <= now;
   const trialExpired = row.status === 'trial' && row.trial_ends_at != null && Number(row.trial_ends_at) > 0 && Number(row.trial_ends_at) <= now;
-  if (activeExpired || trialExpired) {
+  if (trialExpired) {
     try {
       db.prepare("UPDATE restaurants SET status='expired', updated_at=? WHERE id=?").run(now, row.id);
       db.prepare('UPDATE devices SET active=0 WHERE restaurant_id=?').run(row.id);
@@ -160,6 +271,41 @@ function enforceRestaurantExpiration(row) {
       publishTenantLicenseChange(row.id, { status: 'expired' });
       closeTenantEventClients(row.id);
     } catch (_) {}
+    return row;
+  }
+  const hasEnd = row.license_ends_at != null && Number(row.license_ends_at) > 0;
+  if (row.status === 'active' && hasEnd && Number(row.license_ends_at) <= now) {
+    const graceEnd = Number(row.grace_ends_at) > Number(row.license_ends_at)
+      ? Number(row.grace_ends_at)
+      : (Number(row.license_ends_at) + GRACE_PERIOD_MS);
+    if (graceEnd > now) {
+      try {
+        db.prepare("UPDATE restaurants SET status='grace', grace_ends_at=?, updated_at=? WHERE id=?").run(graceEnd, now, row.id);
+        row = { ...row, status: 'grace', grace_ends_at: graceEnd, updated_at: now };
+        publishTenantLicenseChange(row.id, { status: 'grace', graceEndsAt: graceEnd });
+      } catch (_) {}
+      return row;
+    }
+    try {
+      db.prepare("UPDATE restaurants SET status='expired', updated_at=? WHERE id=?").run(now, row.id);
+      db.prepare('UPDATE devices SET active=0 WHERE restaurant_id=?').run(row.id);
+      row = { ...row, status: 'expired', updated_at: now };
+      publishTenantLicenseChange(row.id, { status: 'expired' });
+      closeTenantEventClients(row.id);
+    } catch (_) {}
+    return row;
+  }
+  if (row.status === 'grace') {
+    const graceEnd = Number(row.grace_ends_at) || (hasEnd ? Number(row.license_ends_at) + GRACE_PERIOD_MS : 0);
+    if (!graceEnd || graceEnd <= now) {
+      try {
+        db.prepare("UPDATE restaurants SET status='expired', updated_at=? WHERE id=?").run(now, row.id);
+        db.prepare('UPDATE devices SET active=0 WHERE restaurant_id=?').run(row.id);
+        row = { ...row, status: 'expired', updated_at: now };
+        publishTenantLicenseChange(row.id, { status: 'expired' });
+        closeTenantEventClients(row.id);
+      } catch (_) {}
+    }
   }
   return row;
 }
@@ -171,6 +317,8 @@ function applyAdminSubscriptionFields(updates, data = {}, existing = {}, now = D
     const baseTime = extendFromCurrent && currentEnd > now ? currentEnd : now;
     updates.status = 'trial';
     updates.plan = 'trial';
+    updates.license_type = 'trial';
+    updates.grace_ends_at = null;
     updates.trial_started_at = extendFromCurrent && existing.trial_started_at && currentEnd > now ? existing.trial_started_at : now;
     updates.trial_ends_at = baseTime + extraDays * 86400000;
     return;
@@ -186,6 +334,8 @@ function applyAdminSubscriptionFields(updates, data = {}, existing = {}, now = D
     const customEndsAt = toEpochMillis(data.trialEndsAt || data.licenseEndsAt, null);
     updates.status = 'trial';
     updates.plan = 'trial';
+    updates.license_type = 'trial';
+    updates.grace_ends_at = null;
     if (customEndsAt && customEndsAt > now) {
       updates.trial_started_at = now;
       updates.trial_ends_at = customEndsAt;
@@ -196,23 +346,53 @@ function applyAdminSubscriptionFields(updates, data = {}, existing = {}, now = D
     }
     return;
   }
-  if (reqPlan === 'permanent') {
+  if (reqPlan === 'lifetime-local') {
     updates.status = 'active';
     updates.plan = 'permanent';
+    updates.license_type = 'lifetime-local';
+    updates.services_json = JSON.stringify({ lan: true, cloud: false });
     updates.license_started_at = existing.license_started_at || now;
     updates.license_ends_at = null;
+    updates.grace_ends_at = null;
     return;
   }
-  if (['1m', '3m', '6m', '1y', 'custom'].includes(reqPlan) || (reqStatus === 'active' && (data.durationDays != null || data.licenseEndsAt != null))) {
+  if (reqPlan === 'lifetime-cloud' || reqPlan === 'annual-maintenance') {
+    updates.status = 'active';
+    updates.plan = 'permanent';
+    updates.license_type = 'lifetime-cloud';
+    updates.services_json = JSON.stringify({ lan: true, cloud: true });
+    updates.license_started_at = existing.license_started_at || now;
+    updates.license_ends_at = null;
+    updates.grace_ends_at = null;
+    return;
+  }
+  if (reqPlan === 'permanent') {
+    const curSvc = data.services ? normalizeServices(data.services) : normalizeServices(parseJsonSafe(existing.services_json, { lan: true, cloud: true }));
+    updates.status = 'active';
+    updates.plan = 'permanent';
+    updates.license_type = curSvc.cloud ? 'lifetime-cloud' : 'lifetime-local';
+    updates.license_started_at = existing.license_started_at || now;
+    updates.license_ends_at = null;
+    updates.grace_ends_at = null;
+    return;
+  }
+  if (['monthly', 'yearly', '1m', '3m', '6m', '1y', 'custom'].includes(reqPlan) || (reqStatus === 'active' && (data.durationDays != null || data.licenseEndsAt != null))) {
     const presetDays = PLAN_PRESET_DAYS[reqPlan] || 0;
     const days = Math.max(1, Math.min(36500, Math.round(Number(data.durationDays) || presetDays || 30)));
     const explicitEndsAt = toEpochMillis(data.licenseEndsAt, null);
     const currentEnd = Number(existing.license_ends_at || 0);
     const baseTime = data.extendFromCurrent === true && currentEnd > now ? currentEnd : now;
+    const normalizedPlan = reqPlan === 'monthly' ? '1m' : (reqPlan === 'yearly' ? '1y' : (['1m', '3m', '6m', '1y', 'custom'].includes(reqPlan) ? reqPlan : 'custom'));
+    const nextEndsAt = explicitEndsAt && explicitEndsAt > 0 ? explicitEndsAt : (baseTime + days * 86400000);
     updates.status = 'active';
-    updates.plan = ['1m', '3m', '6m', '1y', 'custom'].includes(reqPlan) ? reqPlan : 'custom';
+    updates.plan = normalizedPlan;
+    updates.license_type = normalizedPlan === '1m' ? 'monthly' : (normalizedPlan === '1y' ? 'yearly' : 'custom');
     updates.license_started_at = baseTime === now ? now : (existing.license_started_at || now);
-    updates.license_ends_at = explicitEndsAt && explicitEndsAt > 0 ? explicitEndsAt : (baseTime + days * 86400000);
+    updates.license_ends_at = nextEndsAt;
+    updates.grace_ends_at = nextEndsAt + GRACE_PERIOD_MS;
+    if (['monthly', 'yearly'].includes(reqPlan) && !data.services) {
+      updates.services_json = JSON.stringify({ lan: true, cloud: true });
+    }
     return;
   }
   if (reqStatus === 'active') {
@@ -223,6 +403,7 @@ function applyAdminSubscriptionFields(updates, data = {}, existing = {}, now = D
     if (!existing.license_started_at) updates.license_started_at = now;
     if (existing.license_ends_at && existing.license_ends_at <= now) {
       updates.license_ends_at = null;
+      updates.grace_ends_at = null;
       updates.plan = 'permanent';
     }
   }
@@ -280,7 +461,9 @@ function formatRestaurantLicense(row) {
     : (['permanent', '1m', '3m', '6m', '1y', 'custom'].includes(rawPlan)
       ? rawPlan
       : (row.license_ends_at ? 'custom' : 'permanent'));
-  return {
+  const licenseType = resolveLicenseType(row, services);
+  const offlineForever = row.status === 'active' && !row.license_ends_at && services.cloud === false;
+  const formatted = {
     id: row.id,
     hubDeviceId: row.hub_device_id || '',
     deviceId: row.hub_device_id || '',
@@ -288,12 +471,17 @@ function formatRestaurantLicense(row) {
     name: row.name || '',
     branch: row.branch || '',
     phone: row.phone || '',
+    ownerPhone: row.owner_phone || row.phone || '',
+    ownerEmail: row.owner_email || '',
     tax: row.tax || '',
     adminUsername: row.admin_username || '',
     adminFullName: row.admin_full_name || '',
     notes: row.notes || '',
     status: row.status,
     plan: resolvedPlan,
+    licenseType,
+    offlineForever,
+    inGracePeriod: row.status === 'grace',
     allowedClients: Number(row.device_limit) || 1,
     deviceLimit: Number(row.device_limit) || 1,
     services,
@@ -301,18 +489,27 @@ function formatRestaurantLicense(row) {
     trialEndsAt: row.trial_ends_at || null,
     licenseStartedAt: row.license_started_at || row.created_at || null,
     licenseEndsAt: row.license_ends_at || null,
-    effectiveEndsAt: row.status === 'trial' ? (row.trial_ends_at || null) : (row.license_ends_at || null),
+    graceEndsAt: row.grace_ends_at || null,
+    effectiveEndsAt: row.status === 'trial'
+      ? (row.trial_ends_at || null)
+      : (row.status === 'grace' ? (row.grace_ends_at || row.license_ends_at || null) : (row.license_ends_at || null)),
+    referralCode: row.referral_code || '',
+    referredAt: row.referred_at || null,
+    webUserId: row.web_user_id || '',
     linkedDevices: [...deviceMap.values()].sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0)),
     lastDevicesSyncAt: row.last_devices_sync_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at || row.created_at,
   };
+  formatted.signedLicense = licenseSigner.signLicenseGrant(formatted);
+  return formatted;
 }
 function formatActivationRequest(row) {
   if (!row) return null;
   return {
     id: row.id,
     type: row.type,
+    actionType: row.action_type || row.type || 'activate',
     status: row.status,
     deviceId: row.device_id,
     hubDeviceId: row.hub_device_id,
@@ -320,6 +517,7 @@ function formatActivationRequest(row) {
     restaurantName: row.restaurant_name || '',
     branch: row.branch || '',
     phone: row.phone || '',
+    ownerEmail: row.owner_email || '',
     tax: row.tax || '',
     adminUsername: row.admin_username || '',
     adminFullName: row.admin_full_name || '',
@@ -327,6 +525,9 @@ function formatActivationRequest(row) {
     requestedDevicesCount: row.requested_devices_count != null ? Number(row.requested_devices_count) : 0,
     requestedPlan: row.requested_plan || '',
     requestedDays: row.requested_days != null ? Number(row.requested_days) : null,
+    referralCode: row.referral_code || '',
+    amount: row.amount != null ? Number(row.amount) : null,
+    currency: row.currency || 'SAR',
     message: row.message || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -343,9 +544,17 @@ function upsertHubLicenseRecord(hubDeviceId, patch = {}, isAdmin = false) {
   if (!cleanHubId) throw Object.assign(new Error('hub_device_required'), { status: 400 });
   const now = Date.now();
   const existing = db.prepare('SELECT * FROM restaurants WHERE hub_device_id=?').get(cleanHubId);
+  const cleanRef = normalizeReferralCode(patch.referralCode || patch.referral_code);
+  const cleanEmail = normalizeEmail(patch.ownerEmail || patch.email);
+  const cleanOwnerPhone = normalizePhone(patch.ownerPhone || patch.phone);
+  const rawPwd = typeof patch.ownerPassword === 'string' && patch.ownerPassword.length >= 6 && patch.ownerPassword.length <= 200
+    ? hashOwnerPassword(patch.ownerPassword)
+    : (typeof patch.ownerPasswordHash === 'string' && isScryptPasswordHash(patch.ownerPasswordHash) ? patch.ownerPasswordHash : null);
+
   if (!existing) {
     const id = crypto.randomUUID();
     const licenseHash = sha(`hub-license:${cleanHubId}`);
+    const hubAuthSecret = token();
     const status = isAdmin && ['active', 'trial', 'blocked', 'expired'].includes(patch.status) ? patch.status : 'trial';
     const rawLimit = Number(patch.allowedClients ?? patch.deviceLimit);
     const deviceLimit = isAdmin && Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 500 ? rawLimit : 2;
@@ -361,13 +570,18 @@ function upsertHubLicenseRecord(hubDeviceId, patch = {}, isAdmin = false) {
     db.prepare(`INSERT INTO restaurants(
       id, name, license_hash, status, plan, device_limit, services_json, created_at,
       trial_ends_at, trial_started_at, hub_device_id, phone, branch, tax,
-      admin_username, admin_full_name, updated_at
-    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      id, name, licenseHash, status, String(patch.plan || 'standard'), deviceLimit,
+      admin_username, admin_full_name, updated_at, owner_email, owner_phone,
+      owner_password_hash, hub_secret_hash, referral_code, referred_at, license_type
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      id, name, licenseHash, status, String(patch.plan || 'trial'), deviceLimit,
       JSON.stringify(services), now, trialEndsAt, trialStartedAt, cleanHubId,
-      phone, branch, tax, adminUsername, adminFullName, now
+      phone, branch, tax, adminUsername, adminFullName, now,
+      cleanEmail || null, cleanOwnerPhone || null, rawPwd || null, sha(hubAuthSecret),
+      cleanRef || null, cleanRef ? now : null, status === 'trial' ? 'trial' : 'custom'
     );
-    return db.prepare('SELECT * FROM restaurants WHERE id=?').get(id);
+    const created = db.prepare('SELECT * FROM restaurants WHERE id=?').get(id);
+    created._issuedHubAuthSecret = hubAuthSecret;
+    return created;
   }
   const updates = { updated_at: now };
   const nameVal = String(patch.restaurantName ?? patch.name ?? '').trim().slice(0, 200);
@@ -377,8 +591,21 @@ function upsertHubLicenseRecord(hubDeviceId, patch = {}, isAdmin = false) {
   if (patch.tax !== undefined && String(patch.tax).trim()) updates.tax = String(patch.tax).trim().slice(0, 100);
   if (patch.adminUsername !== undefined && String(patch.adminUsername).trim()) updates.admin_username = String(patch.adminUsername).trim().slice(0, 200);
   if (patch.adminFullName !== undefined && String(patch.adminFullName).trim()) updates.admin_full_name = String(patch.adminFullName).trim().slice(0, 200);
+  if (cleanEmail && (isAdmin || !existing.owner_email)) updates.owner_email = cleanEmail;
+  if (cleanOwnerPhone && (isAdmin || !existing.owner_phone)) updates.owner_phone = cleanOwnerPhone;
+  if (rawPwd && (isAdmin || !existing.owner_password_hash)) updates.owner_password_hash = rawPwd;
+  // Immutable first-touch referral attribution (only admin can override an existing referral_code)
+  if (cleanRef && (isAdmin || !existing.referral_code)) {
+    updates.referral_code = cleanRef;
+    if (!existing.referred_at) updates.referred_at = now;
+  }
+  let issuedHubAuthSecret = null;
+  if (!existing.hub_secret_hash) {
+    issuedHubAuthSecret = token();
+    updates.hub_secret_hash = sha(issuedHubAuthSecret);
+  }
   if (isAdmin) {
-    if (['active', 'trial', 'blocked', 'expired'].includes(patch.status)) {
+    if (['active', 'trial', 'grace', 'blocked', 'expired'].includes(patch.status)) {
       updates.status = patch.status;
       if (patch.status === 'trial' && (!existing.trial_ends_at || existing.trial_ends_at <= now)) {
         updates.trial_started_at = now;
@@ -394,7 +621,9 @@ function upsertHubLicenseRecord(hubDeviceId, patch = {}, isAdmin = false) {
     db.prepare('UPDATE restaurants SET ' + keys.map((k) => `${k}=?`).join(',') + ' WHERE id=?')
       .run(...keys.map((k) => updates[k]), existing.id);
   }
-  return db.prepare('SELECT * FROM restaurants WHERE id=?').get(existing.id);
+  const updated = db.prepare('SELECT * FROM restaurants WHERE id=?').get(existing.id);
+  if (issuedHubAuthSecret) updated._issuedHubAuthSecret = issuedHubAuthSecret;
+  return updated;
 }
 async function body(req, max = 20 * 1024 * 1024) {
   const chunks = []; let size = 0;
@@ -405,20 +634,143 @@ async function body(req, max = 20 * 1024 * 1024) {
 function authDevice(req) {
   const value = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (value.length < 30) return null;
-  const row = db.prepare('SELECT d.id, d.restaurant_id, d.device_id, r.status, r.plan, r.device_limit, r.services_json, r.trial_ends_at, r.license_ends_at, r.hub_device_id FROM devices d JOIN restaurants r ON r.id=d.restaurant_id WHERE d.token_hash=? AND d.active=1').get(sha(value));
+  const row = db.prepare('SELECT d.id, d.restaurant_id, d.device_id, r.status, r.plan, r.device_limit, r.services_json, r.trial_ends_at, r.license_ends_at, r.grace_ends_at, r.hub_device_id FROM devices d JOIN restaurants r ON r.id=d.restaurant_id WHERE d.token_hash=? AND d.active=1').get(sha(value));
   if (!row) return null;
   const now = Date.now();
-  if (!['active', 'trial'].includes(row.status)) return null;
+  if (!['active', 'trial', 'grace'].includes(row.status)) return null;
   if (row.status === 'trial' && (!row.trial_ends_at || row.trial_ends_at <= now)) {
     enforceRestaurantExpiration({ id: row.restaurant_id, status: row.status, trial_ends_at: row.trial_ends_at });
     return null;
   }
   if (row.status === 'active' && row.license_ends_at != null && Number(row.license_ends_at) > 0 && Number(row.license_ends_at) <= now) {
-    enforceRestaurantExpiration({ id: row.restaurant_id, status: row.status, license_ends_at: row.license_ends_at });
-    return null;
+    const nextRow = enforceRestaurantExpiration({ id: row.restaurant_id, status: row.status, license_ends_at: row.license_ends_at, grace_ends_at: row.grace_ends_at });
+    if (!nextRow || nextRow.status !== 'grace') return null;
+    row.status = 'grace';
+    row.grace_ends_at = nextRow.grace_ends_at;
+  }
+  if (row.status === 'grace') {
+    const graceEnd = Number(row.grace_ends_at) || (row.license_ends_at ? Number(row.license_ends_at) + GRACE_PERIOD_MS : 0);
+    if (!graceEnd || graceEnd <= now) {
+      enforceRestaurantExpiration({ id: row.restaurant_id, status: row.status, license_ends_at: row.license_ends_at, grace_ends_at: row.grace_ends_at });
+      return null;
+    }
   }
   db.prepare('UPDATE devices SET last_seen=? WHERE id=?').run(now, row.id);
   return row;
+}
+function formatSubscriptionEvent(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    idempotencyKey: row.idempotency_key,
+    restaurantId: row.restaurant_id,
+    eventType: row.event_type,
+    plan: row.plan,
+    licenseType: row.license_type,
+    amount: Number(row.amount) || 0,
+    currency: row.currency || 'SAR',
+    referralCode: row.referral_code || '',
+    invoiceId: row.invoice_id || '',
+    actor: row.actor || '',
+    notes: row.notes || '',
+    webhookStatus: row.webhook_status,
+    webhookAttempts: Number(row.webhook_attempts) || 0,
+    webhookLastError: row.webhook_last_error || '',
+    createdAt: row.created_at,
+    deliveredAt: row.delivered_at || null,
+  };
+}
+async function dispatchSubscriptionWebhookRow(eventRow) {
+  if (!eventRow) return { ok: false, status: 'missing' };
+  if (!WEBSITE_WEBHOOK_URL || !PLATFORM_WEBHOOK_SECRET) {
+    db.prepare("UPDATE subscription_events SET webhook_status='skipped_unconfigured' WHERE id=?").run(eventRow.id);
+    return { ok: true, status: 'skipped_unconfigured' };
+  }
+  const rest = db.prepare('SELECT name FROM restaurants WHERE id=?').get(eventRow.restaurant_id);
+  const payloadObj = {
+    event_id: eventRow.idempotency_key,
+    event_type: eventRow.event_type,
+    subscription_id: eventRow.restaurant_id,
+    invoice_id: eventRow.invoice_id || eventRow.id,
+    amount: Number(eventRow.amount) || 0,
+    currency: eventRow.currency || 'SAR',
+    plan_name: eventRow.license_type || eventRow.plan || 'custom',
+    restaurant_name: rest ? rest.name : '',
+    ...(eventRow.referral_code ? { referral_code: eventRow.referral_code } : {}),
+  };
+  const rawBody = JSON.stringify(payloadObj);
+  const signature = crypto.createHmac('sha256', PLATFORM_WEBHOOK_SECRET).update(rawBody).digest('hex');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const res = await fetch(WEBSITE_WEBHOOK_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-mister-smart-signature': `sha256=${signature}`,
+      },
+      body: rawBody,
+      signal: controller.signal,
+    });
+    const text = await res.text().catch(() => '');
+    if (res.ok) {
+      db.prepare("UPDATE subscription_events SET webhook_status='delivered', webhook_attempts=webhook_attempts+1, webhook_last_error=NULL, delivered_at=? WHERE id=?")
+        .run(Date.now(), eventRow.id);
+      return { ok: true, status: 'delivered' };
+    }
+    const errText = `HTTP ${res.status}: ${text.slice(0, 240)}`;
+    db.prepare("UPDATE subscription_events SET webhook_status='failed', webhook_attempts=webhook_attempts+1, webhook_last_error=? WHERE id=?")
+      .run(errText, eventRow.id);
+    return { ok: false, status: 'failed', error: errText };
+  } catch (e) {
+    const errText = String(e && e.message || 'webhook_network_error').slice(0, 240);
+    db.prepare("UPDATE subscription_events SET webhook_status='failed', webhook_attempts=webhook_attempts+1, webhook_last_error=? WHERE id=?")
+      .run(errText, eventRow.id);
+    return { ok: false, status: 'failed', error: errText };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+function recordAndDispatchSubscriptionEvent(input) {
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  const idempotencyKey = String(input.idempotencyKey || `sub_${id}`).trim().slice(0, 120);
+  const existing = db.prepare('SELECT * FROM subscription_events WHERE idempotency_key=?').get(idempotencyKey);
+  if (existing) return existing;
+  db.prepare(`INSERT INTO subscription_events(
+    id, idempotency_key, restaurant_id, event_type, plan, license_type,
+    amount, currency, referral_code, invoice_id, actor, notes,
+    webhook_status, webhook_attempts, created_at
+  ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)`).run(
+    id,
+    idempotencyKey,
+    input.restaurantId,
+    input.eventType,
+    String(input.plan || 'custom').slice(0, 64),
+    String(input.licenseType || input.plan || 'custom').slice(0, 64),
+    Number.isFinite(Number(input.amount)) ? Number(input.amount) : 0,
+    String(input.currency || 'SAR').trim().toUpperCase().slice(0, 10),
+    normalizeReferralCode(input.referralCode) || null,
+    String(input.invoiceId || id).trim().slice(0, 120),
+    String(input.actor || 'admin').trim().slice(0, 120),
+    String(input.notes || '').trim().slice(0, 500),
+    WEBSITE_WEBHOOK_URL && PLATFORM_WEBHOOK_SECRET ? 'pending' : 'skipped_unconfigured',
+    now
+  );
+  const row = db.prepare('SELECT * FROM subscription_events WHERE id=?').get(id);
+  if (WEBSITE_WEBHOOK_URL && PLATFORM_WEBHOOK_SECRET) {
+    dispatchSubscriptionWebhookRow(row).catch(() => {});
+  }
+  return row;
+}
+async function retryFailedSubscriptionWebhooks() {
+  if (!WEBSITE_WEBHOOK_URL || !PLATFORM_WEBHOOK_SECRET) return;
+  try {
+    const rows = db.prepare("SELECT * FROM subscription_events WHERE webhook_status IN ('pending','failed') AND webhook_attempts < 5 ORDER BY created_at ASC LIMIT 20").all();
+    for (const row of rows) {
+      await dispatchSubscriptionWebhookRow(row);
+    }
+  } catch (_) {}
 }
 function assertCloudEnabled(device) {
   if (JSON.parse(device.services_json).cloud !== true) throw Object.assign(new Error('cloud_not_licensed'), { status: 403 });
@@ -804,6 +1156,9 @@ function route(req, res) {
     return;
   }
   if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, service: 'restaurant-cloud', time: Date.now() });
+  if (req.method === 'GET' && url.pathname === '/v1/public-key') {
+    return send(res, 200, { ok: true, alg: 'Ed25519', keyId: licenseSigner.keyId, publicKeyPem: licenseSigner.publicKeyPem });
+  }
   if (req.method === 'GET' && (url.pathname === '/admin' || url.pathname === '/admin-dashboard.html')) {
     const candidates = [path.join(__dirname, 'admin-dashboard.html'), path.join(__dirname, '..', 'admin-dashboard.html')];
     const htmlPath = candidates.find((p) => fs.existsSync(p));
@@ -831,8 +1186,65 @@ function route(req, res) {
       const hubDeviceId = String(data && (data.hubDeviceId || data.deviceId) || '').trim().slice(0, 200);
       if (!hubDeviceId) return send(res, 400, { error: 'hub_device_required' });
       const row = upsertHubLicenseRecord(hubDeviceId, data || {}, false);
-      return send(res, 200, { ok: true, id: row.id, license: formatRestaurantLicense(row) });
+      return send(res, 200, {
+        ok: true,
+        id: row.id,
+        license: formatRestaurantLicense(row),
+        ...(row._issuedHubAuthSecret ? { hubAuthSecret: row._issuedHubAuthSecret } : {}),
+      });
     }).catch((e) => send(res, e.status || 400, { error: e.message || 'license_upsert_failed' }));
+  }
+  if (req.method === 'POST' && url.pathname === '/v1/auth/web-handoff') {
+    const rl = checkIpRateLimit(webHandoffAttempts, req, 20, 15 * 60 * 1000);
+    if (!rl.allowed) return send(res, 429, { error: 'too_many_handoff_attempts' });
+    return body(req, 32 * 1024).then((data) => {
+      let restaurant = null;
+      const bearerDevice = authDevice(req);
+      if (bearerDevice && String(bearerDevice.device_id) === String(bearerDevice.hub_device_id || '')) {
+        restaurant = db.prepare('SELECT * FROM restaurants WHERE id=?').get(bearerDevice.restaurant_id);
+      } else {
+        const hubDeviceId = String(data && (data.hubDeviceId || data.deviceId) || '').trim().slice(0, 200);
+        const hubSecret = String(req.headers['x-hub-secret'] || (data && data.hubAuthSecret) || '').trim();
+        if (!hubDeviceId || hubSecret.length < 30) {
+          rl.bump();
+          return send(res, 401, { error: 'hub_auth_required' });
+        }
+        const cand = db.prepare('SELECT * FROM restaurants WHERE hub_device_id=?').get(hubDeviceId);
+        if (!cand || !cand.hub_secret_hash || !equal(cand.hub_secret_hash, sha(hubSecret))) {
+          rl.bump();
+          return send(res, 401, { error: 'invalid_hub_credentials' });
+        }
+        restaurant = cand;
+      }
+      if (!restaurant) {
+        rl.bump();
+        return send(res, 404, { error: 'restaurant_not_found' });
+      }
+      const now = Date.now();
+      const optionalPatch = {};
+      if (data && data.ownerEmail) optionalPatch.ownerEmail = data.ownerEmail;
+      if (data && data.ownerPhone) optionalPatch.ownerPhone = data.ownerPhone;
+      if (data && data.referralCode) optionalPatch.referralCode = data.referralCode;
+      if (Object.keys(optionalPatch).length && restaurant.hub_device_id) {
+        restaurant = upsertHubLicenseRecord(restaurant.hub_device_id, optionalPatch, false);
+      }
+      const intent = ['billing', 'renew', 'upgrade', 'account'].includes(String(data && data.intent || '').toLowerCase())
+        ? String(data.intent).toLowerCase()
+        : 'billing';
+      const handoffCode = token();
+      const expiresAt = now + 120 * 1000;
+      db.prepare('DELETE FROM web_handoff_tokens WHERE expires_at <= ?').run(now);
+      db.prepare('INSERT INTO web_handoff_tokens(token_hash, restaurant_id, hub_device_id, intent, created_at, expires_at) VALUES(?,?,?,?,?,?)')
+        .run(sha(handoffCode), restaurant.id, restaurant.hub_device_id || '', intent, now, expiresAt);
+      rl.reset();
+      return send(res, 200, {
+        ok: true,
+        code: handoffCode,
+        expiresAt,
+        intent,
+        url: `${WEBSITE_BASE_URL}/api/auth/desktop-handoff?code=${encodeURIComponent(handoffCode)}`,
+      });
+    }).catch((e) => send(res, e.status || 400, { error: e.message || 'web_handoff_failed' }));
   }
   if (req.method === 'POST' && url.pathname === '/v1/licenses/activation-requests') {
     return body(req, 64 * 1024).then((data) => {
@@ -848,33 +1260,47 @@ function route(req, res) {
         const restaurantName = String(data.restaurantName || '').trim().slice(0, 200);
         const branch = String(data.branch || '').trim().slice(0, 200);
         const phone = String(data.phone || '').trim().slice(0, 100);
+        const ownerEmail = normalizeEmail(data.ownerEmail || data.email);
         const tax = String(data.tax || '').trim().slice(0, 100);
         const adminUsername = String(data.adminUsername || '').trim().slice(0, 200);
         const adminFullName = String(data.adminFullName || '').trim().slice(0, 200);
         const currentAllowed = data.currentAllowed != null ? Math.max(1, Number(data.currentAllowed) || 1) : null;
         const requestedDevicesCount = data.requestedDevicesCount != null ? Math.max(1, Number(data.requestedDevicesCount) || 1) : null;
+        const requestedPlan = String(data.requestedPlan || data.plan || '').trim().slice(0, 64);
+        const requestedDays = data.requestedDays != null ? Math.max(1, Math.min(36500, Math.round(Number(data.requestedDays)))) : null;
+        const referralCode = normalizeReferralCode(data.referralCode || data.referral_code);
+        const actionType = String(data.actionType || type).trim().slice(0, 64);
+        const amount = data.amount != null && Number.isFinite(Number(data.amount)) ? Number(data.amount) : null;
+        const currency = String(data.currency || 'SAR').trim().toUpperCase().slice(0, 10);
         const message = String(data.message || '').trim().slice(0, 500);
         if (existingPending) {
           db.prepare(`UPDATE activation_requests SET
             device_id=?, client_device_id=?, restaurant_name=COALESCE(NULLIF(?,''), restaurant_name),
             branch=COALESCE(NULLIF(?,''), branch), phone=COALESCE(NULLIF(?,''), phone),
+            owner_email=COALESCE(NULLIF(?,''), owner_email),
             tax=COALESCE(NULLIF(?,''), tax), admin_username=COALESCE(NULLIF(?,''), admin_username),
             admin_full_name=COALESCE(NULLIF(?,''), admin_full_name), current_allowed=COALESCE(?, current_allowed),
-            requested_devices_count=COALESCE(?, requested_devices_count), message=COALESCE(NULLIF(?,''), message),
-            updated_at=? WHERE id=?`).run(
+            requested_devices_count=COALESCE(?, requested_devices_count),
+            requested_plan=COALESCE(NULLIF(?,''), requested_plan), requested_days=COALESCE(?, requested_days),
+            referral_code=COALESCE(NULLIF(?,''), referral_code), action_type=COALESCE(NULLIF(?,''), action_type),
+            amount=COALESCE(?, amount), currency=COALESCE(NULLIF(?,''), currency),
+            message=COALESCE(NULLIF(?,''), message), updated_at=? WHERE id=?`).run(
             deviceId, String(data.clientDeviceId || deviceId).slice(0, 200),
-            restaurantName, branch, phone, tax, adminUsername, adminFullName,
-            currentAllowed, requestedDevicesCount, message, now, id
+            restaurantName, branch, phone, ownerEmail, tax, adminUsername, adminFullName,
+            currentAllowed, requestedDevicesCount, requestedPlan, requestedDays,
+            referralCode, actionType, amount, currency, message, now, id
           );
         } else {
           db.prepare(`INSERT INTO activation_requests(
             id, type, status, device_id, hub_device_id, client_device_id,
-            restaurant_name, branch, phone, tax, admin_username, admin_full_name,
-            current_allowed, requested_devices_count, message, created_at, updated_at
-          ) VALUES(?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+            restaurant_name, branch, phone, owner_email, tax, admin_username, admin_full_name,
+            current_allowed, requested_devices_count, requested_plan, requested_days,
+            referral_code, action_type, amount, currency, message, created_at, updated_at
+          ) VALUES(?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
             id, type, deviceId, hubDeviceId, String(data.clientDeviceId || deviceId).slice(0, 200),
-            restaurantName, branch, phone, tax, adminUsername, adminFullName,
-            currentAllowed, requestedDevicesCount, message, now, now
+            restaurantName, branch, phone, ownerEmail || null, tax, adminUsername, adminFullName,
+            currentAllowed, requestedDevicesCount, requestedPlan || null, requestedDays,
+            referralCode || null, actionType, amount, currency, message, now, now
           );
         }
         return id;
@@ -906,6 +1332,77 @@ function route(req, res) {
       })();
       return send(res, 200, { ok: true });
     }).catch((e) => send(res, e.status || 400, { error: e.message || 'sync_linked_devices_failed' }));
+  }
+  if (req.method === 'POST' && url.pathname === '/v1/devices/claim-pairing') {
+    const rl = checkIpRateLimit(pairingClaimAttempts, req, 15, 15 * 60 * 1000);
+    if (!rl.allowed) return send(res, 429, { error: 'too_many_pairing_attempts' });
+    return body(req, 32 * 1024).then((data) => {
+      const cleanCode = normalizePairingCode(data && data.code);
+      const deviceId = String(data && data.deviceId || '').trim().slice(0, 200);
+      if (cleanCode.length < 6 || !deviceId) {
+        rl.bump();
+        return send(res, 400, { error: 'invalid_pairing_request' });
+      }
+      const now = Date.now();
+      const pairing = db.prepare('SELECT * FROM device_pairing_codes WHERE code_hash=? AND consumed_at IS NULL AND expires_at>?').get(sha(cleanCode), now);
+      if (!pairing) {
+        rl.bump();
+        return send(res, 401, { error: 'invalid_or_expired_pairing_code' });
+      }
+      const restaurant = enforceRestaurantExpiration(db.prepare('SELECT * FROM restaurants WHERE id=?').get(pairing.restaurant_id));
+      const activeValid = restaurant && restaurant.status === 'active' && (!restaurant.license_ends_at || Number(restaurant.license_ends_at) > now);
+      const graceValid = restaurant && restaurant.status === 'grace' && restaurant.grace_ends_at && Number(restaurant.grace_ends_at) > now;
+      const trialValid = restaurant && restaurant.status === 'trial' && restaurant.trial_ends_at && Number(restaurant.trial_ends_at) > now;
+      if (!restaurant || (!activeValid && !graceValid && !trialValid)) return send(res, 403, { error: 'license_inactive' });
+      if (JSON.parse(restaurant.services_json).cloud !== true) return send(res, 403, { error: 'cloud_not_licensed' });
+
+      const accessToken = token();
+      const existing = db.prepare('SELECT id FROM devices WHERE restaurant_id=? AND device_id=?').get(restaurant.id, deviceId);
+      const deviceRowId = existing ? existing.id : crypto.randomUUID();
+      const claim = db.transaction(() => {
+        const currentPairing = db.prepare('SELECT pairing_id FROM device_pairing_codes WHERE pairing_id=? AND consumed_at IS NULL AND expires_at>?').get(pairing.pairing_id, Date.now());
+        if (!currentPairing) return false;
+        const used = db.prepare(`SELECT device_id FROM devices WHERE restaurant_id=? AND active=1
+          UNION SELECT device_id FROM lan_devices WHERE restaurant_id=? AND last_seen>?
+          UNION SELECT 'pair:' || pairing_id FROM device_pairing_codes WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at>? AND pairing_id<>?
+          UNION SELECT 'invite:' || employee_id FROM device_invitations WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at>?`)
+          .all(restaurant.id, restaurant.id, Date.now() - 30 * 60 * 1000, restaurant.id, Date.now(), pairing.pairing_id, restaurant.id, Date.now());
+        const seats = new Set(used.map((row) => row.device_id));
+        seats.add(deviceId);
+        if (seats.size > restaurant.device_limit) return false;
+        db.prepare('UPDATE device_pairing_codes SET consumed_at=?, consumed_by_device=? WHERE pairing_id=? AND consumed_at IS NULL')
+          .run(Date.now(), deviceId, pairing.pairing_id);
+        db.prepare(`INSERT INTO devices(id,restaurant_id,device_id,token_hash,active,last_seen) VALUES(?,?,?,?,1,?)
+          ON CONFLICT(restaurant_id,device_id) DO UPDATE SET token_hash=excluded.token_hash,active=1,last_seen=excluded.last_seen`)
+          .run(deviceRowId, restaurant.id, deviceId, sha(accessToken), Date.now());
+        return true;
+      });
+      if (!claim()) return send(res, 409, { error: 'device_limit_reached', deviceLimit: restaurant.device_limit });
+      rl.reset();
+      const formattedLic = formatRestaurantLicense(restaurant);
+      return send(res, 200, {
+        ok: true,
+        accessToken,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        revision: revisionFor(restaurant.id),
+        deviceLimit: restaurant.device_limit,
+        signedLicense: formattedLic.signedLicense,
+        licenseGrant: {
+          hubDeviceId: restaurant.hub_device_id,
+          status: formattedLic.status,
+          plan: formattedLic.plan,
+          licenseType: formattedLic.licenseType,
+          allowedClients: restaurant.device_limit,
+          trialStartedAt: formattedLic.trialStartedAt,
+          trialEndsAt: formattedLic.trialEndsAt,
+          licenseStartedAt: formattedLic.licenseStartedAt,
+          licenseEndsAt: formattedLic.licenseEndsAt,
+          graceEndsAt: formattedLic.graceEndsAt,
+          restaurantName: restaurant.name,
+        },
+      });
+    }).catch((e) => send(res, e.status || 400, { error: e.message || 'device_pairing_failed' }));
   }
   if (req.method === 'POST' && url.pathname === '/v1/devices/claim-employee') {
     const ip = String(req.headers['x-real-ip'] || req.socket && req.socket.remoteAddress || 'unknown').replace(/^::ffff:/, '');
@@ -973,32 +1470,55 @@ function route(req, res) {
       if (!name || !Number.isInteger(deviceLimit) || deviceLimit < 1 || deviceLimit > 500) return send(res, 400, { error: 'invalid_input' });
       const now = Date.now();
       const licenseKey = token(); const id = crypto.randomUUID();
-      const services = normalizeServices(data.services || { lan: true, cloud: true });
+      const hubAuthSecret = token();
       const hubDeviceId = String(data.hubDeviceId || '').trim().slice(0, 200) || null;
       const phone = String(data.phone || '').trim().slice(0, 100);
+      const ownerPhone = normalizePhone(data.ownerPhone || data.phone) || null;
+      const ownerEmail = normalizeEmail(data.ownerEmail || data.email) || null;
+      const referralCode = normalizeReferralCode(data.referralCode || data.referral_code) || null;
       const branch = String(data.branch || '').trim().slice(0, 200);
       const tax = String(data.tax || '').trim().slice(0, 100);
       const adminUsername = String(data.adminUsername || '').trim().slice(0, 200);
       const adminFullName = String(data.adminFullName || '').trim().slice(0, 200);
       const notes = String(data.notes || '').trim().slice(0, 1000);
       const subUpdates = {};
-      applyAdminSubscriptionFields(subUpdates, { status: data.status || 'active', plan: data.plan || (data.status === 'trial' ? 'trial' : 'permanent'), durationDays: data.durationDays ?? data.trialDays, licenseEndsAt: data.licenseEndsAt }, {}, now);
+      applyAdminSubscriptionFields(subUpdates, { status: data.status || 'active', plan: data.plan || (data.status === 'trial' ? 'trial' : 'permanent'), durationDays: data.durationDays ?? data.trialDays, licenseEndsAt: data.licenseEndsAt, services: data.services }, {}, now);
+      const services = subUpdates.services_json ? parseJsonSafe(subUpdates.services_json, { lan: true, cloud: true }) : normalizeServices(data.services || { lan: true, cloud: true });
       const status = subUpdates.status || 'active';
       const plan = subUpdates.plan || (status === 'trial' ? 'trial' : 'permanent');
+      const licenseType = subUpdates.license_type || resolveLicenseType({ status, plan, license_ends_at: subUpdates.license_ends_at }, services);
       const trialStartedAt = subUpdates.trial_started_at || (status === 'trial' ? now : null);
       const trialEndsAt = subUpdates.trial_ends_at || (status === 'trial' ? now + (Number(data.trialDays || data.durationDays) || 7) * 86400000 : null);
       const licenseStartedAt = subUpdates.license_started_at || (status === 'active' ? now : null);
       const licenseEndsAt = subUpdates.license_ends_at !== undefined ? subUpdates.license_ends_at : null;
+      const graceEndsAt = subUpdates.grace_ends_at !== undefined ? subUpdates.grace_ends_at : (licenseEndsAt ? licenseEndsAt + GRACE_PERIOD_MS : null);
       db.prepare(`INSERT INTO restaurants(
         id,name,license_hash,status,plan,device_limit,services_json,created_at,updated_at,
-        trial_started_at,trial_ends_at,license_started_at,license_ends_at,
-        hub_device_id,phone,branch,tax,admin_username,admin_full_name,notes
-      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        trial_started_at,trial_ends_at,license_started_at,license_ends_at,grace_ends_at,
+        license_type,hub_device_id,hub_secret_hash,phone,owner_phone,owner_email,
+        referral_code,referred_at,branch,tax,admin_username,admin_full_name,notes
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(id, name, sha(licenseKey), status, plan, deviceLimit, JSON.stringify(services), now, now,
-          trialStartedAt, trialEndsAt, licenseStartedAt, licenseEndsAt,
-          hubDeviceId, phone, branch, tax, adminUsername, adminFullName, notes);
+          trialStartedAt, trialEndsAt, licenseStartedAt, licenseEndsAt, graceEndsAt,
+          licenseType, hubDeviceId, sha(hubAuthSecret), phone, ownerPhone, ownerEmail,
+          referralCode, referralCode ? now : null, branch, tax, adminUsername, adminFullName, notes);
+      if (status === 'active' && Number(data.amount) > 0) {
+        recordAndDispatchSubscriptionEvent({
+          idempotencyKey: `create:${id}`,
+          restaurantId: id,
+          eventType: 'subscription.activated',
+          plan: String(data.plan || plan),
+          licenseType,
+          amount: Number(data.amount),
+          currency: String(data.currency || 'SAR'),
+          referralCode: referralCode || '',
+          invoiceId: String(data.invoiceId || `NEW-${id.slice(0, 8).toUpperCase()}`),
+          actor: String(data.actor || 'admin'),
+          notes: 'Created via admin',
+        });
+      }
       const createdRow = db.prepare('SELECT * FROM restaurants WHERE id=?').get(id);
-      return send(res, 201, { restaurantId: id, licenseKey, status, plan, trialEndsAt, licenseEndsAt, deviceLimit, services, license: formatRestaurantLicense(createdRow) });
+      return send(res, 201, { restaurantId: id, licenseKey, hubAuthSecret, status, plan, licenseType, trialEndsAt, licenseEndsAt, graceEndsAt, deviceLimit, services, license: formatRestaurantLicense(createdRow) });
     }).catch((e) => send(res, e.status || 400, { error: e.message }));
   }
   if (req.method === 'POST' && url.pathname === '/v1/devices/enroll') {
@@ -1037,7 +1557,8 @@ function route(req, res) {
       const services = normalizeServices(parseJsonSafe(restaurant.services_json, { lan: true, cloud: true }));
       const trialValid = restaurant.status === 'trial' && restaurant.trial_ends_at && Number(restaurant.trial_ends_at) > now;
       const activeValid = restaurant.status === 'active' && (!restaurant.license_ends_at || Number(restaurant.license_ends_at) > now);
-      const statusValid = activeValid || trialValid;
+      const graceValid = restaurant.status === 'grace' && restaurant.grace_ends_at && Number(restaurant.grace_ends_at) > now;
+      const statusValid = activeValid || graceValid || trialValid;
       const eligible = statusValid && services.cloud === true && Number(restaurant.device_limit) >= 1;
       if (!eligible) {
         db.prepare('UPDATE devices SET active=0 WHERE restaurant_id=?').run(restaurant.id);
@@ -1061,11 +1582,229 @@ function route(req, res) {
       db.prepare(`INSERT INTO devices(id,restaurant_id,device_id,token_hash,active,last_seen) VALUES(?,?,?,?,1,?)
         ON CONFLICT(restaurant_id,device_id) DO UPDATE SET token_hash=excluded.token_hash,active=1,last_seen=excluded.last_seen`)
         .run(rowId, restaurant.id, deviceId, sha(accessToken), Date.now());
+      let issuedHubAuthSecret = null;
+      if (!restaurant.hub_secret_hash) {
+        issuedHubAuthSecret = token();
+        db.prepare('UPDATE restaurants SET hub_secret_hash=? WHERE id=?').run(sha(issuedHubAuthSecret), restaurant.id);
+      }
       const revision = authoritativeRevision(restaurant.id);
-      return send(res, 200, { accessToken, restaurantId: restaurant.id, restaurantName: restaurant.name, status: restaurant.status,
-        plan: restaurant.plan, trialEndsAt: restaurant.trial_ends_at || null, licenseEndsAt: restaurant.license_ends_at || null,
-        deviceLimit: restaurant.device_limit, services, revision });
+      const formattedLic = formatRestaurantLicense(db.prepare('SELECT * FROM restaurants WHERE id=?').get(restaurant.id));
+      return send(res, 200, {
+        accessToken,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        status: formattedLic.status,
+        plan: formattedLic.plan,
+        licenseType: formattedLic.licenseType,
+        trialEndsAt: formattedLic.trialEndsAt,
+        licenseEndsAt: formattedLic.licenseEndsAt,
+        graceEndsAt: formattedLic.graceEndsAt,
+        deviceLimit: formattedLic.deviceLimit,
+        services: formattedLic.services,
+        revision,
+        signedLicense: formattedLic.signedLicense,
+        ...(issuedHubAuthSecret ? { hubAuthSecret: issuedHubAuthSecret } : {}),
+      });
     }).catch((e) => send(res, e.status || 503, { error: e.message || 'hub_license_check_failed' }));
+  }
+  if (req.method === 'POST' && url.pathname === '/admin/auth/consume-handoff') {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    return body(req, 32 * 1024).then((data) => {
+      const code = String(data && data.code || '').trim();
+      if (code.length < 20) return send(res, 400, { error: 'invalid_handoff_code' });
+      const now = Date.now();
+      const result = db.transaction(() => {
+        const tok = db.prepare('SELECT * FROM web_handoff_tokens WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?').get(sha(code), now);
+        if (!tok) return null;
+        db.prepare('UPDATE web_handoff_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL').run(now, tok.token_hash);
+        const rest = db.prepare('SELECT * FROM restaurants WHERE id=?').get(tok.restaurant_id);
+        if (!rest) return null;
+        const updates = {};
+        const cleanRef = normalizeReferralCode(data && data.referralCode);
+        if (cleanRef && !rest.referral_code) {
+          updates.referral_code = cleanRef;
+          updates.referred_at = now;
+        }
+        if (data && data.webUserId && !rest.web_user_id) {
+          updates.web_user_id = String(data.webUserId).trim().slice(0, 120);
+        }
+        const keys = Object.keys(updates);
+        if (keys.length) {
+          updates.updated_at = now;
+          const allKeys = Object.keys(updates);
+          db.prepare('UPDATE restaurants SET ' + allKeys.map((k) => `${k}=?`).join(',') + ' WHERE id=?')
+            .run(...allKeys.map((k) => updates[k]), rest.id);
+        }
+        return {
+          intent: tok.intent || 'billing',
+          restaurant: db.prepare('SELECT * FROM restaurants WHERE id=?').get(rest.id),
+        };
+      })();
+      if (!result) return send(res, 401, { error: 'handoff_invalid_or_expired' });
+      return send(res, 200, { ok: true, intent: result.intent, restaurant: formatRestaurantLicense(result.restaurant) });
+    }).catch((e) => send(res, e.status || 400, { error: e.message }));
+  }
+  if (req.method === 'POST' && url.pathname === '/admin/auth/verify-owner') {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    return body(req, 32 * 1024).then((data) => {
+      const identifier = String(data && (data.identifier || data.email || data.phone) || '').trim();
+      const password = String(data && data.password || '');
+      if (!identifier || !password) return send(res, 400, { error: 'credentials_required' });
+      const email = normalizeEmail(identifier);
+      const phone = normalizePhone(identifier);
+      const rows = email
+        ? db.prepare('SELECT * FROM restaurants WHERE lower(owner_email)=? ORDER BY updated_at DESC').all(email)
+        : db.prepare('SELECT * FROM restaurants WHERE owner_phone=? OR phone=? ORDER BY updated_at DESC').all(phone, identifier);
+      for (const row of rows) {
+        if (row.owner_password_hash && verifyOwnerPassword(password, row.owner_password_hash)) {
+          return send(res, 200, { ok: true, restaurant: formatRestaurantLicense(row) });
+        }
+      }
+      return send(res, 401, { error: 'invalid_owner_credentials' });
+    }).catch((e) => send(res, e.status || 400, { error: e.message }));
+  }
+  if (req.method === 'GET' && url.pathname === '/admin/restaurants/by-owner') {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    const webUserId = String(url.searchParams.get('webUserId') || '').trim();
+    const hubDeviceId = String(url.searchParams.get('hubDeviceId') || '').trim();
+    const email = normalizeEmail(url.searchParams.get('email') || '');
+    const phone = normalizePhone(url.searchParams.get('phone') || '');
+    let row = null;
+    if (webUserId) row = db.prepare('SELECT * FROM restaurants WHERE web_user_id=? ORDER BY updated_at DESC LIMIT 1').get(webUserId);
+    if (!row && hubDeviceId) row = db.prepare('SELECT * FROM restaurants WHERE hub_device_id=? LIMIT 1').get(hubDeviceId);
+    if (!row && email) row = db.prepare('SELECT * FROM restaurants WHERE lower(owner_email)=? ORDER BY updated_at DESC LIMIT 1').get(email);
+    if (!row && phone) row = db.prepare('SELECT * FROM restaurants WHERE owner_phone=? OR phone=? ORDER BY updated_at DESC LIMIT 1').get(phone, phone);
+    if (!row) return send(res, 200, { found: false, restaurant: null, events: [] });
+    const events = db.prepare('SELECT * FROM subscription_events WHERE restaurant_id=? ORDER BY created_at DESC LIMIT 50').all(row.id);
+    return send(res, 200, { found: true, restaurant: formatRestaurantLicense(row), events: events.map(formatSubscriptionEvent) });
+  }
+  if (req.method === 'GET' && url.pathname === '/admin/subscription-events') {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    const rows = db.prepare('SELECT * FROM subscription_events ORDER BY created_at DESC LIMIT 200').all();
+    return send(res, 200, { ok: true, events: rows.map(formatSubscriptionEvent) });
+  }
+  const retryWebhookMatch = url.pathname.match(/^\/admin\/subscription-events\/([a-f0-9-]+)\/retry-webhook$/i);
+  if (req.method === 'POST' && retryWebhookMatch) {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    const row = db.prepare('SELECT * FROM subscription_events WHERE id=?').get(retryWebhookMatch[1]);
+    if (!row) return send(res, 404, { error: 'event_not_found' });
+    return dispatchSubscriptionWebhookRow(row).then((result) => {
+      const updated = db.prepare('SELECT * FROM subscription_events WHERE id=?').get(row.id);
+      return send(res, 200, { ok: result.ok, result, event: formatSubscriptionEvent(updated) });
+    });
+  }
+  const restEventsMatch = url.pathname.match(/^\/admin\/restaurants\/([a-f0-9-]+)\/events$/i);
+  if (req.method === 'GET' && restEventsMatch) {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    const rows = db.prepare('SELECT * FROM subscription_events WHERE restaurant_id=? ORDER BY created_at DESC LIMIT 100').all(restEventsMatch[1]);
+    return send(res, 200, { ok: true, events: rows.map(formatSubscriptionEvent) });
+  }
+  const restTransferHubMatch = url.pathname.match(/^\/admin\/restaurants\/([a-f0-9-]+)\/transfer-hub$/i);
+  if (req.method === 'POST' && restTransferHubMatch) {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    return body(req, 32 * 1024).then((data) => {
+      const newHubId = String(data && (data.newHubDeviceId || data.hubDeviceId) || '').trim().slice(0, 200);
+      if (!newHubId) return send(res, 400, { error: 'new_hub_device_required' });
+      const restaurant = db.prepare('SELECT * FROM restaurants WHERE id=?').get(restTransferHubMatch[1]);
+      if (!restaurant) return send(res, 404, { error: 'not_found' });
+      const conflict = db.prepare('SELECT id FROM restaurants WHERE hub_device_id=? AND id<>?').get(newHubId, restaurant.id);
+      if (conflict) return send(res, 409, { error: 'hub_device_already_assigned' });
+      const now = Date.now();
+      const newHubSecret = token();
+      db.transaction(() => {
+        if (restaurant.hub_device_id) {
+          db.prepare('UPDATE devices SET active=0 WHERE restaurant_id=? AND device_id=?').run(restaurant.id, restaurant.hub_device_id);
+        }
+        db.prepare('UPDATE restaurants SET hub_device_id=?, hub_secret_hash=?, updated_at=? WHERE id=?')
+          .run(newHubId, sha(newHubSecret), now, restaurant.id);
+      })();
+      if (restaurant.hub_device_id) closeTenantEventClients(restaurant.id, restaurant.hub_device_id);
+      const updated = db.prepare('SELECT * FROM restaurants WHERE id=?').get(restaurant.id);
+      const formatted = formatRestaurantLicense(updated);
+      publishTenantLicenseChange(updated.id, formatted);
+      return send(res, 200, { ok: true, license: formatted, hubAuthSecret: newHubSecret });
+    }).catch((e) => send(res, e.status || 400, { error: e.message }));
+  }
+  const restSubMatch = url.pathname.match(/^\/admin\/restaurants\/([a-f0-9-]+)\/subscription$/i);
+  if (req.method === 'POST' && restSubMatch) {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    return body(req, 64 * 1024).then((data) => {
+      const existing = db.prepare('SELECT * FROM restaurants WHERE id=?').get(restSubMatch[1]);
+      if (!existing) return send(res, 404, { error: 'not_found' });
+      const now = Date.now();
+      const action = String(data && data.action || 'activate').trim().toLowerCase();
+      if (!['activate', 'renew', 'upgrade', 'extra_devices', 'refund'].includes(action)) {
+        return send(res, 400, { error: 'invalid_subscription_action' });
+      }
+      const updates = { updated_at: now };
+      const cleanRef = normalizeReferralCode(data && data.referralCode);
+      if (cleanRef && !existing.referral_code) {
+        updates.referral_code = cleanRef;
+        updates.referred_at = now;
+      }
+      if (action === 'refund') {
+        updates.status = 'expired';
+      } else if (action === 'extra_devices') {
+        const extra = Math.max(1, Math.min(200, Math.round(Number(data.extraDevices) || 1)));
+        const nextLimit = Number.isInteger(Number(data.deviceLimit)) && Number(data.deviceLimit) >= 1
+          ? Math.min(500, Number(data.deviceLimit))
+          : Math.min(500, (Number(existing.device_limit) || 1) + extra);
+        updates.device_limit = nextLimit;
+      } else {
+        const plan = String(data && data.plan || (existing.license_type === 'lifetime-cloud' ? 'annual-maintenance' : existing.plan) || 'monthly').trim().toLowerCase();
+        applyAdminSubscriptionFields(
+          updates,
+          {
+            status: 'active',
+            plan,
+            durationDays: data && data.durationDays,
+            licenseEndsAt: data && data.licenseEndsAt,
+            services: data && data.services,
+            extendFromCurrent: action === 'renew' ? true : (data && data.extendFromCurrent === true),
+          },
+          existing,
+          now
+        );
+        const nextLimit = Number(data && (data.deviceLimit ?? data.allowedClients));
+        if (Number.isInteger(nextLimit) && nextLimit >= 1 && nextLimit <= 500) updates.device_limit = nextLimit;
+      }
+      if (data && data.notes !== undefined) updates.notes = String(data.notes || '').trim().slice(0, 1000);
+
+      const priorPaidCount = db.prepare("SELECT COUNT(*) AS c FROM subscription_events WHERE restaurant_id=? AND event_type IN ('subscription.activated','subscription.renewed')").get(existing.id)?.c || 0;
+      const webhookEventType = action === 'refund'
+        ? 'subscription.refunded'
+        : ((action === 'renew' || priorPaidCount > 0) ? 'subscription.renewed' : 'subscription.activated');
+
+      const { updatedRow, eventRow } = db.transaction(() => {
+        const keys = Object.keys(updates);
+        db.prepare('UPDATE restaurants SET ' + keys.map((k) => `${k}=?`).join(',') + ' WHERE id=?')
+          .run(...keys.map((k) => updates[k]), existing.id);
+        const refreshed = db.prepare('SELECT * FROM restaurants WHERE id=?').get(existing.id);
+        const services = normalizeServices(parseJsonSafe(refreshed.services_json, { lan: true, cloud: true }));
+        const licType = resolveLicenseType(refreshed, services);
+        const ev = recordAndDispatchSubscriptionEvent({
+          idempotencyKey: data && data.idempotencyKey ? String(data.idempotencyKey) : (data && data.invoiceId ? `${webhookEventType}:${data.invoiceId}` : undefined),
+          restaurantId: refreshed.id,
+          eventType: webhookEventType,
+          plan: String(data && data.plan || refreshed.plan || 'custom'),
+          licenseType: licType,
+          amount: Number(data && data.amount) || 0,
+          currency: String(data && data.currency || 'SAR'),
+          referralCode: refreshed.referral_code || '',
+          invoiceId: String(data && data.invoiceId || ''),
+          actor: String(data && data.actor || 'admin'),
+          notes: String(data && data.notes || `${action}`),
+        });
+        return { updatedRow: refreshed, eventRow: ev };
+      })();
+
+      const formatted = formatRestaurantLicense(updatedRow);
+      publishTenantLicenseChange(updatedRow.id, formatted);
+      if (['blocked', 'expired'].includes(formatted.status) || !formatted.services.cloud) {
+        closeTenantEventClients(updatedRow.id);
+      }
+      return send(res, 200, { ok: true, license: formatted, event: formatSubscriptionEvent(eventRow) });
+    }).catch((e) => send(res, e.status || 400, { error: e.message }));
   }
   if (req.method === 'GET' && url.pathname === '/admin/overview') {
     if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
@@ -1091,9 +1830,11 @@ function route(req, res) {
           restaurantName: reqRow.restaurant_name,
           branch: reqRow.branch,
           phone: reqRow.phone,
+          ownerEmail: reqRow.owner_email,
           tax: reqRow.tax,
           adminUsername: reqRow.admin_username,
           adminFullName: reqRow.admin_full_name,
+          referralCode: (data && data.referralCode) || reqRow.referral_code,
         }, false);
         if (reqRow.type === 'extra_devices') {
           const baseAllowed = Number(restaurant.device_limit) || Number(reqRow.current_allowed) || 1;
@@ -1112,11 +1853,12 @@ function route(req, res) {
             subUpdates,
             {
               status: (data && data.status) || 'active',
-              plan: (data && data.plan) || (reqRow.type === 'trial_start' && data && data.plan === 'trial' ? 'trial' : 'permanent'),
-              durationDays: data && data.durationDays,
+              plan: (data && data.plan) || reqRow.requested_plan || (reqRow.type === 'trial_start' && data && data.plan === 'trial' ? 'trial' : 'permanent'),
+              durationDays: (data && data.durationDays) ?? reqRow.requested_days,
               licenseEndsAt: data && data.licenseEndsAt,
               extraTrialDays: data && data.extraTrialDays,
               extendFromCurrent: data && data.extendFromCurrent,
+              services: data && data.services,
             },
             restaurant,
             now
@@ -1127,10 +1869,33 @@ function route(req, res) {
             .run(...keys.map((k) => subUpdates[k]), restaurant.id);
         }
         db.prepare("UPDATE activation_requests SET status='approved', updated_at=? WHERE id=?").run(now, reqRow.id);
-        return db.prepare('SELECT * FROM restaurants WHERE id=?').get(restaurant.id);
+        const refreshed = db.prepare('SELECT * FROM restaurants WHERE id=?').get(restaurant.id);
+        const approvedAmount = Number((data && data.amount) ?? reqRow.amount ?? 0);
+        if (approvedAmount > 0 && refreshed.status === 'active') {
+          const priorPaid = db.prepare("SELECT COUNT(*) AS c FROM subscription_events WHERE restaurant_id=? AND event_type IN ('subscription.activated','subscription.renewed')").get(refreshed.id)?.c || 0;
+          const evType = (reqRow.action_type === 'renew' || priorPaid > 0) ? 'subscription.renewed' : 'subscription.activated';
+          const svc = normalizeServices(parseJsonSafe(refreshed.services_json, { lan: true, cloud: true }));
+          recordAndDispatchSubscriptionEvent({
+            idempotencyKey: `req_approve:${reqRow.id}`,
+            restaurantId: refreshed.id,
+            eventType: evType,
+            plan: (data && data.plan) || reqRow.requested_plan || refreshed.plan || 'custom',
+            licenseType: resolveLicenseType(refreshed, svc),
+            amount: approvedAmount,
+            currency: (data && data.currency) || reqRow.currency || 'SAR',
+            referralCode: refreshed.referral_code || '',
+            invoiceId: `REQ-${reqRow.id.slice(0, 8).toUpperCase()}`,
+            actor: String((data && data.actor) || 'admin'),
+            notes: `Approved request ${reqRow.id}`,
+          });
+        }
+        return refreshed;
       })();
       const formatted = formatRestaurantLicense(updatedLicense);
       publishTenantLicenseChange(updatedLicense.id, formatted);
+      if (['blocked', 'expired'].includes(formatted.status) || !formatted.services.cloud) {
+        closeTenantEventClients(updatedLicense.id);
+      }
       return send(res, 200, { ok: true, license: formatted });
     }).catch((e) => send(res, e.status || 400, { error: e.message }));
   }
@@ -1172,6 +1937,14 @@ function route(req, res) {
       if (nextName) updates.name = nextName.slice(0, 200);
       if (data.branch !== undefined) updates.branch = String(data.branch || '').trim().slice(0, 200);
       if (data.phone !== undefined) updates.phone = String(data.phone || '').trim().slice(0, 100);
+      if (data.ownerPhone !== undefined) updates.owner_phone = normalizePhone(data.ownerPhone) || null;
+      if (data.ownerEmail !== undefined) updates.owner_email = normalizeEmail(data.ownerEmail) || null;
+      if (data.webUserId !== undefined) updates.web_user_id = String(data.webUserId || '').trim().slice(0, 120) || null;
+      if (data.referralCode !== undefined) {
+        const cleanRef = normalizeReferralCode(data.referralCode);
+        updates.referral_code = cleanRef || null;
+        if (cleanRef && !existing.referred_at) updates.referred_at = now;
+      }
       if (data.tax !== undefined) updates.tax = String(data.tax || '').trim().slice(0, 100);
       if (data.adminUsername !== undefined) updates.admin_username = String(data.adminUsername || '').trim().slice(0, 200);
       if (data.adminFullName !== undefined) updates.admin_full_name = String(data.adminFullName || '').trim().slice(0, 200);
@@ -1200,6 +1973,9 @@ function route(req, res) {
       db.prepare('DELETE FROM devices WHERE restaurant_id=?').run(restaurant.id);
       db.prepare('DELETE FROM lan_devices WHERE restaurant_id=?').run(restaurant.id);
       db.prepare('DELETE FROM device_invitations WHERE restaurant_id=?').run(restaurant.id);
+      db.prepare('DELETE FROM device_pairing_codes WHERE restaurant_id=?').run(restaurant.id);
+      db.prepare('DELETE FROM web_handoff_tokens WHERE restaurant_id=?').run(restaurant.id);
+      db.prepare('DELETE FROM subscription_events WHERE restaurant_id=?').run(restaurant.id);
       db.prepare('DELETE FROM applied_operations WHERE restaurant_id=?').run(restaurant.id);
       db.prepare('DELETE FROM sync_conflicts WHERE restaurant_id=?').run(restaurant.id);
       db.prepare('DELETE FROM tenant_settings WHERE restaurant_id=?').run(restaurant.id);
@@ -1237,6 +2013,32 @@ function route(req, res) {
     if (req.method === 'GET' && url.pathname === '/v1/revision') {
       try { return send(res, 200, { revision: authoritativeRevision(device.restaurant_id) }); }
       catch (e) { console.error('[Cloud revision]', e); return send(res, 500, { error: 'revision_read_failed' }); }
+    }
+    if (req.method === 'POST' && url.pathname === '/v1/devices/pairing-codes') {
+      if (String(device.device_id) !== String(device.hub_device_id || '')) return send(res, 403, { error: 'hub_device_required' });
+      return body(req, 16 * 1024).then((data) => {
+        const label = String(data && data.label || '').trim().slice(0, 100);
+        const now = Date.now();
+        const code = generatePairingCode();
+        const normalized = normalizePairingCode(code);
+        const pairingId = crypto.randomUUID();
+        const expiresAt = now + 15 * 60 * 1000;
+        const created = db.transaction(() => {
+          db.prepare('DELETE FROM device_pairing_codes WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at<=?').run(device.restaurant_id, now);
+          const occupied = db.prepare(`SELECT device_id FROM devices WHERE restaurant_id=? AND active=1
+            UNION SELECT device_id FROM lan_devices WHERE restaurant_id=? AND last_seen>?
+            UNION SELECT 'pair:' || pairing_id FROM device_pairing_codes WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at>?
+            UNION SELECT 'invite:' || employee_id FROM device_invitations WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at>?`)
+            .all(device.restaurant_id, device.restaurant_id, now - 30 * 60 * 1000, device.restaurant_id, now, device.restaurant_id, now);
+          const seats = new Set(occupied.map((row) => row.device_id));
+          if (seats.size >= device.device_limit) return false;
+          db.prepare('INSERT INTO device_pairing_codes(pairing_id, restaurant_id, code_hash, created_by_device, label, created_at, expires_at) VALUES(?,?,?,?,?,?,?)')
+            .run(pairingId, device.restaurant_id, sha(normalized), device.device_id, label || null, now, expiresAt);
+          return true;
+        });
+        if (!created()) return send(res, 409, { error: 'device_limit_reached', deviceLimit: device.device_limit });
+        return send(res, 201, { ok: true, pairingId, code, expiresAt, deviceLimit: device.device_limit });
+      }).catch((e) => send(res, e.status || 400, { error: e.message }));
     }
     if (req.method === 'POST' && url.pathname === '/v1/devices/invitations') {
       if (String(device.device_id) !== String(device.hub_device_id || '')) return send(res, 403, { error: 'hub_device_required' });
@@ -1705,16 +2507,26 @@ function sweepExpiredRestaurants() {
     const expiredRows = db.prepare(`
       SELECT * FROM restaurants
       WHERE (status='active' AND license_ends_at IS NOT NULL AND license_ends_at > 0 AND license_ends_at <= ?)
+         OR (status='grace' AND grace_ends_at IS NOT NULL AND grace_ends_at > 0 AND grace_ends_at <= ?)
          OR (status='trial' AND trial_ends_at IS NOT NULL AND trial_ends_at > 0 AND trial_ends_at <= ?)
-    `).all(now, now);
+    `).all(now, now, now);
     for (const row of expiredRows) {
       enforceRestaurantExpiration(row);
     }
+  } catch (_) {}
+}
+function pruneExpiredEphemeralTokens() {
+  try {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    db.prepare('DELETE FROM web_handoff_tokens WHERE expires_at < ?').run(cutoff);
+    db.prepare('DELETE FROM device_pairing_codes WHERE expires_at < ?').run(cutoff);
   } catch (_) {}
 }
 http.createServer((req, res) => {
   Promise.resolve().then(() => route(req, res)).catch((e) => { console.error(e); if (!res.headersSent) send(res, 500, { error: 'internal_error' }); });
 }).listen(PORT, '127.0.0.1', () => console.log(`Cloud API listening on 127.0.0.1:${PORT}`));
 setInterval(() => sweepExpiredRestaurants(), 15 * 1000).unref();
+setInterval(() => retryFailedSubscriptionWebhooks(), 60 * 1000).unref();
+setInterval(() => pruneExpiredEphemeralTokens(), 10 * 60 * 1000).unref();
 setTimeout(() => backupServerData(), 60 * 1000).unref();
 setInterval(() => backupServerData(), BACKUP_INTERVAL_MS).unref();

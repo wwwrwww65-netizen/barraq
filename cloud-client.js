@@ -211,8 +211,41 @@ class CloudClient {
     const needsPull = Boolean(prev.needsPull) || (serverRevision > localRevision);
     const state = { endpoint, restaurantId: result.restaurantId, revision: localRevision, needsPull, accessToken: result.accessToken };
     this.save(state);
-    return { restaurantId: result.restaurantId, restaurantName: result.restaurantName, revision: serverRevision,
-      localRevision, deviceLimit: result.deviceLimit, services: result.services };
+    return {
+      restaurantId: result.restaurantId,
+      restaurantName: result.restaurantName,
+      revision: serverRevision,
+      localRevision,
+      deviceLimit: result.deviceLimit,
+      services: result.services,
+      hubAuthSecret: result.hubAuthSecret || null,
+      signedLicense: result.signedLicense || null,
+    };
+  }
+  async createDevicePairingCode(label) {
+    const s = this.load();
+    if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
+    return this.request(s.endpoint, '/v1/devices/pairing-codes', 'POST', s.accessToken, {
+      label: String(label || '').trim().slice(0, 100),
+    });
+  }
+  async claimDevicePairing(endpoint, code, deviceId, deviceName) {
+    endpoint = normalizeEndpoint(endpoint);
+    const result = await this.request(endpoint, '/v1/devices/claim-pairing', 'POST', '', {
+      code: String(code || '').trim(),
+      deviceId: String(deviceId || '').trim(),
+      deviceName: String(deviceName || '').trim().slice(0, 100),
+    });
+    const state = { endpoint, restaurantId: result.restaurantId, revision: 0, accessToken: result.accessToken };
+    this.save(state);
+    return {
+      restaurantId: result.restaurantId,
+      restaurantName: result.restaurantName,
+      revision: state.revision,
+      deviceLimit: result.deviceLimit,
+      licenseGrant: result.licenseGrant,
+      signedLicense: result.signedLicense || null,
+    };
   }
   async createEmployeeInvitation(employeeId) {
     const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');

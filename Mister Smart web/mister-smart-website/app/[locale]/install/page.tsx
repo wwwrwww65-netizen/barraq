@@ -54,8 +54,9 @@ export default async function InstallPage({
   const whatsappSupportUrl = buildWhatsappUrl(contact.whatsappNumber);
   const siteName = isAr ? seo.siteNameAr : seo.siteNameEn;
   const logoUrl = seo.logoUrl || "/brand/logo.png?v=2";
-  const downloadHref = download.downloadUrl || "/downloads/MisterSmart-Setup.exe";
-  const isExternal = downloadHref.startsWith("http");
+  const rawDownloadHref = download.downloadUrl || "/downloads/MisterSmart-Setup.exe";
+  const isExternal = rawDownloadHref.startsWith("http");
+  const downloadHref = isExternal ? rawDownloadHref : "/api/public/download-file";
 
   const trialHighlights = [
     {
@@ -108,12 +109,12 @@ export default async function InstallPage({
     },
     {
       step: "02",
-      titleAr: "ثبّت النظام خلال أقل من دقيقة",
-      titleEn: "Install in Under 60 Seconds",
+      titleAr: "فك الضغط وثبّت النظام خلال دقيقة",
+      titleEn: "Extract & Install in Under 60 Seconds",
       descAr:
-        "افتح ملف التثبيت واتبع معالج الإعداد السريع؛ سيقوم النظام بتجهيز قاعدة البيانات المحلية وكافة المكونات تلقائياً.",
+        "افتح الملف المضغوط (.zip) ثم شغّل ملف التثبيت واتبع معالج الإعداد السريع؛ سيجهّز النظام قاعدة البيانات المحلية تلقائياً.",
       descEn:
-        "Run the setup wizard—MISTER SMART automatically configures your local database and POS environment.",
+        "Extract the downloaded .zip archive and run the setup wizard—MISTER SMART automatically configures your local POS database.",
     },
     {
       step: "03",

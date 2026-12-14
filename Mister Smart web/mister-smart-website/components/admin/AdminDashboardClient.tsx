@@ -23,12 +23,14 @@ import {
   FileText,
   Megaphone,
   BarChart3,
+  KeyRound,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { PricingManager } from "@/components/admin/PricingManager";
 import { CommissionTiersManager } from "@/components/admin/CommissionTiersManager";
 import { WithdrawalsManager } from "@/components/admin/WithdrawalsManager";
 
+const LicensesManager = dynamic(() => import("@/components/admin/LicensesManager").then((m) => m.LicensesManager));
 const DownloadManager = dynamic(() => import("@/components/admin/DownloadManager").then((m) => m.DownloadManager));
 const ContactInfoManager = dynamic(() => import("@/components/admin/ContactInfoManager").then((m) => m.ContactInfoManager));
 const PaymentGatewayManager = dynamic(() => import("@/components/admin/PaymentGatewayManager").then((m) => m.PaymentGatewayManager));
@@ -41,7 +43,7 @@ const AdminCreateMarketerForm = dynamic(() =>
   import("@/components/admin/AdminCreateMarketerForm").then((m) => m.AdminCreateMarketerForm)
 );
 
-type TabId = "overview" | "analytics" | "pricing" | "tiers" | "download" | "contactInfo" | "paymentGateway" | "googleAuth" | "seo" | "articles" | "googleAds" | "withdrawals" | "orders" | "marketers" | "support" | "integration" | "audit";
+type TabId = "overview" | "licenses" | "analytics" | "pricing" | "tiers" | "download" | "contactInfo" | "paymentGateway" | "googleAuth" | "seo" | "articles" | "googleAds" | "withdrawals" | "orders" | "marketers" | "support" | "integration" | "audit";
 
 interface AdminData {
   kpis: {
@@ -107,6 +109,7 @@ export function AdminDashboardClient({
 
   const tabs: { id: TabId; icon: React.ComponentType<{ className?: string }>; ar: string; en: string }[] = [
     { id: "overview", icon: LayoutDashboard, ar: "نظرة عامة والمؤشرات", en: "Overview & KPIs" },
+    { id: "licenses", icon: KeyRound, ar: "إدارة المطاعم والتراخيص", en: "Restaurants & Licenses" },
     { id: "analytics", icon: BarChart3, ar: "تحليلات الزوار والصفحات", en: "Visitor & Page Analytics" },
     { id: "pricing", icon: BadgeDollarSign, ar: "إدارة الباقات والأسعار", en: "Pricing & Packages" },
     { id: "tiers", icon: Award, ar: "نسب العمولات والشرائح", en: "Commission Tiers" },
@@ -359,6 +362,8 @@ export function AdminDashboardClient({
               </div>
             </>
           )}
+
+          {activeTab === "licenses" && <LicensesManager locale={locale} />}
 
           {activeTab === "analytics" && <AnalyticsManager locale={locale} />}
 

@@ -2,16 +2,23 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
-import { DEFAULT_TIERS_CONFIG, type MarketerTiersConfig } from "@/lib/commissions-config";
+import { DEFAULT_TIERS_CONFIG, getTierRenewalValue, type MarketerTiersConfig } from "@/lib/commissions-config";
 
 const webhookSchema = z.object({
   event_id: z.string().min(4).max(120),
-  event_type: z.enum(["subscription.activated", "subscription.cancelled", "subscription.refunded"]),
+  event_type: z.enum([
+    "subscription.activated",
+    "subscription.renewed",
+    "subscription.cancelled",
+    "subscription.refunded",
+  ]),
   referral_code: z.string().min(2).max(64).optional(),
   subscription_id: z.string().min(2).max(120),
+  invoice_id: z.string().max(120).optional(),
   amount: z.number().nonnegative(),
   currency: z.string().min(3).max(10).default("SAR"),
   plan_name: z.string().max(120).optional(),
+  restaurant_name: z.string().max(200).optional(),
 });
 
 function verifySignature(rawBody: string, signatureHeader: string | null, secret: string): boolean {
@@ -81,7 +88,9 @@ export async function POST(req: NextRequest) {
   });
 
   try {
-    if (payload.event_type === "subscription.activated") {
+    if (payload.event_type === "subscription.activated" || payload.event_type === "subscription.renewed") {
+      const isRenewal = payload.event_type === "subscription.renewed";
+
       if (!payload.referral_code) {
         await prisma.integrationEvent.update({
           where: { idempotencyKey: payload.event_id },
@@ -90,10 +99,31 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, skipped: "No referral_code provided" });
       }
 
-      const refCode = await prisma.referralCode.findUnique({
-        where: { code: payload.referral_code },
+      if (payload.amount <= 0) {
+        await prisma.integrationEvent.update({
+          where: { idempotencyKey: payload.event_id },
+          data: { status: "IGNORED_ZERO_AMOUNT" },
+        });
+        return NextResponse.json({ ok: true, skipped: "Zero amount subscription event" });
+      }
+
+      const rawCode = payload.referral_code.trim();
+      let refCode = await prisma.referralCode.findUnique({
+        where: { code: rawCode },
         include: { marketer: true },
       });
+      if (!refCode && rawCode !== rawCode.toUpperCase()) {
+        refCode = await prisma.referralCode.findUnique({
+          where: { code: rawCode.toUpperCase() },
+          include: { marketer: true },
+        });
+      }
+      if (!refCode && rawCode !== rawCode.toLowerCase()) {
+        refCode = await prisma.referralCode.findUnique({
+          where: { code: rawCode.toLowerCase() },
+          include: { marketer: true },
+        });
+      }
 
       if (!refCode || !refCode.isActive || refCode.marketer.status !== "ACTIVE") {
         await prisma.integrationEvent.update({
@@ -113,21 +143,31 @@ export async function POST(req: NextRequest) {
         .sort((a, b) => b.minConversions - a.minConversions);
 
       const matchedTier = activeTiers[0] || tiersConfig.tiers[0];
+      const appliedRate = isRenewal ? getTierRenewalValue(matchedTier) : matchedTier.value;
       const commissionAmount =
         matchedTier.type === "PERCENTAGE"
-          ? Number(((payload.amount * matchedTier.value) / 100).toFixed(2))
-          : matchedTier.value;
+          ? Number(((payload.amount * appliedRate) / 100).toFixed(2))
+          : appliedRate;
+
+      const externalRef = payload.invoice_id
+        ? `${payload.subscription_id}::${payload.invoice_id}`
+        : payload.subscription_id;
+      const eventLabelAr = isRenewal ? "تجديد اشتراك" : "تفعيل اشتراك جديد";
+      const planSuffix = payload.plan_name ? ` (${payload.plan_name})` : "";
+      const restSuffix = payload.restaurant_name ? ` — ${payload.restaurant_name}` : "";
+      const rateSuffix =
+        matchedTier.type === "PERCENTAGE" ? `${appliedRate}%` : `${appliedRate} ${payload.currency}`;
 
       const conversion = await prisma.conversion.create({
         data: {
           idempotencyKey: `conv_${payload.event_id}`,
           marketerId: refCode.marketerId,
-          externalRef: payload.subscription_id,
+          externalRef,
           amount: payload.amount,
           currency: payload.currency,
           status: "CONFIRMED",
           verifiedBy: "PLATFORM_WEBHOOK",
-          verificationNote: payload.plan_name || "Subscription activated",
+          verificationNote: `${eventLabelAr}${planSuffix}${restSuffix}`,
         },
       });
 
@@ -135,20 +175,28 @@ export async function POST(req: NextRequest) {
         data: {
           marketerId: refCode.marketerId,
           conversionId: conversion.id,
-          ruleSnapshotJson: JSON.stringify(matchedTier),
+          ruleSnapshotJson: JSON.stringify({
+            ...matchedTier,
+            appliedRate,
+            isRenewal,
+            eventType: payload.event_type,
+            planName: payload.plan_name || null,
+            restaurantName: payload.restaurant_name || null,
+            invoiceId: payload.invoice_id || null,
+          }),
           amount: commissionAmount,
           currency: payload.currency,
           status: "APPROVED",
-          statusReason: `Auto-calculated via ${matchedTier.nameEn}`,
+          statusReason: `${isRenewal ? "عمولة تجديد تلقائية" : "عمولة تفعيل تلقائية"} (${rateSuffix}) — ${matchedTier.nameAr}`,
         },
       });
 
       await prisma.auditLog.create({
         data: {
-          action: "WEBHOOK_COMMISSION_CREATED",
+          action: isRenewal ? "WEBHOOK_RENEWAL_COMMISSION_CREATED" : "WEBHOOK_COMMISSION_CREATED",
           entityType: "Commission",
           entityId: commission.id,
-          details: `Sub ${payload.subscription_id} | Ref ${payload.referral_code} | ${commissionAmount} ${payload.currency}`,
+          details: `Sub ${payload.subscription_id}${payload.invoice_id ? ` | Inv ${payload.invoice_id}` : ""} | Ref ${refCode.code} | Rate ${rateSuffix} | ${commissionAmount} ${payload.currency}`,
         },
       });
 
@@ -159,6 +207,8 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         ok: true,
+        isRenewal,
+        appliedRate,
         conversionId: conversion.id,
         commissionId: commission.id,
         commissionAmount,
@@ -167,10 +217,37 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Handle cancellation / refund
-    const existingConv = await prisma.conversion.findFirst({
-      where: { externalRef: payload.subscription_id },
-    });
+    // Handle cancellation / refund (prefer exact invoice match, fallback to latest confirmed for subscription)
+    const compositeRef = payload.invoice_id
+      ? `${payload.subscription_id}::${payload.invoice_id}`
+      : null;
+
+    let existingConv = compositeRef
+      ? await prisma.conversion.findFirst({
+          where: { externalRef: compositeRef, status: "CONFIRMED" },
+          orderBy: { createdAt: "desc" },
+        })
+      : null;
+
+    if (!existingConv && payload.invoice_id) {
+      existingConv = await prisma.conversion.findFirst({
+        where: { externalRef: payload.invoice_id, status: "CONFIRMED" },
+        orderBy: { createdAt: "desc" },
+      });
+    }
+
+    if (!existingConv) {
+      existingConv = await prisma.conversion.findFirst({
+        where: {
+          status: "CONFIRMED",
+          OR: [
+            { externalRef: payload.subscription_id },
+            { externalRef: { startsWith: `${payload.subscription_id}::` } },
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+      });
+    }
 
     if (existingConv) {
       await prisma.conversion.update({
@@ -178,15 +255,15 @@ export async function POST(req: NextRequest) {
         data: { status: "CANCELLED" },
       });
       await prisma.commission.updateMany({
-        where: { conversionId: existingConv.id },
-        data: { status: "REVERSED", statusReason: `Reversed via ${payload.event_type}` },
+        where: { conversionId: existingConv.id, status: { notIn: ["PAID"] } },
+        data: { status: "REVERSED", statusReason: `تم العكس تلقائياً بسبب ${payload.event_type}` },
       });
       await prisma.auditLog.create({
         data: {
           action: "WEBHOOK_COMMISSION_REVERSED",
           entityType: "Conversion",
           entityId: existingConv.id,
-          details: `Sub ${payload.subscription_id} (${payload.event_type})`,
+          details: `Sub ${payload.subscription_id}${payload.invoice_id ? ` | Inv ${payload.invoice_id}` : ""} (${payload.event_type})`,
         },
       });
     }

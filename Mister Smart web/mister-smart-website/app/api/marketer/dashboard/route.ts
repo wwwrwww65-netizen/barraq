@@ -104,14 +104,27 @@ export async function GET() {
         note: c.verificationNote || "",
         createdAt: c.createdAt.toISOString(),
       })),
-      commissions: profile.commissions.map((cm) => ({
-        id: cm.id,
-        amount: String(cm.amount),
-        currency: cm.currency,
-        status: cm.status,
-        reason: cm.statusReason || "",
-        createdAt: cm.createdAt.toISOString(),
-      })),
+      commissions: profile.commissions.map((cm) => {
+        let isRenewal = false;
+        let restaurantName: string | null = null;
+        try {
+          const snap = JSON.parse(cm.ruleSnapshotJson || "{}");
+          isRenewal = Boolean(snap.isRenewal);
+          restaurantName = typeof snap.restaurantName === "string" ? snap.restaurantName : null;
+        } catch {
+          // ignore snapshot parse error
+        }
+        return {
+          id: cm.id,
+          amount: String(cm.amount),
+          currency: cm.currency,
+          status: cm.status,
+          reason: cm.statusReason || "",
+          isRenewal,
+          restaurantName,
+          createdAt: cm.createdAt.toISOString(),
+        };
+      }),
     },
   });
 }

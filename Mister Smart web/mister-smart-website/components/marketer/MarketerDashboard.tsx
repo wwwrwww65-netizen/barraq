@@ -14,7 +14,7 @@ import {
   LayoutDashboard,
   Wallet,
 } from "lucide-react";
-import type { MarketerTiersConfig } from "@/lib/commissions-config";
+import { getTierRenewalValue, type MarketerTiersConfig } from "@/lib/commissions-config";
 
 type MarketerTab = "overview" | "visits" | "attributions" | "conversions" | "commissions" | "withdrawals";
 
@@ -22,7 +22,7 @@ export interface MarketerDetails {
   visits: Array<{ id: string; code: string; landingPath: string; visitorHash: string; createdAt: string }>;
   attributions: Array<{ id: string; policy: string; expiresAt: string; createdAt: string }>;
   conversions: Array<{ id: string; externalRef: string; amount: string; currency: string; status: string; note: string; createdAt: string }>;
-  commissions: Array<{ id: string; amount: string; currency: string; status: string; reason: string; createdAt: string }>;
+  commissions: Array<{ id: string; amount: string; currency: string; status: string; reason: string; isRenewal?: boolean; restaurantName?: string | null; createdAt: string }>;
 }
 
 interface MarketerDashboardProps {
@@ -333,10 +333,18 @@ export function MarketerDashboard({
                           <h3 className="font-extrabold text-base text-slate-950 dark:text-white">
                             {isAr ? current.nameAr : current.nameEn}
                           </h3>
-                          <span className="text-lg font-extrabold text-purple-700 dark:text-cyan-400">
-                            {current.value}
-                            {current.type === "PERCENTAGE" ? "%" : isAr ? " ر.س / تحويل" : " SAR / conversion"}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-lg font-extrabold text-purple-700 dark:text-cyan-400">
+                              {isAr ? "تفعيل: " : "Activation: "}
+                              {current.value}
+                              {current.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                            </span>
+                            <span className="rounded-lg bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 px-2.5 py-1 text-xs font-bold">
+                              {isAr ? "كل تجديد: " : "Every Renewal: "}
+                              {getTierRenewalValue(current)}
+                              {current.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                            </span>
+                          </div>
                         </div>
                         <p className="text-sm text-slate-700 dark:text-slate-300">
                           {isAr ? current.perksAr : current.perksEn}
@@ -456,8 +464,22 @@ export function MarketerDashboard({
                   {commissions.map((cm) => (
                     <div key={cm.id} className="rounded-xl border border-slate-200 dark:border-white/10 p-4 flex flex-wrap justify-between gap-2 text-sm">
                       <div>
-                        <p className="font-bold text-slate-900 dark:text-white">{cm.amount} {cm.currency}</p>
-                        {cm.reason && <p className="text-xs text-slate-600 dark:text-slate-400">{cm.reason}</p>}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-bold text-slate-900 dark:text-white">{cm.amount} {cm.currency}</p>
+                          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                            cm.isRenewal
+                              ? "bg-cyan-100 dark:bg-cyan-500/20 text-cyan-800 dark:text-cyan-300"
+                              : "bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300"
+                          }`}>
+                            {cm.isRenewal ? (isAr ? "عمولة تجديد" : "Renewal") : (isAr ? "تفعيل جديد" : "Activation")}
+                          </span>
+                          {cm.restaurantName && (
+                            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                              {cm.restaurantName}
+                            </span>
+                          )}
+                        </div>
+                        {cm.reason && <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">{cm.reason}</p>}
                       </div>
                       <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 px-3 py-1 text-xs font-bold h-fit">
                         {cm.status}

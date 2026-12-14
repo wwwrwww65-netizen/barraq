@@ -25,10 +25,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div style="background: var(--accent-blue); width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(59, 130, 246, 0.4);">
                         <i class="ph-fill ph-medal" style="font-size: 40px; color: #fff !important;"></i>
                     </div>
-                    <h2 style="margin-bottom: 10px; font-size: 1.8rem; color: var(--text-primary);">نظام إدارة المطاعم</h2>
-                    <p style="color: var(--text-muted); font-size: 1rem; margin-bottom: 30px;">الإصدار الحالي: <span dir="ltr">v1.0.25</span></p>
+                    <h2 style="margin-bottom: 10px; font-size: 1.8rem; color: var(--text-primary);">نظام إدارة المطاعم — Mister Smart</h2>
+                    <p style="color: var(--text-muted); font-size: 1rem; margin-bottom: 24px;">الإصدار الحالي: <span dir="ltr">v1.0.39</span></p>
+                    <div id="set-license-grace-banner" style="display:none;width:100%;max-width:540px;margin-bottom:18px;padding:12px 16px;border-radius:12px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.45);color:#f59e0b;font-size:.88rem;font-weight:700;text-align:right;"></div>
                     
-                    <div style="background: var(--bg-card-hover); padding: 25px; border-radius: 16px; width: 100%; max-width: 540px; border: 1px solid var(--border-light); margin-bottom: 30px; text-align: right;">
+                    <div style="background: var(--bg-card-hover); padding: 25px; border-radius: 16px; width: 100%; max-width: 540px; border: 1px solid var(--border-light); margin-bottom: 26px; text-align: right;">
                         <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;">
                             <span style="color: var(--text-secondary);"><i class="ph ph-fingerprint"></i> معرّف الجهاز:</span>
                             <strong id="set-license-device-id" dir="ltr" style="user-select: all; font-family: monospace; color: var(--text-primary);">—</strong>
@@ -36,6 +37,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;">
                             <span style="color: var(--text-secondary);"><i class="ph ph-star"></i> حالة النسخة / الباقة:</span>
                             <span id="set-license-status" style="font-weight: bold; padding: 4px 12px; border-radius: 20px; background: rgba(59, 130, 246, 0.1); color: var(--accent-blue);">—</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;">
+                            <span style="color: var(--text-secondary);"><i class="ph ph-cloud"></i> نمط التشغيل والخدمات:</span>
+                            <strong id="set-license-services" style="color: var(--text-primary);">—</strong>
                         </div>
                         <div style="display: flex; justify-content: space-between; margin-bottom: 15px; border-bottom: 1px dashed var(--border-light); padding-bottom: 15px;">
                             <span style="color: var(--text-secondary);"><i class="ph ph-devices"></i> الأجهزة المرتبطة المسموحة:</span>
@@ -55,11 +60,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                     </div>
 
-                    <div style="display: flex; gap: 15px; flex-wrap: wrap; justify-content: center; align-items: center;">
-                        <button type="button" class="btn btn-primary" id="btn-license-refresh" style="min-width: 200px; justify-content: center;">
+                    <div style="display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; align-items: center;">
+                        <button type="button" class="btn btn-primary" id="btn-license-web-portal" style="display:none;min-width:230px;justify-content:center;background:linear-gradient(135deg,#7c3aed,#06b6d4) !important;border:none !important;color:#fff !important;">
+                            <i class="ph-fill ph-globe"></i> الاشتراك / تجديد أو ترقية الباقة
+                        </button>
+                        <button type="button" class="btn btn-primary" id="btn-license-refresh" style="min-width: 180px; justify-content: center;">
                             <i class="ph ph-arrows-clockwise"></i> تحديث الحالة
                         </button>
-                        <button type="button" class="btn btn-primary" id="btn-open-extra-devices-modal" style="background-color: var(--accent-blue) !important; border-color: var(--accent-blue) !important; justify-content: center; display: none; min-width: 200px;">
+                        <button type="button" class="btn btn-primary" id="btn-open-extra-devices-modal" style="background-color: var(--accent-blue) !important; border-color: var(--accent-blue) !important; justify-content: center; display: none; min-width: 190px;">
                             <i class="ph ph-plus-circle"></i> طلب إضافة أجهزة
                         </button>
                     </div>
@@ -99,6 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
             document.body.appendChild(modalDiv);
         }
 
+        const btnWebPortal = document.getElementById('btn-license-web-portal');
         const btnRef = document.getElementById('btn-license-refresh');
         const btnOpenExtraDevices = document.getElementById('btn-open-extra-devices-modal');
         const modalExtraDevices = document.getElementById('modal-extra-devices');
@@ -108,6 +117,8 @@ document.addEventListener('DOMContentLoaded', () => {
         
         const elDev = document.getElementById('set-license-device-id');
         const elSt = document.getElementById('set-license-status');
+        const elServices = document.getElementById('set-license-services');
+        const elGraceBanner = document.getElementById('set-license-grace-banner');
         const elAl = document.getElementById('set-license-allowed');
         const elMsg = document.getElementById('set-license-msg');
         const trialContainer = document.getElementById('trial-ends-container');
@@ -116,6 +127,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const elRemaining = document.getElementById('set-license-remaining');
 
         let currentDeviceId = null;
+
+        function isCurrentUserOwnerOrAdmin() {
+            try {
+                const raw = JSON.parse(localStorage.getItem('currentUser') || 'null');
+                if (!raw) return false;
+                if (raw.role === 'المدير العام' || raw.role === '1' || raw.role === 'مدير نظام') return true;
+                const roles = JSON.parse(localStorage.getItem('system_roles') || '[]');
+                const matched = Array.isArray(roles) ? roles.find((r) => String(r.id) === String(raw.role) || r.name === raw.role) : null;
+                return Boolean(matched && matched.perms && matched.perms.sys_admin);
+            } catch (_) {
+                return false;
+            }
+        }
 
         async function refreshLicenseUi() {
             try {
@@ -129,12 +153,31 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (info.status === 'active') {
                         elSt.style.background = 'rgba(39, 174, 96, 0.15)';
                         elSt.style.color = '#27ae60';
-                    } else if (info.status === 'trial') {
+                    } else if (info.status === 'trial' || info.status === 'grace') {
                         elSt.style.background = 'rgba(243, 156, 18, 0.15)';
                         elSt.style.color = '#f39c12';
                     } else {
                         elSt.style.background = 'rgba(231, 76, 60, 0.15)';
                         elSt.style.color = '#e74c3c';
+                    }
+                }
+
+                if (elServices) {
+                    const cloudOn = !info.services || info.services.cloud !== false;
+                    elServices.textContent = cloudOn
+                        ? 'محلي (LAN) + مزامنة سحابية (Cloud)'
+                        : 'محلي فقط (LAN مدى الحياة — بدون سحابة)';
+                }
+
+                if (elGraceBanner) {
+                    if (info.inGracePeriod) {
+                        elGraceBanner.style.display = 'block';
+                        elGraceBanner.textContent = 'تنبيه: انتهت مدة باقتك وأنت حالياً في فترة السماح (3 أيام). بادر بالتجديد عبر بوابة الموقع لضمان عدم توقف الكاشير.';
+                    } else if (!info.isPermanent && info.remainingDays !== null && info.remainingDays <= 7 && info.status !== 'expired') {
+                        elGraceBanner.style.display = 'block';
+                        elGraceBanner.textContent = `تذكير: يتبقى ${Math.max(0, info.remainingDays)} يوم على انتهاء باقتك. يمكنك التجديد المبكر الآن وستُضاف المدة فوق رصيدك المتبقي تلقائياً.`;
+                    } else {
+                        elGraceBanner.style.display = 'none';
                     }
                 }
                 
@@ -156,8 +199,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 }
 
+                const ownerAdmin = isCurrentUserOwnerOrAdmin();
+                if (btnWebPortal) {
+                    btnWebPortal.style.display = (ownerAdmin && info.isHub !== false) ? 'inline-flex' : 'none';
+                }
                 if (btnOpenExtraDevices) {
-                    btnOpenExtraDevices.style.display = (info.status === 'active' || info.status === 'trial') ? 'inline-flex' : 'none';
+                    btnOpenExtraDevices.style.display = (ownerAdmin && (info.status === 'active' || info.status === 'trial' || info.status === 'grace')) ? 'inline-flex' : 'none';
                 }
 
             } catch (e) {
@@ -165,6 +212,24 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
         refreshLicenseUi();
+
+        btnWebPortal?.addEventListener('click', async () => {
+            if (!isCurrentUserOwnerOrAdmin()) return;
+            btnWebPortal.disabled = true;
+            if (elMsg) elMsg.textContent = 'جاري فتح بوابة الاشتراك بحساب مطعمك تلقائياً...';
+            try {
+                const { ipcRenderer } = require('electron');
+                const r = await ipcRenderer.invoke('license-open-web-portal', { intent: 'billing', locale: 'ar' });
+                if (r && r.success) {
+                    if (elMsg) elMsg.textContent = 'تم فتح بوابة الاشتراك في المتصفح تلقائياً! بعد التفعيل سيتحدث الترخيص داخل البرنامج خلال ثوانٍ.';
+                } else if (elMsg) {
+                    elMsg.textContent = (r && r.error) || 'تعذر فتح بوابة الاشتراك. تحقق من الاتصال بالإنترنت.';
+                }
+            } catch (e) {
+                if (elMsg) elMsg.textContent = e.message || 'تعذر فتح بوابة الاشتراك';
+            }
+            btnWebPortal.disabled = false;
+        });
 
         btnRef?.addEventListener('click', async () => {
             btnRef.disabled = true;
@@ -514,11 +579,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const cloudSyncConflicts = document.getElementById('cloud-sync-conflicts');
     const cloudSyncNow = document.getElementById('cloud-sync-now');
     const cloudInviteArea = document.getElementById('cloud-invite-area');
-    const cloudInviteEmployee = document.getElementById('cloud-invite-employee');
+    const cloudPairingLabel = document.getElementById('cloud-pairing-label');
     const cloudInviteCreate = document.getElementById('cloud-invite-create');
     const cloudInviteResult = document.getElementById('cloud-invite-result');
     let cloudSyncTimer = null;
-    let cloudInviteEmployeesLoaded = false;
 
     if (cloudSyncTitle && cloudSyncNow) {
         const { ipcRenderer } = require('electron');
@@ -596,24 +660,23 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         const refreshCloudStatus = async () => {
             try {
-                const status = await ipcRenderer.invoke('cloud-link-status');
+                const [status, licInfo] = await Promise.all([
+                    ipcRenderer.invoke('cloud-link-status'),
+                    ipcRenderer.invoke('license-get-info').catch(() => null),
+                ]);
+                const cloudLicensed = !licInfo || !licInfo.services || licInfo.services.cloud !== false;
                 if (cloudInviteArea) {
-                    cloudInviteArea.style.display = status.configured && status.online !== false && status.isHub && status.hasSnapshot ? 'block' : 'none';
-                    if (cloudInviteArea.style.display !== 'none' && !cloudInviteEmployeesLoaded) {
-                        const snapshot = await ipcRenderer.invoke('db-read-full');
-                        for (const employee of Array.isArray(snapshot?.employees) ? snapshot.employees : []) {
-                            if (!employee || employee.status === 'end' || !employee.id) continue;
-                            const option = document.createElement('option'); option.value = String(employee.id);
-                            option.textContent = `${employee.name || employee.username || employee.id} — ${employee.username || 'بدون اسم مستخدم'}`;
-                            cloudInviteEmployee.appendChild(option);
-                        }
-                        cloudInviteEmployeesLoaded = true;
-                    }
+                    cloudInviteArea.style.display = cloudLicensed && status.configured && status.online !== false && status.isHub && status.hasSnapshot ? 'block' : 'none';
                 }
                 const outbox = status.outbox || {};
                 const pendingCount = Number(outbox.pending) || 0;
                 const failedCount = Number(outbox.failed) || 0;
-                if (!status.configured) {
+                if (!cloudLicensed) {
+                    cloudSyncTitle.textContent = 'النسخة المحلية الدائمة (LAN فقط)';
+                    cloudSyncSubtitle.textContent = 'المزامنة السحابية غير مشمولة في هذه الباقة — الشبكة المحلية (LAN) تعمل بالكامل بدون إنترنت.';
+                    cloudSyncIcon.className = 'ph-fill ph-hard-drives'; cloudSyncIcon.style.color = '#10b981';
+                    cloudSyncNow.style.display = 'none';
+                } else if (!status.configured) {
                     cloudSyncTitle.textContent = 'بانتظار تفعيل الربط السحابي';
                     cloudSyncSubtitle.textContent = 'يُفعّل الربط تلقائيًا بعد اعتماد ميزة السحابة لهذا المطعم.';
                     cloudSyncIcon.className = 'ph-fill ph-cloud-slash'; cloudSyncIcon.style.color = '#94a3b8';
@@ -659,17 +722,38 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
         if (cloudInviteCreate) cloudInviteCreate.addEventListener('click', async () => {
-            const employeeId = cloudInviteEmployee && cloudInviteEmployee.value;
-            if (!employeeId) { alert('اختر الموظف أولًا.'); return; }
-            cloudInviteCreate.disabled = true; cloudInviteCreate.textContent = 'جارٍ إنشاء الرمز…';
+            const label = (cloudPairingLabel && cloudPairingLabel.value || '').trim();
+            cloudInviteCreate.disabled = true; cloudInviteCreate.textContent = 'جارٍ إنشاء رمز الربط…';
             try {
-                const result = await ipcRenderer.invoke('cloud-create-employee-invitation', employeeId);
-                if (!result || result.success !== true) throw new Error(result && result.error || 'تعذر إنشاء رمز الانضمام');
+                const result = await ipcRenderer.invoke('cloud-create-pairing-code', { label });
+                if (!result || result.success !== true) throw new Error(result && result.error || 'تعذر إنشاء رمز ربط الجهاز');
                 const expiry = new Date(result.expiresAt).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' });
                 cloudInviteResult.style.display = 'block';
-                cloudInviteResult.textContent = `رمز الموظف ${result.employeeName}: ${result.code} — صالح حتى ${expiry}. أعطِ الرمز للموظف ليستخدمه مرة واحدة مع حسابه.`;
-            } catch (error) { alert(error.message || 'تعذر إنشاء رمز الانضمام'); }
-            finally { cloudInviteCreate.disabled = false; cloudInviteCreate.textContent = 'إنشاء رمز'; }
+                cloudInviteResult.replaceChildren();
+                const codeRow = document.createElement('div');
+                codeRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;';
+                const codeEl = document.createElement('strong');
+                codeEl.dir = 'ltr';
+                codeEl.style.cssText = 'font-family:monospace;font-size:1.35rem;letter-spacing:.14em;color:#10b981;user-select:all;';
+                codeEl.textContent = result.code;
+                const copyBtn = document.createElement('button');
+                copyBtn.type = 'button';
+                copyBtn.className = 'btn btn-primary';
+                copyBtn.style.cssText = 'padding:6px 12px;font-size:.76rem;';
+                copyBtn.textContent = 'نسخ الرمز';
+                copyBtn.addEventListener('click', () => {
+                    if (navigator.clipboard) navigator.clipboard.writeText(result.code);
+                    copyBtn.textContent = 'تم النسخ ✓';
+                    setTimeout(() => { copyBtn.textContent = 'نسخ الرمز'; }, 1800);
+                });
+                codeRow.append(codeEl, copyBtn);
+                const hint = document.createElement('div');
+                hint.style.cssText = 'margin-top:6px;font-size:.78rem;color:var(--text-secondary);';
+                hint.textContent = `صالح لمرة واحدة حتى الساعة ${expiry} (15 دقيقة). أدخله في الجهاز الجديد لربطه بالمطعم مباشرةً.`;
+                cloudInviteResult.append(codeRow, hint);
+                if (cloudPairingLabel) cloudPairingLabel.value = '';
+            } catch (error) { alert(error.message || 'تعذر إنشاء رمز ربط الجهاز'); }
+            finally { cloudInviteCreate.disabled = false; cloudInviteCreate.textContent = 'إنشاء رمز ربط جهاز'; }
         });
         refreshCloudStatus();
         cloudSyncTimer = setInterval(refreshCloudStatus, 15000);

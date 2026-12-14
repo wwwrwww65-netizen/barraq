@@ -340,6 +340,14 @@
                 </div>
 
                 <div class="form-group">
+                    <label>البريد الإلكتروني للمالك (اختياري — لحساب الموقع)</label>
+                    <div class="input-wrap">
+                        <i class="ph ph-envelope-simple"></i>
+                        <input type="email" class="form-input" id="inp-owner-email" placeholder="owner@restaurant.com" dir="ltr">
+                    </div>
+                </div>
+
+                <div class="form-group">
                     <label>كلمة المرور <span class="req">*</span></label>
                     <div class="input-wrap">
                         <i class="ph ph-lock-key"></i>
@@ -579,16 +587,19 @@
             const footer  = document.getElementById('inp-footer').value.trim();
             const user    = document.getElementById('inp-username').value.trim();
             const full    = document.getElementById('inp-fullname').value.trim() || 'مدير النظام';
+            const ownerEmail = (document.getElementById('inp-owner-email')?.value || '').trim();
             const pwd     = document.getElementById('inp-pwd').value;
 
             // 1. Save restaurant_settings (same format as settings.js)
             const settings = {
-                name, branch, phone, tax,
+                name, branch, phone, tax, ownerEmail,
                 footer: footer || 'شكراً لزيارتكم - نتمنى لكم وجبة شهية',
                 logo: base64Logo || '2222.png',
                 whatsapp: phone
             };
             localStorage.setItem('restaurant_settings', JSON.stringify(settings));
+            if (ownerEmail) localStorage.setItem('owner_email', ownerEmail);
+            try { sessionStorage.setItem('__mc_setup_owner_pwd', pwd); } catch (_) {}
 
             // 2. Save admin password (login.js reads this)
             localStorage.setItem('admin_pwd', pwd);
@@ -631,6 +642,8 @@
                 ipcRenderer.send('license-mark-setup-complete', {
                     restaurantName: name,
                     adminUsername: user,
+                    phone: phone,
+                    ownerEmail: ownerEmail,
                 });
             } catch (_) {}
 

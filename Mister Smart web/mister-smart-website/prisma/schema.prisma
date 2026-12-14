@@ -35,13 +35,15 @@ model User {
 }
 
 model CustomerProfile {
-  id        String   @id @default(uuid())
-  userId    String   @unique
-  company   String?
-  city      String?
-  country   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  company      String?
+  city         String?
+  country      String?
+  restaurantId String?
+  hubDeviceId  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -199,6 +201,12 @@ model Order {
   status        String      @default("NEW") // NEW, IN_REVIEW, AWAITING_INFO, IN_PROGRESS, COMPLETED, CANCELLED
   totalAmount   Decimal     @default(0)
   currency      String      @default("USD")
+  restaurantId  String?
+  hubDeviceId   String?
+  planId        String?
+  actionType    String?     // ACTIVATE, RENEW, UPGRADE, EXTRA_DEVICES, HUB_TRANSFER
+  referralCode  String?
+  paymentMethod String?
   notes         String?
   internalNotes String?
   createdAt     DateTime    @default(now())

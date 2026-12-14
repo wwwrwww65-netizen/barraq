@@ -527,19 +527,22 @@
                                                 style="display:grid;gap:9px;margin-top:12px;"></div>
                                             <div id="cloud-invite-area"
                                                 style="display:none;border-top:1px solid rgba(148,163,184,.18);margin-top:14px;padding-top:13px;">
-                                                <label for="cloud-invite-employee"
-                                                    style="display:block;font-size:.82rem;margin-bottom:7px;">إنشاء رمز
-                                                    انضمام لموظف</label>
+                                                <label for="cloud-pairing-label"
+                                                    style="display:block;font-size:.85rem;font-weight:700;margin-bottom:6px;">ربط
+                                                    جهاز كاشير إضافي بالمطعم (صالح 15 دقيقة)</label>
+                                                <p style="font-size:.76rem;color:var(--text-muted);margin:0 0 10px 0;">
+                                                    يُربط الجهاز بالمطعم فقط (دون ربطه بموظف محدد) — وبعد الربط يمكن لأي
+                                                    موظف تسجيل الدخول من الجهاز بحسابه المعتاد.
+                                                </p>
                                                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                                                    <select id="cloud-invite-employee" class="input-modern"
-                                                        style="flex:1;min-width:180px;">
-                                                        <option value="">اختر الموظف</option>
-                                                    </select>
+                                                    <input type="text" id="cloud-pairing-label" class="input-modern"
+                                                        placeholder="اسم اختياري للجهاز (مثال: كاشير الصالة 2)"
+                                                        maxlength="60" style="flex:1;min-width:190px;">
                                                     <button type="button" id="cloud-invite-create"
-                                                        class="btn btn-primary">إنشاء رمز</button>
+                                                        class="btn btn-primary">إنشاء رمز ربط جهاز</button>
                                                 </div>
                                                 <div id="cloud-invite-result"
-                                                    style="display:none;margin-top:10px;padding:10px;border-radius:8px;background:rgba(34,197,94,.08);color:var(--text-primary);font-size:.82rem;">
+                                                    style="display:none;margin-top:10px;padding:12px;border-radius:10px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.25);color:var(--text-primary);font-size:.84rem;">
                                                 </div>
                                             </div>
                                         </div>

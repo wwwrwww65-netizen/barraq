@@ -11,8 +11,8 @@
 <body>
   <main class="card">
     <h1>الانضمام إلى مطعم قائم</h1>
-    <p>انضم إلى مطعم قائم عبر الشبكة المحلية أو باستخدام رمز دعوة من المدير. لن يُنشأ مطعم جديد.</p>
-    <div class="join-modes"><button id="mode-lan" class="mode-btn active" type="button">الشبكة المحلية</button><button id="mode-cloud" class="mode-btn" type="button">الإنترنت برمز دعوة</button></div>
+    <p>اربط هذا الجهاز بمطعمك عبر الشبكة المحلية أو عبر الإنترنت برمز ربط سريع (15 دقيقة) من الجهاز الرئيسي — دون ربط الجهاز بموظف محدد.</p>
+    <div class="join-modes"><button id="mode-lan" class="mode-btn active" type="button">الشبكة المحلية (LAN)</button><button id="mode-cloud" class="mode-btn" type="button">الإنترنت برمز ربط الجهاز</button></div>
     <section id="lan-pane" class="join-pane">
     <div id="status" class="status">جارٍ البحث عن جهاز المطعم الرئيسي على الشبكة المحلية...</div>
     <div id="devices" class="devices"></div>
@@ -23,12 +23,11 @@
     </form>
     </section>
     <section id="cloud-pane" class="join-pane" hidden>
-      <div id="cloud-status" class="status">اطلب من مدير المطعم رمز دعوة صالحًا. يلزم اتصال بالإنترنت.</div>
+      <div id="cloud-status" class="status">أدخل رمز ربط الجهاز المكوّن من 8 خانات (XXXX-XXXX) الذي أنشأه المدير من الجهاز الرئيسي. بعد الربط يمكن لأي موظف تسجيل الدخول من هذا الجهاز.</div>
       <form id="cloud-join-form" class="fields" autocomplete="off">
-        <label>رمز الدعوة<input id="invite-code" required autocomplete="one-time-code" maxlength="24" dir="ltr" style="text-align:center;letter-spacing:.12em;text-transform:uppercase"></label>
-        <label>اسم المستخدم<input id="cloud-username" required autocomplete="username"></label>
-        <label>كلمة المرور<input id="cloud-password" type="password" required autocomplete="current-password"></label>
-        <div class="actions"><button id="cloud-join-button" class="btn" type="submit">التحقق والانضمام</button><a class="back" href="welcome.html">رجوع</a></div>
+        <label>رمز ربط الجهاز (من الإعدادات ← المزامنة السحابية)<input id="invite-code" required autocomplete="one-time-code" maxlength="16" placeholder="XXXX-XXXX" dir="ltr" style="text-align:center;font-size:20px;font-weight:700;letter-spacing:.16em;text-transform:uppercase"></label>
+        <label>اسم هذا الجهاز (اختياري)<input id="cloud-device-name" maxlength="60" placeholder="مثال: كاشير الصالة 2"></label>
+        <div class="actions"><button id="cloud-join-button" class="btn" type="submit">ربط الجهاز بالمطعم</button><a class="back" href="welcome.html">رجوع</a></div>
       </form>
     </section>
   </main>

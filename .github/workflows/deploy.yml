@@ -285,6 +285,7 @@ jobs:
           set -euo pipefail
           node --check cloud-server/server.js
           node --check cloud-server/sql-database.js
+          node --check cloud-server/license-signer.js
           test -s admin-dashboard.html
           echo "Cloud server syntax OK"
 
@@ -302,6 +303,7 @@ jobs:
           sshpass -e scp -P "${SERVER_PORT}" -o StrictHostKeyChecking=no \
             cloud-server/server.js \
             cloud-server/sql-database.js \
+            cloud-server/license-signer.js \
             cloud-server/package.json \
             admin-dashboard.html \
             "${SERVER_USER}@${SERVER_HOST}:/tmp/mc-cloud-stage/"
@@ -313,6 +315,7 @@ jobs:
           echo "=== 1. Validate staged code on server ==="
           /usr/local/bin/node --check /tmp/mc-cloud-stage/server.js
           /usr/local/bin/node --check /tmp/mc-cloud-stage/sql-database.js
+          /usr/local/bin/node --check /tmp/mc-cloud-stage/license-signer.js
 
           echo "=== 2. Pre-deploy backup (code + control cloud.sqlite) with rotation (keep latest 5) ==="
           STAMP=$(date +%Y%m%d-%H%M%S)
@@ -321,6 +324,7 @@ jobs:
           mkdir -p "$BK_DIR"
           cp -p /opt/mister-casher-cloud/server.js "$BK_DIR/server.js"
           cp -p /opt/mister-casher-cloud/sql-database.js "$BK_DIR/sql-database.js"
+          [ -f /opt/mister-casher-cloud/license-signer.js ] && cp -p /opt/mister-casher-cloud/license-signer.js "$BK_DIR/license-signer.js"
           cp -p /opt/mister-casher-cloud/package.json "$BK_DIR/package.json"
           [ -f /opt/mister-casher-cloud/admin-dashboard.html ] && cp -p /opt/mister-casher-cloud/admin-dashboard.html "$BK_DIR/admin-dashboard.html"
 
@@ -344,14 +348,16 @@ jobs:
           echo "=== 4. Apply new code files (NEVER touching .env or /var/lib/mister-casher-cloud/*.db) ==="
           cp /tmp/mc-cloud-stage/server.js /opt/mister-casher-cloud/server.js
           cp /tmp/mc-cloud-stage/sql-database.js /opt/mister-casher-cloud/sql-database.js
+          cp /tmp/mc-cloud-stage/license-signer.js /opt/mister-casher-cloud/license-signer.js
           cp /tmp/mc-cloud-stage/package.json /opt/mister-casher-cloud/package.json
           cp /tmp/mc-cloud-stage/admin-dashboard.html /opt/mister-casher-cloud/admin-dashboard.html
           chown mister-casher-cloud:mister-casher-cloud \
             /opt/mister-casher-cloud/server.js \
             /opt/mister-casher-cloud/sql-database.js \
+            /opt/mister-casher-cloud/license-signer.js \
             /opt/mister-casher-cloud/admin-dashboard.html
           chown root:mister-casher-cloud /opt/mister-casher-cloud/package.json
-          chmod 640 /opt/mister-casher-cloud/server.js /opt/mister-casher-cloud/sql-database.js /opt/mister-casher-cloud/package.json /opt/mister-casher-cloud/admin-dashboard.html
+          chmod 640 /opt/mister-casher-cloud/server.js /opt/mister-casher-cloud/sql-database.js /opt/mister-casher-cloud/license-signer.js /opt/mister-casher-cloud/package.json /opt/mister-casher-cloud/admin-dashboard.html
 
           if [ "$PKG_CHANGED" = "true" ]; then
             echo "Installing updated cloud-server production dependencies..."
@@ -376,6 +382,7 @@ jobs:
             echo "::error::Health check failed! Rolling back to pre-deploy backup..."
             cp -p "$BK_DIR/server.js" /opt/mister-casher-cloud/server.js
             cp -p "$BK_DIR/sql-database.js" /opt/mister-casher-cloud/sql-database.js
+            [ -f "$BK_DIR/license-signer.js" ] && cp -p "$BK_DIR/license-signer.js" /opt/mister-casher-cloud/license-signer.js
             cp -p "$BK_DIR/package.json" /opt/mister-casher-cloud/package.json
             [ -f "$BK_DIR/admin-dashboard.html" ] && cp -p "$BK_DIR/admin-dashboard.html" /opt/mister-casher-cloud/admin-dashboard.html
             systemctl restart mister-casher-cloud.service
@@ -505,6 +512,7 @@ jobs:
               'echo "Remote SHA256=$ACTUAL_SHA"'
               'if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then rm -f "$PART"; echo "SHA256_MISMATCH"; exit 1; fi'
               'mv -f "$PART" "$FINAL"'
+              'rm -f "${FINAL}.crc.json"'
               'chown mister-smart-web:mister-smart-web "$FINAL"'
               'chmod 644 "$FINAL"'
               'set -a; source /etc/mister-smart-web/.env; set +a'

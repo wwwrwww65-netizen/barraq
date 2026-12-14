@@ -1,6 +1,6 @@
 /**
  * توثيق التراخيص وطلبات التفعيل عبر الخادم السحابي الخاص بالنظام (mr-smart.basmasoft.com:8443)
- * تم الاستغناء عن Firebase Admin وملف firebase-service-account.json لحماية المفاتيح السرية.
+ * يدعم Ed25519 Public Key، وروابط الدخول التلقائي للموقع (web-handoff)، ومفاتيح Hub الآمنة.
  */
 const http = require('http');
 const https = require('https');
@@ -13,7 +13,7 @@ function getEndpoint() {
   return url.toString().replace(/\/+$/, '');
 }
 
-function requestServer(route, method = 'GET', payload = undefined) {
+function requestServer(route, method = 'GET', payload = undefined, extraHeaders = {}) {
   let url;
   try {
     url = new URL(route, getEndpoint());
@@ -33,6 +33,7 @@ function requestServer(route, method = 'GET', payload = undefined) {
         headers: {
           accept: 'application/json',
           ...(raw ? { 'content-type': 'application/json', 'content-length': raw.length } : {}),
+          ...extraHeaders,
         },
         timeout: 15000,
       },
@@ -86,6 +87,10 @@ function serializePatchDates(data) {
   return copy;
 }
 
+async function getLicensePublicKey() {
+  return requestServer('/v1/public-key', 'GET');
+}
+
 async function createActivationRequest(_app, data) {
   const payload = serializePatchDates(data);
   const res = await requestServer('/v1/licenses/activation-requests', 'POST', payload);
@@ -111,7 +116,23 @@ async function getLicenseByDocId(_app, docId) {
 async function upsertLicenseForHub(_app, hubDeviceId, patch) {
   const payload = { ...serializePatchDates(patch), hubDeviceId: String(hubDeviceId || '').trim() };
   const res = await requestServer('/v1/licenses/hub-upsert', 'POST', payload);
-  return res.id || (res.license && res.license.id) || '';
+  return {
+    id: res.id || (res.license && res.license.id) || '',
+    license: res.license || null,
+    hubAuthSecret: res.hubAuthSecret || null,
+  };
+}
+
+async function requestWebHandoff({ intent = 'billing', accessToken = '', hubAuthSecret = '', hubDeviceId = '', locale = 'ar' } = {}) {
+  const headers = {};
+  if (accessToken) headers.authorization = `Bearer ${accessToken}`;
+  if (hubAuthSecret) headers['x-hub-secret'] = hubAuthSecret;
+  return requestServer(
+    '/v1/auth/web-handoff',
+    'POST',
+    { intent, hubDeviceId, locale },
+    headers
+  );
 }
 
 async function syncLinkedDevicesToLicense(_app, hubDeviceId, linkedDevices) {
@@ -136,10 +157,12 @@ async function refreshLicenseFromCloud(app, hubDeviceId) {
 module.exports = {
   initFirebase,
   findServiceAccountPath,
+  getLicensePublicKey,
   createActivationRequest,
   getLicenseByDeviceId,
   getLicenseByDocId,
   upsertLicenseForHub,
+  requestWebHandoff,
   syncLinkedDevicesToLicense,
   refreshLicenseFromCloud,
 };

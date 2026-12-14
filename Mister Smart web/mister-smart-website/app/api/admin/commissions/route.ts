@@ -2,16 +2,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
-import { DEFAULT_TIERS_CONFIG, type MarketerTiersConfig } from "@/lib/commissions-config";
+import { DEFAULT_TIERS_CONFIG, getTierRenewalValue, type MarketerTiersConfig } from "@/lib/commissions-config";
 
 const SETTING_KEY = "marketer_tiers_config";
+
+function normalizeConfig(raw: Partial<MarketerTiersConfig>): MarketerTiersConfig {
+  const merged: MarketerTiersConfig = { ...DEFAULT_TIERS_CONFIG, ...raw };
+  merged.tiers = (merged.tiers || DEFAULT_TIERS_CONFIG.tiers).map((t) => ({
+    ...t,
+    renewalValue: getTierRenewalValue(t),
+  }));
+  return merged;
+}
 
 export async function GET() {
   try {
     const row = await prisma.setting.findUnique({ where: { key: SETTING_KEY } });
     if (row) {
       const parsed = JSON.parse(row.value) as MarketerTiersConfig;
-      return NextResponse.json({ config: { ...DEFAULT_TIERS_CONFIG, ...parsed } });
+      return NextResponse.json({ config: normalizeConfig(parsed) });
     }
   } catch {
     // Fallback to defaults

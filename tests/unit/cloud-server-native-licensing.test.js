@@ -303,14 +303,27 @@ describe('Server-native licensing, Admin API, and multi-employee device enrollme
       expect(extraTrialRes.data.license.status).toBe('trial');
       expect(extraTrialRes.data.license.trialEndsAt).toBeGreaterThan(Date.now() + 9 * 86400000);
 
-      // ضبط تاريخ انتهاء الاشتراك في الماضي للتحقق من القفل التلقائي الفوري (expired)
-      const pastEndRes = await apiJson(
+      // ضبط تاريخ انتهاء الاشتراك قبل 5 ثوانٍ للتحقق من الدخول في فترة السماح (grace — 3 أيام)
+      const graceEndRes = await apiJson(
         endpoint,
         `/admin/restaurants/${encodeURIComponent(restaurantId)}`,
         {
           method: 'PATCH',
           headers: adminHeaders,
           body: { status: 'active', plan: 'custom', licenseEndsAt: Date.now() - 5000 },
+        },
+      );
+      expect(graceEndRes.status).toBe(200);
+      expect(graceEndRes.data.license.status).toBe('grace');
+
+      // ضبط تاريخ انتهاء الاشتراك قبل 4 أيام (بعد تجاوز فترة السماح) للتحقق من القفل التلقائي الفوري (expired)
+      const pastEndRes = await apiJson(
+        endpoint,
+        `/admin/restaurants/${encodeURIComponent(restaurantId)}`,
+        {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: { status: 'active', plan: 'custom', licenseEndsAt: Date.now() - 4 * 86400000 },
         },
       );
       expect(pastEndRes.status).toBe(200);

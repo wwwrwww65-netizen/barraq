@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer: rawIpcRenderer } = require('electron');
 const allowedChannels = new Set([
   'apply-cloud-settings','apply-full-sync','apply-full-sync-wizard','app-reload','auth-employee-login',
   'broadcast-full-sync','broadcast-lan-factory-reset','check-should-announce',
-  'cloud-create-employee-invitation','cloud-download-snapshot','cloud-enroll-device','cloud-import-local-settings','cloud-join-employee','cloud-link-status','cloud-sync-now','cloud-sync-diagnostics','cloud-sync-state-changed','cloud-upload-snapshot','cloud-get-conflicts','cloud-resolve-conflict',
+  'cloud-create-employee-invitation','cloud-create-pairing-code','cloud-claim-pairing','cloud-download-snapshot','cloud-enroll-device','cloud-import-local-settings','cloud-join-employee','cloud-link-status','cloud-sync-now','cloud-sync-diagnostics','cloud-sync-state-changed','cloud-upload-snapshot','cloud-get-conflicts','cloud-resolve-conflict',
   'db-append-day-closure','db-file-updated','db-get-categories','db-get-delivery-orders',
   'db-get-inventory','db-get-last-order-meta','db-get-max-order-number','db-get-orders',
   'db-get-orders-all','db-get-products','db-get-promotions','db-save-promotion','db-delete-promotion','db-read','db-read-day-closure-detail',
@@ -15,7 +15,7 @@ const allowedChannels = new Set([
   'google-drive-restore','google-drive-save-auto','google-drive-status','lan-broadcast-presence',
   'lan-factory-reset-clear-localstorage','lan-peer-seen','lan-sync-hub-ip','license-check-status',
   'license-evaluate-access','license-get-device-id','license-get-info','license-killed',
-  'license-mark-setup-complete','license-peer-rejected','license-refresh-manual','lan-join-restaurant',
+  'license-mark-setup-complete','license-open-web-portal','license-peer-rejected','license-refresh-manual','lan-join-restaurant',
   'license-request-extra-devices','license-request-permanent','license-request-upgrade',
   'license-save-ls-trial-blob','license-start-trial','local-disk-auto-backup',
   'local-disk-backup-execute','local-disk-backup-get-settings','local-disk-backup-open-folder',

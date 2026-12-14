@@ -3,12 +3,13 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { BrowserWindow } = require('electron');
+const { BrowserWindow, safeStorage } = require('electron');
 const { getDeviceId, setCachedDeviceId } = require('./device-id');
 const { invalidateRegCache } = require('./registry-win');
 const { encryptTrialPayload, decryptTrialPayload } = require('./trial-crypto');
 const { regSet, regGet } = require('./registry-win');
 const firebase = require('./firebase-licensing');
+const { defaultVerifier } = require('./license-verifier');
 const { recordDeviceTrial, checkMachineLock } = require('./machine-lock');
 const {
   TRIAL_DAYS,
@@ -46,8 +47,11 @@ class LicenseManager {
   init(app, getDbPathFn) {
     this.app = app;
     this.getDbPath = getDbPathFn;
-    this.cachePath = path.join(app.getPath('userData'), LOCAL_CACHE_FILE);
-    this.setupPath = path.join(app.getPath('userData'), SETUP_STATE_FILE);
+    const userDataDir = app.getPath('userData');
+    this.cachePath = path.join(userDataDir, LOCAL_CACHE_FILE);
+    this.setupPath = path.join(userDataDir, SETUP_STATE_FILE);
+    this.hubAuthPath = path.join(userDataDir, 'hub-auth.json');
+    defaultVerifier.init(userDataDir);
     this.loadCache();
     if (this.cache.deviceId) {
       setCachedDeviceId(this.cache.deviceId);
@@ -55,8 +59,86 @@ class LicenseManager {
       const deviceId = getDeviceId();
       this.cache.deviceId = deviceId;
     }
+    const capturedRef = this.readCapturedReferralCode();
+    if (capturedRef && !this.cache.referralCode) {
+      this.cache.referralCode = capturedRef;
+    }
     this.recordBootTime();
     this.saveCache();
+  }
+
+  readCapturedReferralCode() {
+    if (this.cache && this.cache.referralCode) return String(this.cache.referralCode);
+    const candidates = [];
+    try {
+      if (this.app) candidates.push(path.join(this.app.getPath('userData'), 'referral.json'));
+    } catch (_) {}
+    if (process.env.PROGRAMDATA) {
+      candidates.push(path.join(process.env.PROGRAMDATA, 'MisterSmart', 'referral.json'));
+    }
+    if (process.env.APPDATA) {
+      candidates.push(path.join(process.env.APPDATA, 'baraaq', 'referral.json'));
+    }
+    for (const filePath of candidates) {
+      try {
+        if (!fs.existsSync(filePath)) continue;
+        const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        const code = String((raw && raw.referralCode) || '')
+          .trim()
+          .replace(/[^A-Za-z0-9_-]/g, '')
+          .slice(0, 40);
+        if (code.length >= 2) return code;
+      } catch (_) {}
+    }
+    return '';
+  }
+
+  saveHubAuthSecret(secret) {
+    const clean = String(secret || '').trim();
+    if (!clean || !this.hubAuthPath) return false;
+    try {
+      let payload;
+      if (safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+        payload = { enc: safeStorage.encryptString(clean).toString('base64'), v: 1 };
+      } else {
+        payload = { plain: clean, v: 0 };
+      }
+      fs.mkdirSync(path.dirname(this.hubAuthPath), { recursive: true });
+      fs.writeFileSync(this.hubAuthPath, JSON.stringify(payload), { mode: 0o600 });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  loadHubAuthSecret() {
+    if (!this.hubAuthPath) return '';
+    try {
+      if (!fs.existsSync(this.hubAuthPath)) return '';
+      const raw = JSON.parse(fs.readFileSync(this.hubAuthPath, 'utf8'));
+      if (raw && raw.enc && safeStorage && typeof safeStorage.isEncryptionAvailable === 'function' && safeStorage.isEncryptionAvailable()) {
+        return safeStorage.decryptString(Buffer.from(raw.enc, 'base64'));
+      }
+      if (raw && raw.plain) return String(raw.plain);
+    } catch (_) {}
+    return '';
+  }
+
+  isCloudServiceEnabled() {
+    if (this.cache && this.cache.offlineForever === true) return false;
+    if (this.cache && this.cache.services && this.cache.services.cloud === false) return false;
+    return true;
+  }
+
+  async ensureLicensePublicKey() {
+    if (defaultVerifier.hasPublicKey()) return true;
+    try {
+      const keyData = await firebase.getLicensePublicKey();
+      if (keyData && keyData.publicKeyPem) {
+        return defaultVerifier.savePublicKey(keyData);
+      }
+    } catch (_) {}
+    return false;
   }
 
   invalidateTrialCache() {
@@ -399,10 +481,13 @@ class LicenseManager {
       const blobPlan = trial && trial.status === 'active' ? trial.plan : null;
       const blobEnds = trial && trial.status === 'active' && trial.licenseEndsAt ? Number(trial.licenseEndsAt) : null;
       const cacheEnds = this.cache.licenseEndsAt ? Number(this.cache.licenseEndsAt) : null;
-      if (this.cache.plan === 'permanent' && !cacheEnds && (!blobEnds || blobPlan === 'permanent')) {
+      if (this.cache.offlineForever || (this.cache.plan === 'permanent' && !cacheEnds && (!blobEnds || blobPlan === 'permanent'))) {
         return null;
       }
       return cacheEnds || blobEnds || null;
+    }
+    if (this.cache.status === 'grace') {
+      return Number(this.cache.graceEndsAt) || Number(this.cache.licenseEndsAt) || null;
     }
     if (this.cache.status === 'trial') {
       return (trial && trial.trialEndsAt) || Number(this.cache.trialEndsAt) || null;
@@ -411,7 +496,7 @@ class LicenseManager {
   }
 
   isTrialActive() {
-    if (this.cache.status === 'active') return this.isLicenseActive();
+    if (this.cache.status === 'active' || this.cache.status === 'grace') return this.isLicenseActive();
     const deviceId = getDeviceId();
     const trial = this.readTrialStartedAt(deviceId);
     if (!trial || trial.tamper) return false;
@@ -425,16 +510,26 @@ class LicenseManager {
     const st = this.cache.status;
     if (st === 'blocked' || st === 'expired') return false;
     if (st === 'active') {
+      if (this.cache.offlineForever) return true;
       const endsAt = this.getEffectiveLicenseEndsAt();
-      if (endsAt && Date.now() > endsAt) return false;
+      if (endsAt && Date.now() > endsAt) {
+        const graceEndsAt = Number(this.cache.graceEndsAt) || 0;
+        if (graceEndsAt > Date.now()) return true;
+        return false;
+      }
       return true;
+    }
+    if (st === 'grace') {
+      const graceEndsAt = Number(this.cache.graceEndsAt) || 0;
+      return graceEndsAt > Date.now();
     }
     return this.isTrialActive();
   }
 
   offlineGraceExceeded() {
-    // إذا كان الترخيص مفعلاً (دائم أو باشتراك زمني محدد) أو تجربة موثقة، يعمل عبر الشبكة المحلية بدون إنترنت حتى تاريخ انتهاء المدة المحدد
-    if (this.cache.status === 'active') return false;
+    // النسخة المحلية الدائمة (offlineForever) أو الترخيص النشط أو التجربة الموثقة لا تتوقف بسبب عدم الاتصال
+    if (this.cache.offlineForever === true) return false;
+    if (this.cache.status === 'active' || this.cache.status === 'grace') return false;
     if (this.cache.lastFirebaseSyncAt) return false;
     const anchor =
       this.cache.trialStartedAt ||
@@ -454,18 +549,38 @@ class LicenseManager {
     if (this.cache.status === 'active') {
       const activeEndsAt = this.getEffectiveLicenseEndsAt(trial);
       if (activeEndsAt && Date.now() > activeEndsAt) {
+        const graceEndsAt = Number(this.cache.graceEndsAt) || 0;
+        if (graceEndsAt > Date.now()) {
+          this.cache.status = 'grace';
+          this.saveCache();
+          return { ok: true, page: 'login.html', grace: true };
+        }
         this.cache.status = 'expired';
         this.saveCache();
         return {
           ok: false,
           page: 'activation.html',
           lock: 'expired',
-          message: 'انتهت مدة اشتراك الترخيص المحددة. يرجى التواصل مع الإدارة لتجديد الاشتراك.',
+          message: 'انتهت مدة اشتراك الترخيص المحددة. يرجى تجديد الاشتراك عبر الموقع.',
         };
       }
       if (!this.killed) {
         return { ok: true, page: 'login.html' };
       }
+    }
+    if (this.cache.status === 'grace') {
+      const graceEndsAt = Number(this.cache.graceEndsAt) || 0;
+      if (graceEndsAt > Date.now() && !this.killed) {
+        return { ok: true, page: 'login.html', grace: true };
+      }
+      this.cache.status = 'expired';
+      this.saveCache();
+      return {
+        ok: false,
+        page: 'activation.html',
+        lock: 'expired',
+        message: 'انتهت فترة السماح (3 أيام). يرجى تجديد الباقة للمتابعة.',
+      };
     }
     if (this.offlineGraceExceeded()) {
       return {
@@ -613,36 +728,59 @@ class LicenseManager {
     const trialEndsAt = startedAt + TRIAL_DAYS * MS_DAY;
     recordDeviceTrial(deviceId, trialEndsAt);
 
+    const capturedRef = this.readCapturedReferralCode();
+    const safePkgForRequest = { ...restaurantPackage };
+    delete safePkgForRequest.ownerPassword;
     const req = {
       type: 'trial_start',
       deviceId,
       hubDeviceId: deviceId,
       clientDeviceId: deviceId,
       status: 'pending',
-      ...restaurantPackage,
+      ...(capturedRef ? { referralCode: capturedRef } : {}),
+      ...safePkgForRequest,
     };
 
     try {
-      await firebase.upsertLicenseForHub(this.app, deviceId, {
+      await this.ensureLicensePublicKey();
+      const upsertRes = await firebase.upsertLicenseForHub(this.app, deviceId, {
         status: 'trial',
         allowedClients: 2,
         services: { lan: true, cloud: true },
         trialStartedAt: new Date(startedAt),
         trialEndsAt: new Date(trialEndsAt),
         restaurantName: restaurantPackage.restaurantName || '',
+        branch: restaurantPackage.branch || '',
+        phone: restaurantPackage.phone || '',
+        ownerPhone: restaurantPackage.ownerPhone || restaurantPackage.phone || '',
+        ownerEmail: restaurantPackage.ownerEmail || '',
+        ...(restaurantPackage.ownerPassword ? { ownerPassword: restaurantPackage.ownerPassword } : {}),
+        tax: restaurantPackage.tax || '',
         adminUsername: restaurantPackage.adminUsername || '',
+        adminFullName: restaurantPackage.adminFullName || '',
+        ...(capturedRef ? { referralCode: capturedRef } : {}),
       });
+      if (upsertRes && upsertRes.hubAuthSecret) {
+        this.saveHubAuthSecret(upsertRes.hubAuthSecret);
+      }
       await firebase.createActivationRequest(this.app, req);
       this.markFirebaseSyncOk({
-        licenseDocId: this.cache.licenseDocId,
+        licenseDocId: (upsertRes && upsertRes.id) || this.cache.licenseDocId,
         allowedClients: 2,
         status: 'trial',
         hubDeviceId: deviceId,
         isHub: true,
+        ...(capturedRef ? { referralCode: capturedRef } : {}),
       });
       return { success: true };
     } catch (e) {
-      this.markFirebaseSyncOk({ status: 'trial', allowedClients: 2, hubDeviceId: deviceId, isHub: true });
+      this.markFirebaseSyncOk({
+        status: 'trial',
+        allowedClients: 2,
+        hubDeviceId: deviceId,
+        isHub: true,
+        ...(capturedRef ? { referralCode: capturedRef } : {}),
+      });
       return { success: true, offline: true, warning: e.message };
     }
   }
@@ -688,20 +826,40 @@ class LicenseManager {
 
   applyCloudLicenseRecord(lic, deviceId) {
     const now = Date.now();
+    // Verify Ed25519 signature when signedLicense & cached public key are present
+    let signatureVerified = false;
+    if (lic && lic.signedLicense && defaultVerifier.hasPublicKey()) {
+      const check = defaultVerifier.verifySignedGrant(lic.signedLicense, lic.hubDeviceId || deviceId);
+      if (check.verified) {
+        signatureVerified = true;
+      } else if (check.reason === 'invalid_signature' || check.reason === 'device_mismatch') {
+        console.warn('[License] Signed license verification warning:', check.reason);
+      }
+    }
+
     const allowed = Number(lic.allowedClients) || Number(lic.deviceLimit) || 1;
     let status = lic.status || 'trial';
     const rawPlan = String(lic.plan || '').trim().toLowerCase();
     const licenseStartedAt = Number(lic.licenseStartedAt) || Number(lic.createdAt) || now;
     const licenseEndsAt = lic.licenseEndsAt != null && Number(lic.licenseEndsAt) > 0 ? Number(lic.licenseEndsAt) : null;
+    const graceEndsAt = lic.graceEndsAt != null && Number(lic.graceEndsAt) > 0 ? Number(lic.graceEndsAt) : null;
     const trialStartedAt = Number(lic.trialStartedAt) || Number(lic.createdAt) || now;
     const trialEndsAt = lic.trialEndsAt != null && Number(lic.trialEndsAt) > 0 ? Number(lic.trialEndsAt) : (trialStartedAt + TRIAL_DAYS * MS_DAY);
+    const services = lic.services && typeof lic.services === 'object'
+      ? { lan: lic.services.lan !== false, cloud: lic.services.cloud !== false }
+      : { lan: true, cloud: true };
+    const licenseType = String(lic.licenseType || (status === 'trial' ? 'trial' : (services.cloud === false && !licenseEndsAt ? 'lifetime-local' : rawPlan || 'custom')));
+    const offlineForever = Boolean(lic.offlineForever) || (status === 'active' && !licenseEndsAt && services.cloud === false);
+
     const plan = status === 'trial'
       ? 'trial'
       : (['permanent', '1m', '3m', '6m', '1y', 'custom'].includes(rawPlan)
         ? rawPlan
         : (licenseEndsAt ? 'custom' : 'permanent'));
 
-    if (status === 'active' && plan !== 'permanent' && licenseEndsAt && licenseEndsAt <= now) {
+    if (status === 'active' && !offlineForever && plan !== 'permanent' && licenseEndsAt && licenseEndsAt <= now) {
+      status = (graceEndsAt && graceEndsAt > now) ? 'grace' : 'expired';
+    } else if (status === 'grace' && (!graceEndsAt || graceEndsAt <= now)) {
       status = 'expired';
     } else if (status === 'trial' && trialEndsAt && trialEndsAt <= now) {
       status = 'expired';
@@ -713,13 +871,13 @@ class LicenseManager {
     const wasKilled = this.killed;
     const localDevId = getDeviceId();
 
-    if (status === 'active') {
+    if (status === 'active' || status === 'grace') {
       this.killed = false;
       this.cache.timeTamperDetected = false;
       this.writeSubscriptionQuadruple(localDevId, {
         plan,
         licenseStartedAt,
-        licenseEndsAt: plan === 'permanent' ? null : licenseEndsAt,
+        licenseEndsAt: plan === 'permanent' ? null : (status === 'grace' ? graceEndsAt : licenseEndsAt),
       });
     } else if (status === 'trial') {
       this.killed = false;
@@ -741,12 +899,18 @@ class LicenseManager {
       allowedClients: allowed,
       status,
       plan,
+      licenseType,
+      offlineForever,
+      signatureVerified,
+      signedLicense: lic.signedLicense || this.cache.signedLicense || null,
+      referralCode: lic.referralCode || this.cache.referralCode || '',
       licenseStartedAt,
-      licenseEndsAt: status === 'active' && plan !== 'permanent' ? licenseEndsAt : null,
+      licenseEndsAt: (status === 'active' || status === 'grace') && plan !== 'permanent' ? licenseEndsAt : null,
+      graceEndsAt: graceEndsAt || null,
       trialStartedAt,
       trialEndsAt,
       hubDeviceId: lic.hubDeviceId || deviceId,
-      services: lic.services || { lan: true, cloud: true },
+      services,
     });
 
     const nextEndsAt = this.getEffectiveLicenseEndsAt();
@@ -754,9 +918,44 @@ class LicenseManager {
       this.executeKillSwitch(status);
     } else if (wasKilled || prevStatus === 'blocked' || prevStatus === 'expired' || prevStatus !== status || prevPlan !== plan || prevEndsAt !== nextEndsAt) {
       this.broadcastLanRestore(status, plan, nextEndsAt);
-      this.broadcastToRenderers('license-killed', { reason: status, restored: true, plan, endsAt: nextEndsAt });
+      this.broadcastToRenderers('license-killed', { reason: status, restored: true, plan, licenseType, endsAt: nextEndsAt, inGracePeriod: status === 'grace' });
     }
-    return { success: true, found: true, status, plan, allowedClients: allowed, endsAt: nextEndsAt };
+    return { success: true, found: true, status, plan, licenseType, offlineForever, allowedClients: allowed, endsAt: nextEndsAt, services };
+  }
+
+  async createWebHandoffUrl({ intent = 'billing', accessToken = '', locale = 'ar' } = {}) {
+    const hubDeviceId = this.cache.hubDeviceId || getDeviceId();
+    let hubAuthSecret = this.loadHubAuthSecret();
+    if (!accessToken && !hubAuthSecret) {
+      // Attempt to register/sync hub first to obtain a hubAuthSecret
+      try {
+        const setupData = this.getSetupData() || {};
+        const capturedRef = this.readCapturedReferralCode();
+        const res = await firebase.upsertLicenseForHub(this.app, hubDeviceId, {
+          restaurantName: this.cache.restaurantName || setupData.restaurantName || 'مطعم',
+          phone: this.cache.phone || setupData.phone || '',
+          ownerEmail: setupData.ownerEmail || '',
+          adminUsername: this.cache.adminUsername || setupData.adminUsername || '',
+          ...(capturedRef ? { referralCode: capturedRef } : {}),
+        });
+        if (res && res.hubAuthSecret) {
+          this.saveHubAuthSecret(res.hubAuthSecret);
+          hubAuthSecret = res.hubAuthSecret;
+        }
+      } catch (_) {}
+    }
+
+    const result = await firebase.requestWebHandoff({
+      intent,
+      accessToken,
+      hubAuthSecret,
+      hubDeviceId,
+      locale,
+    });
+    if (!result || !result.url) {
+      throw new Error('handoff_url_unavailable');
+    }
+    return { success: true, url: result.url, expiresAt: result.expiresAt };
   }
 
   async checkStatusFromCloud() {
@@ -840,17 +1039,21 @@ class LicenseManager {
       hubDeviceId: this.cache.hubDeviceId || getDeviceId(),
       status: this.cache.status || (trial ? 'trial' : 'active'),
       plan: this.cache.plan || (this.cache.status === 'trial' ? 'trial' : 'permanent'),
+      licenseType: this.cache.licenseType || '',
+      offlineForever: Boolean(this.cache.offlineForever),
+      services: this.cache.services || { lan: true, cloud: true },
       allowedClients: Number(this.cache.allowedClients) || 1,
       trialStartedAt: (trial && trial.startedAt) || this.cache.trialStartedAt || null,
       trialEndsAt: (trial && trial.trialEndsAt) || this.cache.trialEndsAt || null,
       licenseStartedAt: this.cache.licenseStartedAt || null,
       licenseEndsAt: this.getEffectiveLicenseEndsAt(trial),
+      graceEndsAt: this.cache.graceEndsAt || null,
       restaurantName: this.cache.restaurantName || setup.restaurantName || '',
     };
   }
 
   adoptLanJoinGrant(grant) {
-    if (!grant || !['active', 'trial'].includes(grant.status)) throw new Error('invalid_restaurant_license');
+    if (!grant || !['active', 'trial', 'grace'].includes(grant.status)) throw new Error('invalid_restaurant_license');
     const ownId = getDeviceId();
     const hubId = String(grant.hubDeviceId || '');
     const allowed = Number(grant.allowedClients);
@@ -863,6 +1066,16 @@ class LicenseManager {
       this.cache.status = 'trial';
       this.cache.plan = 'trial';
       this.cache.trialEndsAt = endsAt;
+    } else if (grant.status === 'grace') {
+      const graceEndsAt = Number(grant.graceEndsAt) || Number(grant.licenseEndsAt) || 0;
+      if (!graceEndsAt || graceEndsAt <= Date.now()) throw new Error('restaurant_license_expired');
+      this.writeSubscriptionQuadruple(ownId, {
+        plan: grant.plan || 'custom',
+        licenseStartedAt: Number(grant.licenseStartedAt) || Date.now(),
+        licenseEndsAt: graceEndsAt,
+      });
+      this.cache.status = 'grace';
+      this.cache.graceEndsAt = graceEndsAt;
     } else {
       const licEndsAt = grant.licenseEndsAt != null && Number(grant.licenseEndsAt) > 0 ? Number(grant.licenseEndsAt) : null;
       if (licEndsAt && licEndsAt <= Date.now()) throw new Error('restaurant_license_expired');
@@ -877,6 +1090,9 @@ class LicenseManager {
     this.cache.hubDeviceId = hubId;
     this.cache.isHub = false;
     this.cache.allowedClients = allowed;
+    if (grant.services && typeof grant.services === 'object') this.cache.services = grant.services;
+    if (grant.licenseType) this.cache.licenseType = String(grant.licenseType);
+    if (grant.offlineForever !== undefined) this.cache.offlineForever = Boolean(grant.offlineForever);
     this.cache.restaurantName = String(grant.restaurantName || '');
     this.cache.lastFirebaseSyncAt = Date.now();
     this.saveCache();
@@ -971,9 +1187,16 @@ class LicenseManager {
         return;
       }
       const st = this.cache.status;
-      if (st === 'active' || st === 'trial') {
+      if (st === 'active' || st === 'trial' || st === 'grace') {
+        if (this.cache.offlineForever === true && st === 'active') return;
         const endsAt = this.getEffectiveLicenseEndsAt();
         if (endsAt && Date.now() > endsAt) {
+          const graceEndsAt = Number(this.cache.graceEndsAt) || 0;
+          if (st === 'active' && graceEndsAt > Date.now()) {
+            this.cache.status = 'grace';
+            this.saveCache();
+            return;
+          }
           console.warn('[License] Local subscription/trial period ended — locking immediately');
           this.executeKillSwitch('expired');
         }
@@ -987,6 +1210,7 @@ class LicenseManager {
 
     const isHub = this.isThisDeviceHub();
     try {
+      await this.ensureLicensePublicKey();
       const hubId = this.cache.hubDeviceId || getDeviceId();
       if (isHub && this.isLicenseActive()) {
         const linked = this.getLinkedDevicesList();
@@ -1196,7 +1420,12 @@ class LicenseManager {
     const statusLabels = {
       none: 'غير مفعّل',
       trial: 'تجربة مجانية',
-      active: planLabels[plan] || 'نسخة مفعّلة',
+      grace: 'فترة سماح (3 أيام للتجديد)',
+      active: this.cache.licenseType === 'lifetime-local'
+        ? 'النسخة الدائمة المحلية (LAN مدى الحياة)'
+        : (this.cache.licenseType === 'lifetime-cloud'
+          ? 'النسخة الدائمة الشاملة (محلي + سحابي)'
+          : (planLabels[plan] || 'نسخة مفعّلة')),
       expired: 'منتهي الصلاحية',
       blocked: 'موقوف من الإدارة',
     };
@@ -1235,8 +1464,16 @@ class LicenseManager {
 
     return {
       deviceId,
+      hubDeviceId: this.cache.hubDeviceId || deviceId,
+      isHub: this.isThisDeviceHub(),
       status,
       plan,
+      licenseType: this.cache.licenseType || (status === 'trial' ? 'trial' : plan),
+      offlineForever: Boolean(this.cache.offlineForever),
+      inGracePeriod: status === 'grace',
+      graceEndsAt: this.cache.graceEndsAt || null,
+      services: this.cache.services || { lan: true, cloud: true },
+      referralCode: this.cache.referralCode || '',
       planLabel: planLabels[plan] || statusLabels[status] || status,
       statusLabel: statusLabels[status] || status,
       allowedClients: this.cache.allowedClients ?? 1,

@@ -1551,12 +1551,19 @@ async function ensureCloudHubEnrollment() {
   if (cloudHubEnrollBusy || Date.now() < cloudHubEnrollRetryAt) return false;
   try {
     if (!licenseManager.isThisDeviceHub() || !licenseManager.isLicenseActive()) return false;
+    if (!licenseManager.isCloudServiceEnabled()) {
+      if (cloudEventWatcher) { cloudEventWatcher.stop(); cloudEventWatcher = null; }
+      return false;
+    }
   } catch (_) { return false; }
   cloudHubEnrollBusy = true;
   try {
     const deviceId = licenseManager.getDeviceId();
     const wasAlreadyLinked = !!getCloudClient().load().accessToken;
     const enrolled = await getCloudClient().enrollFirebaseHub(CLOUD_API_ENDPOINT, deviceId);
+    if (enrolled && enrolled.hubAuthSecret) {
+      licenseManager.saveHubAuthSecret(enrolled.hubAuthSecret);
+    }
     if (Number(enrolled.revision) === 0) {
       const localSettings = sanitizeCloudLocalSettings(await collectLocalStorageSnapshot(BrowserWindow));
       const snapshot = { database: sanitizeCloudSnapshot(dbAPI.readFull()), localSettings };
@@ -1596,7 +1603,8 @@ async function executeDatabaseMutation(operation, args, localWrite) {
     if (!args[0].updatedAt) args[0].updatedAt = Date.now();
   }
   const state = getCloudClient().load();
-  const canQueueCloud = Boolean(state.accessToken) || (licenseManager.isThisDeviceHub() && licenseManager.isLicenseActive());
+  const cloudAllowed = licenseManager.isCloudServiceEnabled();
+  const canQueueCloud = cloudAllowed && (Boolean(state.accessToken) || (licenseManager.isThisDeviceHub() && licenseManager.isLicenseActive()));
   const writeFullInput = operation === 'writeFull' && args[0] && typeof args[0] === 'object' ? args[0] : null;
   const writeFullOpts = operation === 'writeFull' && args[1] && typeof args[1] === 'object' ? args[1] : {};
   const writeFullSliceKeys = (writeFullInput && !writeFullOpts.replaceAll)
@@ -1646,6 +1654,8 @@ async function executeDatabaseMutation(operation, args, localWrite) {
 }
 
 async function triggerBackgroundCloudFlush() {
+  const cloudAllowed = licenseManager.isCloudServiceEnabled();
+  if (!cloudAllowed) return;
   const state = getCloudClient().load();
   const canQueueCloud = Boolean(state.accessToken) || (licenseManager.isThisDeviceHub() && licenseManager.isLicenseActive());
   if (!state.accessToken && canQueueCloud) {
@@ -1670,15 +1680,17 @@ function triggerImmediateLicenseCheck(reason) {
   lastUnauthorizedLicenseCheckAt = now;
   cloudHubEnrollRetryAt = 0;
   licenseManager.checkStatusFromCloud().then((res) => {
-    if (res && res.found && (res.status === 'active' || res.status === 'trial')) {
+    if (res && res.found && ['active', 'trial', 'grace'].includes(res.status) && licenseManager.isCloudServiceEnabled()) {
       ensureCloudHubEnrollment().catch(() => {});
+    } else if (res && res.found && !licenseManager.isCloudServiceEnabled()) {
+      if (cloudEventWatcher) { cloudEventWatcher.stop(); cloudEventWatcher = null; }
     }
   }).catch(() => {});
 }
 
 function ensureCloudEventWatcher() {
   const state = getCloudClient().load();
-  if (!state.endpoint || !state.accessToken) {
+  if (!state.endpoint || !state.accessToken || !licenseManager.isCloudServiceEnabled()) {
     if (cloudEventWatcher) cloudEventWatcher.stop();
     cloudEventWatcher = null;
     return;
@@ -1706,6 +1718,52 @@ ipcMain.handle('cloud-enroll-device', async (event, data) => {
     const result = await getCloudClient().enroll(endpoint, licenseKey, licenseManager.getDeviceId());
     return { success: true, ...result };
   } catch (e) { return { success: false, error: e.message }; }
+});
+
+ipcMain.handle('cloud-create-pairing-code', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    if (!licenseManager.isCloudServiceEnabled()) {
+      return { success: false, error: 'cloud_not_licensed' };
+    }
+    await ensureCloudHubEnrollment();
+    await flushCloudOutbox();
+    const label = String((data && data.label) || '').trim().slice(0, 100);
+    const pairing = await getCloudClient().createDevicePairingCode(label);
+    return { success: true, ...pairing };
+  } catch (e) {
+    return { success: false, error: e.message, statusCode: e.statusCode || 0 };
+  }
+});
+
+ipcMain.handle('cloud-claim-pairing', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const deviceId = licenseManager.getDeviceId();
+    const code = String((data && data.code) || '').trim();
+    const deviceName = String((data && data.deviceName) || require('os').hostname() || 'POS').trim().slice(0, 100);
+    const result = await getCloudClient().claimDevicePairing(CLOUD_API_ENDPOINT, code, deviceId, deviceName);
+    const remote = await getCloudClient().pull();
+    if (!remote.payload || !dbAPI.writeFull(remote.payload, { replaceAll: true })) throw new Error('database_import_failed');
+    licenseManager.adoptLanJoinGrant(result.licenseGrant);
+    licenseManager.markSetupComplete({
+      restaurantName: result.restaurantName || '',
+      joinedRestaurant: true,
+      hubDeviceId: result.licenseGrant.hubDeviceId,
+    });
+    broadcastDBChanged();
+    ensureCloudEventWatcher();
+    return {
+      success: true,
+      restaurantName: result.restaurantName || '',
+      localSettings: sanitizeCloudLocalSettings(remote.localSettings || {}),
+    };
+  } catch (e) {
+    if (['database_import_failed', 'invalid_restaurant_license', 'restaurant_trial_expired', 'restaurant_license_expired'].includes(e.message)) {
+      getCloudClient().clearLink();
+    }
+    return { success: false, error: e.message || 'pairing_failed', statusCode: e.statusCode || 0 };
+  }
 });
 
 ipcMain.handle('cloud-create-employee-invitation', async (event, employeeId) => {
@@ -2990,9 +3048,26 @@ function setupLicenseIpc() {
   ipcMain.handle('license-request-extra-devices', async (e, pkg) =>
     licenseManager.requestExtraDevices(pkg || {})
   );
+  ipcMain.handle('license-open-web-portal', async (event, data) => {
+    if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+    try {
+      const intent = String((data && data.intent) || 'billing').trim();
+      const locale = (data && data.locale) === 'en' ? 'en' : 'ar';
+      const cloudState = getCloudClient().load();
+      const handoff = await licenseManager.createWebHandoffUrl({
+        intent,
+        accessToken: cloudState.accessToken || '',
+        locale,
+      });
+      await shell.openExternal(handoff.url);
+      return { success: true, url: handoff.url, expiresAt: handoff.expiresAt };
+    } catch (e) {
+      return { success: false, error: e.message || 'handoff_failed' };
+    }
+  });
   ipcMain.handle('license-check-status', async () => {
     const r = await licenseManager.checkStatusFromCloud();
-    if (r && r.success && r.found && (r.status === 'active' || r.status === 'trial')) {
+    if (r && r.success && r.found && ['active', 'trial', 'grace'].includes(r.status) && licenseManager.isCloudServiceEnabled()) {
       cloudHubEnrollRetryAt = 0;
       ensureCloudHubEnrollment().catch(() => {});
     }
@@ -3000,7 +3075,7 @@ function setupLicenseIpc() {
   });
   ipcMain.handle('license-refresh-manual', async () => {
     const r = await licenseManager.refreshLicenseManual();
-    if (r && r.success && r.found && (r.status === 'active' || r.status === 'trial')) {
+    if (r && r.success && r.found && ['active', 'trial', 'grace'].includes(r.status) && licenseManager.isCloudServiceEnabled()) {
       cloudHubEnrollRetryAt = 0;
       ensureCloudHubEnrollment().catch(() => {});
     }

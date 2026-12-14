@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Award, Percent, Save, CheckCircle2 } from "lucide-react";
-import type { MarketerTiersConfig, MarketerTier } from "@/lib/commissions-config";
+import { getTierRenewalValue, type MarketerTiersConfig, type MarketerTier } from "@/lib/commissions-config";
 
 export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
   const isAr = locale === "ar";
@@ -147,6 +147,14 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
                 >
                   {tier.value}
                   {tier.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                  {getTierRenewalValue(tier) !== tier.value && (
+                    <>
+                      {" / "}
+                      {isAr ? "تجديد " : "Ren "}
+                      {getTierRenewalValue(tier)}
+                      {tier.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                    </>
+                  )}
                 </span>
               </button>
             );
@@ -170,7 +178,7 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
             </label>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                 {isAr ? "نوع العمولة" : "Commission Type"}
@@ -188,20 +196,49 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                 {activeTier.type === "PERCENTAGE"
                   ? isAr
-                    ? "نسبة المسوق (%)"
-                    : "Commission Rate (%)"
+                    ? "نسبة التفعيل الأول (%)"
+                    : "First Activation Rate (%)"
                   : isAr
-                    ? "مبلغ العمولة (ر.س)"
-                    : "Commission Amount (SAR)"}
+                    ? "عمولة التفعيل الأول (ر.س)"
+                    : "First Activation Amount (SAR)"}
               </label>
               <input
                 type="number"
                 min={0}
                 step="0.5"
                 value={activeTier.value}
-                onChange={(e) => updateTier(activeTier.id, { value: Number(e.target.value) })}
+                onChange={(e) => {
+                  const nextVal = Number(e.target.value);
+                  const currentRenewal = getTierRenewalValue(activeTier);
+                  const keepEqual = activeTier.renewalValue === undefined || currentRenewal === activeTier.value;
+                  updateTier(activeTier.id, keepEqual ? { value: nextVal, renewalValue: nextVal } : { value: nextVal });
+                }}
                 className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm font-bold text-slate-950 dark:text-white"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                {activeTier.type === "PERCENTAGE"
+                  ? isAr
+                    ? "نسبة عمولة التجديد (%)"
+                    : "Renewal Commission Rate (%)"
+                  : isAr
+                    ? "عمولة التجديد (ر.س)"
+                    : "Renewal Commission Amount (SAR)"}
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={getTierRenewalValue(activeTier)}
+                onChange={(e) => updateTier(activeTier.id, { renewalValue: Number(e.target.value) })}
+                className="w-full rounded-xl border border-purple-300 dark:border-cyan-400/40 bg-transparent px-3.5 py-2.5 text-sm font-bold text-slate-950 dark:text-white"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                {isAr
+                  ? "تُحتسب تلقائياً في كل تجديد للمطعم (افتراضياً مساوية لنسبة التفعيل)."
+                  : "Applied automatically on every subscription renewal (defaults equal to activation)."}
+              </p>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">

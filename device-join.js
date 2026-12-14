@@ -30,6 +30,8 @@ function friendlyError(code) {
     restaurant_trial_expired: 'انتهت تجربة المطعم. تواصل مع المالك لتجديد الترخيص.',
     invalid_restaurant_license: 'تعذر التحقق من ترخيص المطعم. تحقق من حالة الجهاز الرئيسي.',
     invalid_or_expired_invitation: 'رمز الدعوة غير صحيح أو انتهت صلاحيته. اطلب رمزًا جديدًا من المدير.',
+    invalid_or_expired_pairing_code: 'رمز ربط الجهاز غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزًا جديدًا من الجهاز الرئيسي.',
+    too_many_pairing_attempts: 'تجاوزت محاولات ربط الجهاز المسموحة مؤقتًا. حاول بعد قليل.',
     too_many_join_attempts: 'تجاوزت محاولات الانضمام المسموحة مؤقتًا. حاول بعد قليل.',
     device_limit_reached: 'اكتمل عدد الأجهزة المرخصة للمطعم.',
     cloud_not_licensed: 'ميزة السحابة غير مفعلة لهذا المطعم.',
@@ -125,24 +127,21 @@ form.addEventListener('submit', async (event) => {
 
 cloudForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  cloudButton.disabled = true; cloudButton.textContent = 'جارٍ التحقق وتنزيل بيانات المطعم…';
-  cloudStatusEl.textContent = 'يجري التحقق من رمز الدعوة وحساب الموظف ومقعد الجهاز.';
+  cloudButton.disabled = true; cloudButton.textContent = 'جارٍ ربط الجهاز وتنزيل بيانات المطعم…';
+  cloudStatusEl.textContent = 'يجري التحقق من رمز ربط الجهاز ومقعد الترخيص ثم تنزيل بيانات المطعم.';
   try {
-    const result = await ipcRenderer.invoke('cloud-join-employee', {
-      code: document.getElementById('invite-code').value.trim().toUpperCase(),
-      username: document.getElementById('cloud-username').value.trim(),
-      password: document.getElementById('cloud-password').value,
-    });
+    const code = document.getElementById('invite-code').value.trim().toUpperCase();
+    const deviceName = (document.getElementById('cloud-device-name')?.value || '').trim();
+    const result = await ipcRenderer.invoke('cloud-claim-pairing', { code, deviceName });
     if (!result || !result.success) throw new Error(friendlyError(result && result.error));
     for (const [key, value] of Object.entries(result.localSettings || {})) localStorage.setItem(key, String(value));
-    document.getElementById('cloud-password').value = '';
-    cloudStatusEl.textContent = `تم ربط الجهاز بمطعم ${result.restaurantName || 'المطعم'} وتنزيل بياناته. انتقل الآن إلى تسجيل الدخول بحساب الموظف.`;
+    cloudStatusEl.textContent = `تم ربط الجهاز بمطعم ${result.restaurantName || 'المطعم'} وتنزيل بياناته بنجاح! انتقل الآن إلى تسجيل الدخول بأي حساب موظف.`;
     cloudStatusEl.className = 'status success';
     setTimeout(() => { window.location.href = 'login.html'; }, 1200);
   } catch (error) {
     cloudStatusEl.textContent = friendlyError(error.message);
     cloudStatusEl.className = 'status error';
-    cloudButton.disabled = false; cloudButton.textContent = 'التحقق والانضمام';
+    cloudButton.disabled = false; cloudButton.textContent = 'ربط الجهاز بالمطعم';
   }
 });
 

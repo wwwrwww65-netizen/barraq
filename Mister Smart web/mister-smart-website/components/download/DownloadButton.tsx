@@ -30,10 +30,11 @@ export function DownloadButton({
   if (!config.enabled || !config.downloadUrl) return null;
 
   const isExternal = config.downloadUrl.startsWith("http");
+  const href = isExternal ? config.downloadUrl : "/api/public/download-file";
 
   return (
     <a
-      href={config.downloadUrl}
+      href={href}
       data-analytics-download="1"
       download={!isExternal ? true : undefined}
       target={isExternal ? "_blank" : undefined}

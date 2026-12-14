@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const elMessage = document.getElementById('act-message');
     const elLock = document.getElementById('act-lock-banner');
     const btnTrial = document.getElementById('btn-start-trial');
+    const btnWebPortal = document.getElementById('btn-web-portal');
     const btnPermanent = document.getElementById('btn-permanent');
     const btnCheck = document.getElementById('btn-check-status');
     const btnLogin = document.getElementById('btn-go-login');
@@ -21,20 +22,30 @@ document.addEventListener('DOMContentLoaded', async () => {
         elMessage.className = 'act-message' + (type ? ' ' + type : '');
     }
 
-    function collectRestaurantPackage() {
+    function collectRestaurantPackage(includeTransientPassword) {
         let settings = {};
         try {
             settings = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
         } catch (_) {}
-        return {
+        const pkg = {
             restaurantName: settings.name || '',
             branch: settings.branch || '',
             phone: settings.phone || '',
+            ownerPhone: settings.phone || '',
+            ownerEmail: settings.ownerEmail || localStorage.getItem('owner_email') || '',
             tax: settings.tax || '',
             adminUsername: localStorage.getItem('admin_username') || '',
-            adminFullName: localStorage.getItem('setup_admin') || '',
+            adminFullName: localStorage.getItem('admin_fullname') || localStorage.getItem('setup_admin') || '',
             restaurantSettings: localStorage.getItem('restaurant_settings') || '',
         };
+        if (includeTransientPassword) {
+            try {
+                const pwd = sessionStorage.getItem('__mc_setup_owner_pwd') || localStorage.getItem('admin_pwd') || '';
+                if (pwd && pwd.length >= 6) pkg.ownerPassword = pwd;
+                sessionStorage.removeItem('__mc_setup_owner_pwd');
+            } catch (_) {}
+        }
+        return pkg;
     }
 
     function applyLockFromUrl() {
@@ -113,7 +124,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnTrial.disabled = true;
         setMsg('جاري بدء التجربة والتوثيق...', '');
         try {
-            const pkg = collectRestaurantPackage();
+            const pkg = collectRestaurantPackage(true);
             localStorage.setItem('mc_trial_blob_mirror', '1');
             const r = await ipcRenderer.invoke('license-start-trial', pkg);
             if (r.success) {
@@ -139,6 +150,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         btnTrial.disabled = false;
     });
+
+    if (btnWebPortal) {
+        btnWebPortal.addEventListener('click', async () => {
+            btnWebPortal.disabled = true;
+            setMsg('جاري تجهيز رابط الدخول الآمن إلى بوابة الاشتراك...', '');
+            try {
+                const r = await ipcRenderer.invoke('license-open-web-portal', { intent: 'billing', locale: 'ar' });
+                if (r && r.success) {
+                    setMsg('تم فتح بوابة الاشتراك في المتصفح بحساب مطعمك تلقائياً! بعد التفعيل سيتحدث البرنامج تلقائياً خلال ثوانٍ.', 'ok');
+                } else {
+                    setMsg((r && r.error) || 'تعذر الاتصال بالخادم لفتح بوابة الاشتراك. تحقق من الإنترنت.', 'err');
+                }
+            } catch (e) {
+                setMsg(e.message || 'تعذر فتح بوابة الاشتراك', 'err');
+            }
+            btnWebPortal.disabled = false;
+        });
+    }
 
     btnPermanent.addEventListener('click', async () => {
         btnPermanent.disabled = true;
@@ -173,10 +202,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (access.ok) {
                         setTimeout(() => { window.location.href = 'login.html'; }, 500);
                     }
-                } else if (r.found && r.status === 'trial') {
+                } else if (r.found && (r.status === 'trial' || r.status === 'grace')) {
                     hideLockBanner();
-                    showLockBanner('🟡 الجهاز في فترة التجربة المجانية. جاري الدخول إلى النظام...', 'trial');
-                    setMsg('تم تحديث بيانات التجربة.', 'ok');
+                    showLockBanner(
+                        r.status === 'grace'
+                            ? '🟠 أنت في فترة السماح (3 أيام) — جدد باقتك عبر الموقع لعدم انقطاع الخدمة. جاري الدخول...'
+                            : '🟡 الجهاز في فترة التجربة المجانية. جاري الدخول إلى النظام...',
+                        'trial'
+                    );
+                    setMsg(r.status === 'grace' ? 'فترة سماح نشطة — يُنصح بالتجديد.' : 'تم تحديث بيانات التجربة.', 'ok');
                     btnLogin.style.display = 'flex';
                     const access = await ipcRenderer.invoke('license-evaluate-access');
                     if (access.ok) {

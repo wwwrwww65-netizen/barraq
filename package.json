@@ -1,6 +1,6 @@
 {
     "name": "baraaq",
-    "version": "1.0.38",
+    "version": "1.0.39",
     "main": "main.js",
     "description": "Mister Smart Desktop — نظام نقاط البيع المتكامل للمطاعم",
     "scripts": {
@@ -42,6 +42,7 @@
             "!firebase-service-account.example.json",
             "!firebase-debug.log",
             "!scripts/**/*",
+            "!build/**/*",
             "!cloud-server/**/*",
             "!admin-dashboard.html",
             "!dist-*/**/*",
@@ -70,7 +71,8 @@
         "nsis": {
             "oneClick": false,
             "allowToChangeInstallationDirectory": true,
-            "perMachine": true
+            "perMachine": true,
+            "include": "build/installer.nsh"
         }
     },
     "devDependencies": {
