@@ -552,6 +552,14 @@ function upsertHubLicenseRecord(hubDeviceId, patch = {}, isAdmin = false) {
     : (typeof patch.ownerPasswordHash === 'string' && isScryptPasswordHash(patch.ownerPasswordHash) ? patch.ownerPasswordHash : null);
 
   if (!existing) {
+    if (!isAdmin) {
+      const enrolledAsClient = db.prepare(
+        'SELECT d.restaurant_id FROM devices d JOIN restaurants r ON r.id=d.restaurant_id WHERE d.device_id=? AND d.active=1 AND (r.hub_device_id IS NULL OR r.hub_device_id <> ?) LIMIT 1'
+      ).get(cleanHubId, cleanHubId);
+      if (enrolledAsClient) {
+        throw Object.assign(new Error('device_already_enrolled_as_client'), { status: 409 });
+      }
+    }
     const id = crypto.randomUUID();
     const licenseHash = sha(`hub-license:${cleanHubId}`);
     const hubAuthSecret = token();
@@ -1368,19 +1376,22 @@ function route(req, res) {
       if (JSON.parse(restaurant.services_json).cloud !== true) return send(res, 403, { error: 'cloud_not_licensed' });
 
       const accessToken = token();
-      const existing = db.prepare('SELECT id FROM devices WHERE restaurant_id=? AND device_id=?').get(restaurant.id, deviceId);
+      const existing = db.prepare('SELECT id, active FROM devices WHERE restaurant_id=? AND device_id=?').get(restaurant.id, deviceId);
       const deviceRowId = existing ? existing.id : crypto.randomUUID();
       const claim = db.transaction(() => {
         const currentPairing = db.prepare('SELECT pairing_id FROM device_pairing_codes WHERE pairing_id=? AND consumed_at IS NULL AND expires_at>?').get(pairing.pairing_id, Date.now());
         if (!currentPairing) return false;
-        const used = db.prepare(`SELECT device_id FROM devices WHERE restaurant_id=? AND active=1
-          UNION SELECT device_id FROM lan_devices WHERE restaurant_id=? AND last_seen>?
-          UNION SELECT 'pair:' || pairing_id FROM device_pairing_codes WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at>? AND pairing_id<>?
-          UNION SELECT 'invite:' || employee_id FROM device_invitations WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at>?`)
-          .all(restaurant.id, restaurant.id, Date.now() - 30 * 60 * 1000, restaurant.id, Date.now(), pairing.pairing_id, restaurant.id, Date.now());
-        const seats = new Set(used.map((row) => row.device_id));
-        seats.add(deviceId);
-        if (seats.size > restaurant.device_limit) return false;
+        const alreadyActiveSeat = Boolean(existing && Number(existing.active) === 1);
+        if (!alreadyActiveSeat) {
+          const used = db.prepare(`SELECT device_id FROM devices WHERE restaurant_id=? AND active=1
+            UNION SELECT device_id FROM lan_devices WHERE restaurant_id=? AND last_seen>?
+            UNION SELECT 'pair:' || pairing_id FROM device_pairing_codes WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at>? AND pairing_id<>?
+            UNION SELECT 'invite:' || employee_id FROM device_invitations WHERE restaurant_id=? AND consumed_at IS NULL AND expires_at>?`)
+            .all(restaurant.id, restaurant.id, Date.now() - 30 * 60 * 1000, restaurant.id, Date.now(), pairing.pairing_id, restaurant.id, Date.now());
+          const seats = new Set(used.map((row) => row.device_id));
+          seats.add(deviceId);
+          if (seats.size > restaurant.device_limit) return false;
+        }
         db.prepare('UPDATE device_pairing_codes SET consumed_at=?, consumed_by_device=? WHERE pairing_id=? AND consumed_at IS NULL')
           .run(Date.now(), deviceId, pairing.pairing_id);
         db.prepare(`INSERT INTO devices(id,restaurant_id,device_id,token_hash,active,last_seen) VALUES(?,?,?,?,1,?)
@@ -1709,6 +1720,41 @@ function route(req, res) {
     if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
     const rows = db.prepare('SELECT * FROM subscription_events WHERE restaurant_id=? ORDER BY created_at DESC LIMIT 100').all(restEventsMatch[1]);
     return send(res, 200, { ok: true, events: rows.map(formatSubscriptionEvent) });
+  }
+  const restPairingMatch = url.pathname.match(/^\/admin\/restaurants\/([a-f0-9-]+)\/pairing-code$/i);
+  if (req.method === 'POST' && restPairingMatch) {
+    if (!equal(req.headers['x-admin-key'] || '', ADMIN_KEY)) return send(res, 401, { error: 'unauthorized' });
+    return body(req, 16 * 1024).then((data) => {
+      const restaurant = enforceRestaurantExpiration(db.prepare('SELECT * FROM restaurants WHERE id=?').get(restPairingMatch[1]));
+      if (!restaurant) return send(res, 404, { error: 'not_found' });
+      const now = Date.now();
+      const activeValid = restaurant.status === 'active' && (!restaurant.license_ends_at || Number(restaurant.license_ends_at) > now);
+      const graceValid = restaurant.status === 'grace' && restaurant.grace_ends_at && Number(restaurant.grace_ends_at) > now;
+      const trialValid = restaurant.status === 'trial' && restaurant.trial_ends_at && Number(restaurant.trial_ends_at) > now;
+      if (!activeValid && !graceValid && !trialValid) return send(res, 403, { error: 'license_inactive' });
+      const services = normalizeServices(parseJsonSafe(restaurant.services_json, { lan: true, cloud: true }));
+      if (services.cloud !== true) return send(res, 403, { error: 'cloud_not_licensed' });
+      const label = String((data && data.label) || 'Admin Relink').trim().slice(0, 100);
+      const code = generatePairingCode();
+      const normalized = normalizePairingCode(code);
+      const pairingId = crypto.randomUUID();
+      const expiresAt = now + 15 * 60 * 1000;
+      db.transaction(() => {
+        db.prepare('DELETE FROM device_pairing_codes WHERE restaurant_id=? AND consumed_at IS NULL AND (expires_at<=? OR created_by_device=?)')
+          .run(restaurant.id, now, 'admin');
+        db.prepare('INSERT INTO device_pairing_codes(pairing_id, restaurant_id, code_hash, created_by_device, label, created_at, expires_at) VALUES(?,?,?,?,?,?,?)')
+          .run(pairingId, restaurant.id, sha(normalized), 'admin', label || null, now, expiresAt);
+      })();
+      return send(res, 201, {
+        ok: true,
+        pairingId,
+        code,
+        expiresAt,
+        restaurantId: restaurant.id,
+        restaurantName: restaurant.name,
+        deviceLimit: restaurant.device_limit,
+      });
+    }).catch((e) => send(res, e.status || 400, { error: e.message }));
   }
   const restTransferHubMatch = url.pathname.match(/^\/admin\/restaurants\/([a-f0-9-]+)\/transfer-hub$/i);
   if (req.method === 'POST' && restTransferHubMatch) {

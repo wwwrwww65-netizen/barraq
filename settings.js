@@ -582,6 +582,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const cloudPairingLabel = document.getElementById('cloud-pairing-label');
     const cloudInviteCreate = document.getElementById('cloud-invite-create');
     const cloudInviteResult = document.getElementById('cloud-invite-result');
+    const cloudRelinkArea = document.getElementById('cloud-relink-area');
+    const cloudRelinkCode = document.getElementById('cloud-relink-code');
+    const cloudRelinkSubmit = document.getElementById('cloud-relink-submit');
+    const cloudRelinkResult = document.getElementById('cloud-relink-result');
     let cloudSyncTimer = null;
 
     if (cloudSyncTitle && cloudSyncNow) {
@@ -665,8 +669,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     ipcRenderer.invoke('license-get-info').catch(() => null),
                 ]);
                 const cloudLicensed = !licInfo || !licInfo.services || licInfo.services.cloud !== false;
+                const authBroken = status.online === false && /device_auth_required|401|403|unauthorized/i.test(String(status.error || status.lastError || ''));
+                const needsSafeRelink = cloudLicensed && ((!status.configured && !status.isHub) || authBroken);
                 if (cloudInviteArea) {
                     cloudInviteArea.style.display = cloudLicensed && status.configured && status.online !== false && status.isHub && status.hasSnapshot ? 'block' : 'none';
+                }
+                if (cloudRelinkArea) {
+                    cloudRelinkArea.style.display = needsSafeRelink ? 'block' : 'none';
                 }
                 const outbox = status.outbox || {};
                 const pendingCount = Number(outbox.pending) || 0;
@@ -676,14 +685,25 @@ document.addEventListener('DOMContentLoaded', () => {
                     cloudSyncSubtitle.textContent = 'المزامنة السحابية غير مشمولة في هذه الباقة — الشبكة المحلية (LAN) تعمل بالكامل بدون إنترنت.';
                     cloudSyncIcon.className = 'ph-fill ph-hard-drives'; cloudSyncIcon.style.color = '#10b981';
                     cloudSyncNow.style.display = 'none';
+                } else if (!status.configured && !status.isHub) {
+                    cloudSyncTitle.textContent = 'تنبيه: انقطع الربط السحابي على هذا الجهاز الفرعي!';
+                    cloudSyncSubtitle.textContent = 'الفواتير الجديدة تُحفظ محلياً فقط حالياً — أدخل رمز ربط الجهاز (XXXX-XXXX) أدناه لإعادة الربط ودمج فواتير هذا الجهاز بأمان.';
+                    cloudSyncIcon.className = 'ph-fill ph-cloud-warning'; cloudSyncIcon.style.color = '#ef4444';
+                    cloudSyncNow.style.display = '';
                 } else if (!status.configured) {
                     cloudSyncTitle.textContent = 'بانتظار تفعيل الربط السحابي';
                     cloudSyncSubtitle.textContent = 'يُفعّل الربط تلقائيًا بعد اعتماد ميزة السحابة لهذا المطعم.';
                     cloudSyncIcon.className = 'ph-fill ph-cloud-slash'; cloudSyncIcon.style.color = '#94a3b8';
+                    cloudSyncNow.style.display = '';
                 } else if (status.online === false) {
-                    cloudSyncTitle.textContent = 'المزامنة مؤجلة — البيانات محفوظة محليًا';
-                    cloudSyncSubtitle.textContent = status.error || 'سيُعاد الإرسال والتحقق تلقائياً عند عودة الاتصال.';
-                    cloudSyncIcon.className = 'ph-fill ph-cloud-slash'; cloudSyncIcon.style.color = status.pendingAlert ? '#ef4444' : '#f59e0b';
+                    cloudSyncTitle.textContent = authBroken
+                        ? 'تنبيه: تعذر توثيق هذا الجهاز مع السحابة!'
+                        : 'المزامنة مؤجلة — البيانات محفوظة محليًا';
+                    cloudSyncSubtitle.textContent = authBroken
+                        ? 'أدخل رمز ربط جهاز جديد (XXXX-XXXX) أدناه لإعادة الربط ودمج البيانات المحلية بأمان.'
+                        : (status.error || 'سيُعاد الإرسال والتحقق تلقائياً عند عودة الاتصال.');
+                    cloudSyncIcon.className = 'ph-fill ph-cloud-slash'; cloudSyncIcon.style.color = (status.pendingAlert || authBroken) ? '#ef4444' : '#f59e0b';
+                    cloudSyncNow.style.display = '';
                 } else if (status.pendingAlert || failedCount > 0) {
                     cloudSyncTitle.textContent = 'تنبيه: توجد عمليات تحتاج متابعة وإصلاح';
                     cloudSyncSubtitle.textContent = status.lastError || 'اضغط "مزامنة الآن" لإعادة المحاولة والتحقق الشامل.';
@@ -719,6 +739,71 @@ document.addEventListener('DOMContentLoaded', () => {
             } finally {
                 cloudSyncNow.disabled = false; cloudSyncNow.textContent = 'مزامنة الآن';
                 await refreshCloudStatus();
+            }
+        });
+        if (cloudRelinkSubmit) cloudRelinkSubmit.addEventListener('click', async () => {
+            const rawCode = (cloudRelinkCode && cloudRelinkCode.value || '').trim().toUpperCase();
+            if (rawCode.replace(/[^A-Z0-9]/g, '').length < 6) {
+                if (cloudRelinkResult) {
+                    cloudRelinkResult.style.display = 'block';
+                    cloudRelinkResult.style.background = 'rgba(239,68,68,.12)';
+                    cloudRelinkResult.style.color = '#fca5a5';
+                    cloudRelinkResult.textContent = 'يرجى إدخال رمز ربط صحيح (مثال: XXXX-XXXX).';
+                }
+                return;
+            }
+            cloudRelinkSubmit.disabled = true;
+            cloudRelinkSubmit.textContent = 'جارٍ النسخ الاحتياطي والدمج…';
+            if (cloudRelinkResult) {
+                cloudRelinkResult.style.display = 'block';
+                cloudRelinkResult.style.background = 'rgba(59,130,246,.12)';
+                cloudRelinkResult.style.color = 'var(--text-primary)';
+                cloudRelinkResult.textContent = 'جارٍ أخذ نسخة احتياطية تلقائية ورفع ودمج الفواتير المحلية مع السحابة… لا تغلق التطبيق.';
+            }
+            try {
+                const hostname = await ipcRenderer.invoke('get-hostname').catch(() => 'POS');
+                const result = await ipcRenderer.invoke('cloud-relink-merge-pairing', {
+                    code: rawCode,
+                    deviceName: hostname,
+                });
+                if (!result || result.success !== true) {
+                    const errMap = {
+                        invalid_or_expired_pairing_code: 'رمز الربط غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزاً جديداً.',
+                        device_limit_reached: 'اكتمل عدد الأجهزة المسموحة في الباقة.',
+                        cloud_not_licensed: 'ميزة السحابة غير مفعلة لهذا المطعم.',
+                        license_inactive: 'ترخيص المطعم غير نشط حالياً.',
+                        too_many_pairing_attempts: 'محاولات كثيرة مؤقتاً. انتظر قليلاً ثم أعد المحاولة.',
+                    };
+                    throw new Error(errMap[result && result.error] || (result && result.error) || 'تعذر إعادة الربط بالسحابة');
+                }
+                for (const [k, v] of Object.entries(result.localSettings || {})) {
+                    try { localStorage.setItem(k, String(v)); } catch (_) {}
+                }
+                const st = result.mergeStats || {};
+                if (cloudRelinkResult) {
+                    cloudRelinkResult.style.display = 'block';
+                    cloudRelinkResult.style.background = 'rgba(34,197,94,.12)';
+                    cloudRelinkResult.style.color = '#4ade80';
+                    cloudRelinkResult.textContent =
+                        `تمت إعادة الربط بنجاح مع "${result.restaurantName || 'المطعم'}" ✓ — ` +
+                        `فواتير جديدة مرفوعة: ${Number(st.ordersUploaded) || 0} · ` +
+                        `فواتير محدثة: ${Number(st.ordersUpdated) || 0} · ` +
+                        `إقفالات يومية: ${Number(st.closuresUploaded) || 0} · ` +
+                        `سجلات مالية/مخزنية: ${Number(st.financialRecordsUploaded) || 0} · ` +
+                        `الإصدار الموحد #${Number(result.revision) || 0}`;
+                }
+                if (cloudRelinkCode) cloudRelinkCode.value = '';
+                await refreshCloudStatus();
+            } catch (error) {
+                if (cloudRelinkResult) {
+                    cloudRelinkResult.style.display = 'block';
+                    cloudRelinkResult.style.background = 'rgba(239,68,68,.12)';
+                    cloudRelinkResult.style.color = '#fca5a5';
+                    cloudRelinkResult.textContent = `تعذر الدمج (بياناتك المحلية محفوظة ولم تُمس): ${error.message || 'خطأ غير متوقع'}`;
+                }
+            } finally {
+                cloudRelinkSubmit.disabled = false;
+                cloudRelinkSubmit.textContent = 'إعادة ربط ودمج البيانات بأمان';
             }
         });
         if (cloudInviteCreate) cloudInviteCreate.addEventListener('click', async () => {

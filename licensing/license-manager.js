@@ -964,11 +964,12 @@ class LicenseManager {
 
   async checkStatusFromCloud() {
     const deviceId = this.cache.hubDeviceId || getDeviceId();
+    const isHub = this.isThisDeviceHub();
     try {
       let lic = await firebase.refreshLicenseFromCloud(this.app, deviceId);
       
-      // ─── رفع الأجهزة القديمة (Migration) ───
-      if (!lic && (this.cache.status === 'active' || this.cache.status === 'trial')) {
+      // ─── رفع الأجهزة القديمة (Migration — للجهاز الرئيسي Hub فقط) ───
+      if (!lic && isHub && (this.cache.status === 'active' || this.cache.status === 'trial')) {
         const setupData = this.getSetupData() || {};
         await this.upsertHubAndSaveSecret(deviceId, {
           status: this.cache.status,
@@ -1222,11 +1223,11 @@ class LicenseManager {
       }
       let lic = await firebase.refreshLicenseFromCloud(this.app, hubId);
       
-      // ─── رفع الأجهزة القديمة (Migration) ───
+      // ─── رفع الأجهزة القديمة (Migration — للجهاز الرئيسي Hub فقط) ───
       const isExistingCustomer = this.isSetupComplete() && !this.cache.status;
       const hasLocalStatus = this.cache.status === 'active' || this.cache.status === 'trial';
 
-      if (!lic && (hasLocalStatus || isExistingCustomer)) {
+      if (!lic && isHub && (hasLocalStatus || isExistingCustomer)) {
         const uploadStatus = this.cache.status || 'trial';
         const setupData = this.getSetupData() || {};
         await this.upsertHubAndSaveSecret(hubId, {
@@ -1239,12 +1240,12 @@ class LicenseManager {
           updatedAt: new Date()
         });
         lic = await firebase.refreshLicenseFromCloud(this.app, hubId);
-      } else if (lic) {
+      } else if (lic && isHub) {
         const patch = {};
         if (!lic.phone && this.cache.phone) patch.phone = this.cache.phone;
         if (!lic.restaurantName && this.cache.restaurantName) patch.restaurantName = this.cache.restaurantName;
         if (!lic.adminUsername && this.cache.adminUsername) patch.adminUsername = this.cache.adminUsername;
-        const needsSecretBackfill = isHub && !this._triedHubSecretBackfill && !this.loadHubAuthSecret();
+        const needsSecretBackfill = !this._triedHubSecretBackfill && !this.loadHubAuthSecret();
         if (Object.keys(patch).length > 0 || needsSecretBackfill) {
           if (needsSecretBackfill) this._triedHubSecretBackfill = true;
           await this.upsertHubAndSaveSecret(hubId, patch);

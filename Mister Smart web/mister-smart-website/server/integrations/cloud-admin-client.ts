@@ -4,7 +4,9 @@ export interface CloudServices {
 }
 
 export interface CloudDeviceSyncHealth {
-  revision: number;
+  localRevision?: number;
+  serverRevision?: number;
+  revision?: number;
   pendingCount: number;
   failedCount: number;
   oldestPendingAt: number;
@@ -14,11 +16,12 @@ export interface CloudDeviceSyncHealth {
 
 export interface CloudLinkedDevice {
   deviceId: string;
-  name: string;
+  name?: string;
+  hostname?: string;
   role: string;
   ip: string;
-  isHub: boolean;
-  active: boolean;
+  isHub?: boolean;
+  active?: boolean;
   lastSeen: number;
   source: "lan" | "cloud" | "both";
   syncHealth?: CloudDeviceSyncHealth | null;
@@ -265,6 +268,24 @@ export async function removeCloudDevice(
     `/admin/restaurants/${encodeURIComponent(restaurantId)}/devices/${encodeURIComponent(deviceId)}`,
     { method: "DELETE" }
   );
+}
+
+export async function createCloudPairingCode(
+  restaurantId: string,
+  label?: string
+): Promise<{
+  ok: boolean;
+  pairingId: string;
+  code: string;
+  expiresAt: number;
+  restaurantId: string;
+  restaurantName: string;
+  deviceLimit: number;
+}> {
+  return cloudFetch(`/admin/restaurants/${encodeURIComponent(restaurantId)}/pairing-code`, {
+    method: "POST",
+    body: { label: label || "Admin Relink" },
+  });
 }
 
 export async function transferCloudHub(

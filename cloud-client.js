@@ -18,63 +18,207 @@ function normalizeEndpoint(value) {
 
 class CloudClient {
   constructor(app, safeStorage) {
-    this.file = path.join(app.getPath('userData'), 'cloud-link.json');
+    const userDataDir = app.getPath('userData');
+    this.file = path.join(userDataDir, 'cloud-link.json');
+    this.fileBackup = path.join(userDataDir, 'cloud-link.json.bak');
+    this.credentialsFile = path.join(userDataDir, 'cloud-credentials.json');
+    this.credentialsBackupFile = path.join(userDataDir, 'cloud-credentials.json.bak');
     this.safeStorage = safeStorage;
     this._mutationQueue = Promise.resolve();
     this._activeRequests = new Set();
+    this._lastGoodCredentials = null;
   }
-  load() {
+  _tryReadJson(filePath) {
     try {
-      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      const secret = saved.secret ? Buffer.from(saved.secret, 'base64') : Buffer.alloc(0);
-      const value = secret.length && this.safeStorage.isEncryptionAvailable()
-        ? this.safeStorage.decryptString(secret) : '';
-      return {
-        endpoint: saved.endpoint ? normalizeEndpoint(saved.endpoint) : '',
-        restaurantId: saved.restaurantId || '',
-        revision: Number(saved.revision) || 0,
-        needsPull: Boolean(saved.needsPull),
-        accessToken: value
-      };
-    } catch (_) { return { endpoint: '', restaurantId: '', revision: 0, needsPull: false, accessToken: '' }; }
+      if (!filePath || !fs.existsSync(filePath)) return null;
+      const raw = fs.readFileSync(filePath, 'utf8').replace(/\u0000+$/g, '').trim();
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (_) {
+      return null;
+    }
   }
-  save(state) {
-    const secret = state.accessToken && this.safeStorage.isEncryptionAvailable()
-      ? this.safeStorage.encryptString(state.accessToken).toString('base64') : '';
-    if (state.accessToken && !secret) throw new Error('تعذر تشفير رمز الاتصال على هذا الجهاز');
-    const safe = {
-      endpoint: normalizeEndpoint(state.endpoint),
-      restaurantId: state.restaurantId,
-      revision: state.revision || 0,
-      needsPull: Boolean(state.needsPull),
-      secret
-    };
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = this.file + '.tmp';
-    const json = JSON.stringify(safe);
-    // Windows may reject rename (EPERM/EBUSY/EACCES) while antivirus or another
-    // reader holds the file. Never let that abort a mutation whose server
-    // response was already received, otherwise the outbox entry stays pending
-    // forever and blocks every pull.
+  _decryptSecret(secretB64) {
+    if (!secretB64 || typeof secretB64 !== 'string') return '';
+    try {
+      const buf = Buffer.from(secretB64, 'base64');
+      if (!buf.length || !this.safeStorage || !this.safeStorage.isEncryptionAvailable()) return '';
+      return this.safeStorage.decryptString(buf);
+    } catch (_) {
+      return '';
+    }
+  }
+  _durableWriteFile(targetPath, json) {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    const buf = Buffer.from(json, 'utf8');
+    const temp = `${targetPath}.tmp.${process.pid}`;
     let lastErr = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        fs.writeFileSync(temp, json, { mode: 0o600 });
-        fs.renameSync(temp, this.file);
+        const fd = fs.openSync(temp, 'w', 0o600);
+        try {
+          let written = 0;
+          while (written < buf.length) {
+            written += fs.writeSync(fd, buf, written, buf.length - written);
+          }
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+        fs.renameSync(temp, targetPath);
         return;
       } catch (e) {
         lastErr = e;
+        try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch (_) {}
         if (!['EPERM', 'EBUSY', 'EACCES'].includes(e && e.code)) throw e;
         const until = Date.now() + 20 * (attempt + 1);
         while (Date.now() < until) { /* short synchronous backoff */ }
       }
     }
-    try { fs.writeFileSync(this.file, json, { mode: 0o600 }); }
-    catch (_) { throw lastErr; }
-    try { fs.unlinkSync(temp); } catch (_) {}
+    try {
+      const fd = fs.openSync(targetPath, 'w', 0o600);
+      try {
+        let written = 0;
+        while (written < buf.length) {
+          written += fs.writeSync(fd, buf, written, buf.length - written);
+        }
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch (_) {
+      throw lastErr;
+    }
+    try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch (_) {}
+  }
+  load() {
+    const primaryState = this._tryReadJson(this.file);
+    const backupState = primaryState ? null : this._tryReadJson(this.fileBackup);
+    const stateObj = primaryState || backupState || {};
+
+    const primaryCreds = this._tryReadJson(this.credentialsFile);
+    const backupCreds = primaryCreds ? null : this._tryReadJson(this.credentialsBackupFile);
+
+    const candidates = [primaryCreds, backupCreds, primaryState, backupState].filter(Boolean);
+    let endpoint = '';
+    let restaurantId = '';
+    let accessToken = '';
+    let recoveredFromBackup = false;
+
+    for (const cand of candidates) {
+      const tok = this._decryptSecret(cand.secret);
+      if (tok) {
+        endpoint = cand.endpoint ? normalizeEndpoint(cand.endpoint) : '';
+        restaurantId = String(cand.restaurantId || '');
+        accessToken = tok;
+        if (cand !== primaryState || !primaryCreds) recoveredFromBackup = true;
+        break;
+      }
+    }
+
+    if (!accessToken && this._lastGoodCredentials && this._lastGoodCredentials.accessToken) {
+      endpoint = this._lastGoodCredentials.endpoint;
+      restaurantId = this._lastGoodCredentials.restaurantId;
+      accessToken = this._lastGoodCredentials.accessToken;
+      recoveredFromBackup = true;
+    }
+
+    if (!accessToken) {
+      return { endpoint: '', restaurantId: '', revision: 0, needsPull: false, accessToken: '' };
+    }
+
+    const revision = primaryState && primaryState.restaurantId === restaurantId
+      ? (Number(primaryState.revision) || 0)
+      : (backupState && backupState.restaurantId === restaurantId ? (Number(backupState.revision) || 0) : 0);
+    const needsPull = Boolean(
+      (primaryState && primaryState.restaurantId === restaurantId ? primaryState.needsPull : false) ||
+      (!primaryState && Boolean(accessToken))
+    );
+
+    const result = { endpoint, restaurantId, revision, needsPull, accessToken };
+
+    // Auto-migrate legacy cloud-link.json into durable immutable cloud-credentials.json + .bak,
+    // or auto-repair a power-loss-corrupted cloud-link.json / cloud-credentials.json without dropping sync.
+    const needsCredRepair = !primaryCreds || !this._decryptSecret(primaryCreds.secret) || !fs.existsSync(this.credentialsBackupFile);
+    if (recoveredFromBackup || needsCredRepair) {
+      try {
+        this._persistCredentialsIfNeeded(result, needsCredRepair);
+        if (!primaryState || !this._decryptSecret(primaryState.secret)) {
+          result.needsPull = true;
+          const repairedJson = JSON.stringify({
+            endpoint: result.endpoint,
+            restaurantId: result.restaurantId,
+            revision: result.revision,
+            needsPull: true,
+            secret: this.safeStorage.encryptString(result.accessToken).toString('base64')
+          });
+          this._durableWriteFile(this.file, repairedJson);
+          try { this._durableWriteFile(this.fileBackup, repairedJson); } catch (_) {}
+          console.warn('[CloudClient] Auto-recovered corrupted cloud-link.json from durable credentials backup');
+        }
+      } catch (_) {}
+    }
+
+    this._lastGoodCredentials = { endpoint, restaurantId, accessToken };
+    return result;
+  }
+  _persistCredentialsIfNeeded(state, forceWrite = false) {
+    if (!state || !state.accessToken || !state.endpoint || !state.restaurantId) return;
+    const prev = this._lastGoodCredentials;
+    const credsMissing = !fs.existsSync(this.credentialsFile) || !fs.existsSync(this.credentialsBackupFile);
+    const credsChanged = !prev ||
+      prev.endpoint !== state.endpoint ||
+      prev.restaurantId !== state.restaurantId ||
+      prev.accessToken !== state.accessToken;
+    if (!forceWrite && !credsMissing && !credsChanged) return;
+    const secret = this.safeStorage && this.safeStorage.isEncryptionAvailable()
+      ? this.safeStorage.encryptString(state.accessToken).toString('base64') : '';
+    if (!secret) throw new Error('تعذر تشفير رمز الاتصال على هذا الجهاز');
+    const credJson = JSON.stringify({
+      endpoint: normalizeEndpoint(state.endpoint),
+      restaurantId: state.restaurantId,
+      secret,
+      savedAt: Date.now()
+    });
+    this._durableWriteFile(this.credentialsFile, credJson);
+    try { this._durableWriteFile(this.credentialsBackupFile, credJson); } catch (_) {}
+  }
+  save(state) {
+    const normalizedEndpoint = normalizeEndpoint(state.endpoint);
+    const secret = state.accessToken && this.safeStorage.isEncryptionAvailable()
+      ? this.safeStorage.encryptString(state.accessToken).toString('base64') : '';
+    if (state.accessToken && !secret) throw new Error('تعذر تشفير رمز الاتصال على هذا الجهاز');
+    const normalizedState = {
+      endpoint: normalizedEndpoint,
+      restaurantId: state.restaurantId,
+      revision: state.revision || 0,
+      needsPull: Boolean(state.needsPull),
+      accessToken: state.accessToken || ''
+    };
+    // Persist immutable credentials ONCE (only on enrollment or change) with fsync + .bak mirror.
+    this._persistCredentialsIfNeeded(normalizedState);
+    this._lastGoodCredentials = normalizedState.accessToken
+      ? { endpoint: normalizedEndpoint, restaurantId: normalizedState.restaurantId, accessToken: normalizedState.accessToken }
+      : null;
+
+    const safe = {
+      endpoint: normalizedEndpoint,
+      restaurantId: normalizedState.restaurantId,
+      revision: normalizedState.revision,
+      needsPull: normalizedState.needsPull,
+      secret
+    };
+    const json = JSON.stringify(safe);
+    // Durable fsync write + atomic rename so sudden Windows power loss cannot zero cloud-link.json.
+    this._durableWriteFile(this.file, json);
+    try { this._durableWriteFile(this.fileBackup, json); } catch (_) {}
   }
   clearLink() {
-    try { fs.unlinkSync(this.file); } catch (_) {}
+    this._lastGoodCredentials = null;
+    for (const p of [this.file, this.fileBackup, this.credentialsFile, this.credentialsBackupFile]) {
+      try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch (_) {}
+    }
   }
   markNeedsPull() {
     const s = this.load();

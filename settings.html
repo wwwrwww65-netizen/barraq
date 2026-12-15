@@ -525,6 +525,31 @@
                                                 style="font-size:.78rem;color:var(--text-muted);margin-top:10px;"></div>
                                             <div id="cloud-sync-conflicts"
                                                 style="display:grid;gap:9px;margin-top:12px;"></div>
+                                            <div id="cloud-relink-result"
+                                                style="display:none;margin-top:10px;padding:10px 12px;border-radius:8px;font-size:.82rem;">
+                                            </div>
+                                            <div id="cloud-relink-area"
+                                                style="display:none;border-top:1px solid rgba(239,68,68,.3);margin-top:14px;padding-top:13px;">
+                                                <div
+                                                    style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:10px;padding:12px;">
+                                                    <label for="cloud-relink-code"
+                                                        style="display:block;font-size:.86rem;font-weight:700;color:#f87171;margin-bottom:6px;">
+                                                        إعادة ربط هذا الجهاز بالسحابة (مع حفظ ودمج جميع فواتيره المحلية بأمان)
+                                                    </label>
+                                                    <p style="font-size:.76rem;color:var(--text-muted);margin:0 0 10px 0;">
+                                                        اطلب رمز ربط الجهاز (<code>XXXX-XXXX</code>) من الجهاز الرئيسي أو من لوحة الإدارة.
+                                                        سيأخذ النظام نسخة احتياطية تلقائية أولاً ثم يرفع ويدمج جميع الفواتير والسجلات المحلية الجديدة دون فقدان أي بيانات.
+                                                    </p>
+                                                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                                        <input type="text" id="cloud-relink-code" class="input-modern"
+                                                            dir="ltr" placeholder="XXXX-XXXX" maxlength="20"
+                                                            style="flex:1;min-width:170px;font-family:monospace;letter-spacing:.12em;text-transform:uppercase;">
+                                                        <button type="button" id="cloud-relink-submit"
+                                                            class="btn btn-primary"
+                                                            style="background:#dc2626;border-color:#dc2626;">إعادة ربط ودمج البيانات بأمان</button>
+                                                    </div>
+                                                </div>
+                                            </div>
                                             <div id="cloud-invite-area"
                                                 style="display:none;border-top:1px solid rgba(148,163,184,.18);margin-top:14px;padding-top:13px;">
                                                 <label for="cloud-pairing-label"

@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
 import {
   CloudApiError,
+  createCloudPairingCode,
   createCloudRestaurant,
   deleteCloudRequest,
   deleteCloudRestaurant,
@@ -21,6 +22,27 @@ async function requireAdmin() {
     return null;
   }
   return session;
+}
+
+async function safeAdminAuditLog(
+  session: { userId: string; fullName?: string | null; email?: string | null },
+  entry: { action: string; entityType: string; entityId: string; details?: string }
+) {
+  try {
+    const actorId = session.userId && session.userId !== "admin-owner" ? session.userId : undefined;
+    const actorLabel = session.fullName || session.email || "admin";
+    await prisma.auditLog.create({
+      data: {
+        ...(actorId ? { actorId } : {}),
+        action: entry.action,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        details: entry.details ? `${entry.details} (by ${actorLabel})` : `by ${actorLabel}`,
+      },
+    });
+  } catch (auditErr) {
+    console.error("[admin/licenses] AuditLog write skipped:", auditErr);
+  }
 }
 
 export async function GET() {
@@ -72,14 +94,11 @@ export async function POST(req: NextRequest) {
       actor: session.email || session.fullName,
     });
 
-    await prisma.auditLog.create({
-      data: {
-        actorId: session.userId,
-        action: "CLOUD_LICENSE_CREATED",
-        entityType: "CloudRestaurant",
-        entityId: created.restaurantId,
-        details: `${created.license.restaurantName} | Plan: ${created.license.plan} | Hub: ${created.license.hubDeviceId || "-"}`,
-      },
+    await safeAdminAuditLog(session, {
+      action: "CLOUD_LICENSE_CREATED",
+      entityType: "CloudRestaurant",
+      entityId: created.restaurantId,
+      details: `${created.license.restaurantName} | Plan: ${created.license.plan} | Hub: ${created.license.hubDeviceId || "-"}`,
     });
 
     return NextResponse.json({ ok: true, ...created }, { status: 201 });
@@ -103,20 +122,29 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "restaurantId_required" }, { status: 400 });
     }
 
+    if (body.action === "create_pairing_code") {
+      const label = String(body.label || "Admin Relink").trim().slice(0, 100);
+      const res = await createCloudPairingCode(restaurantId, label);
+      await safeAdminAuditLog(session, {
+        action: "CLOUD_PAIRING_CODE_CREATED",
+        entityType: "CloudRestaurant",
+        entityId: restaurantId,
+        details: `Label: ${label}`,
+      });
+      return NextResponse.json(res, { status: 201 });
+    }
+
     if (body.action === "transfer_hub") {
       const newHubDeviceId = String(body.newHubDeviceId || "").trim();
       if (!newHubDeviceId) {
         return NextResponse.json({ error: "new_hub_device_required" }, { status: 400 });
       }
       const res = await transferCloudHub(restaurantId, newHubDeviceId);
-      await prisma.auditLog.create({
-        data: {
-          actorId: session.userId,
-          action: "CLOUD_HUB_TRANSFERRED",
-          entityType: "CloudRestaurant",
-          entityId: restaurantId,
-          details: `New Hub Device ID: ${newHubDeviceId}`,
-        },
+      await safeAdminAuditLog(session, {
+        action: "CLOUD_HUB_TRANSFERRED",
+        entityType: "CloudRestaurant",
+        entityId: restaurantId,
+        details: `New Hub Device ID: ${newHubDeviceId}`,
       });
       return NextResponse.json(res);
     }
@@ -127,14 +155,11 @@ export async function PATCH(req: NextRequest) {
     delete patchPayload.action;
 
     const updated = await patchCloudRestaurant(restaurantId, patchPayload);
-    await prisma.auditLog.create({
-      data: {
-        actorId: session.userId,
-        action: "CLOUD_LICENSE_UPDATED",
-        entityType: "CloudRestaurant",
-        entityId: restaurantId,
-        details: `Fields: ${Object.keys(patchPayload).join(", ")}`,
-      },
+    await safeAdminAuditLog(session, {
+      action: "CLOUD_LICENSE_UPDATED",
+      entityType: "CloudRestaurant",
+      entityId: restaurantId,
+      details: `Fields: ${Object.keys(patchPayload).join(", ")}`,
     });
 
     return NextResponse.json({ ok: true, ...updated });
@@ -159,40 +184,31 @@ export async function DELETE(req: NextRequest) {
 
     if (requestId) {
       const res = await deleteCloudRequest(requestId);
-      await prisma.auditLog.create({
-        data: {
-          actorId: session.userId,
-          action: "CLOUD_REQUEST_DELETED",
-          entityType: "CloudActivationRequest",
-          entityId: requestId,
-        },
+      await safeAdminAuditLog(session, {
+        action: "CLOUD_REQUEST_DELETED",
+        entityType: "CloudActivationRequest",
+        entityId: requestId,
       });
       return NextResponse.json(res);
     }
 
     if (restaurantId && deviceId) {
       const res = await removeCloudDevice(restaurantId, deviceId);
-      await prisma.auditLog.create({
-        data: {
-          actorId: session.userId,
-          action: "CLOUD_DEVICE_REMOVED",
-          entityType: "CloudRestaurant",
-          entityId: restaurantId,
-          details: `Removed device: ${deviceId}`,
-        },
+      await safeAdminAuditLog(session, {
+        action: "CLOUD_DEVICE_REMOVED",
+        entityType: "CloudRestaurant",
+        entityId: restaurantId,
+        details: `Removed device: ${deviceId}`,
       });
       return NextResponse.json(res);
     }
 
     if (restaurantId) {
       const res = await deleteCloudRestaurant(restaurantId);
-      await prisma.auditLog.create({
-        data: {
-          actorId: session.userId,
-          action: "CLOUD_LICENSE_DELETED",
-          entityType: "CloudRestaurant",
-          entityId: restaurantId,
-        },
+      await safeAdminAuditLog(session, {
+        action: "CLOUD_LICENSE_DELETED",
+        entityType: "CloudRestaurant",
+        entityId: restaurantId,
       });
       return NextResponse.json(res);
     }

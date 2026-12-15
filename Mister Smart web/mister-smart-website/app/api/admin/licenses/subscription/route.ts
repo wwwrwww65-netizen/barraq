@@ -9,6 +9,27 @@ import {
   retryCloudSubscriptionWebhook,
 } from "@/server/integrations/cloud-admin-client";
 
+async function safeAdminAuditLog(
+  session: { userId: string; fullName?: string | null; email?: string | null },
+  entry: { action: string; entityType: string; entityId: string; details?: string }
+) {
+  try {
+    const actorId = session.userId && session.userId !== "admin-owner" ? session.userId : undefined;
+    const actorLabel = session.fullName || session.email || "admin";
+    await prisma.auditLog.create({
+      data: {
+        ...(actorId ? { actorId } : {}),
+        action: entry.action,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        details: entry.details ? `${entry.details} (by ${actorLabel})` : `by ${actorLabel}`,
+      },
+    });
+  } catch (auditErr) {
+    console.error("[admin/licenses/subscription] AuditLog write skipped:", auditErr);
+  }
+}
+
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session || !isAdminRole(session.role)) {
@@ -49,14 +70,11 @@ export async function POST(req: NextRequest) {
         actor,
       });
 
-      await prisma.auditLog.create({
-        data: {
-          actorId: session.userId,
-          action: "CLOUD_REQUEST_APPROVED",
-          entityType: "CloudActivationRequest",
-          entityId: requestId,
-          details: `Plan: ${body.plan || "-"} | Amount: ${body.amount || 0} ${body.currency || "SAR"}`,
-        },
+      await safeAdminAuditLog(session, {
+        action: "CLOUD_REQUEST_APPROVED",
+        entityType: "CloudActivationRequest",
+        entityId: requestId,
+        details: `Plan: ${body.plan || "-"} | Amount: ${body.amount || 0} ${body.currency || "SAR"}`,
       });
 
       return NextResponse.json(res);
@@ -91,14 +109,11 @@ export async function POST(req: NextRequest) {
       actor,
     });
 
-    await prisma.auditLog.create({
-      data: {
-        actorId: session.userId,
-        action: `CLOUD_SUBSCRIPTION_${action.toUpperCase()}`,
-        entityType: "CloudRestaurant",
-        entityId: restaurantId,
-        details: `Plan: ${body.plan || res.license.plan} | Amount: ${body.amount || 0} ${body.currency || "SAR"} | Ref: ${res.license.referralCode || "-"}`,
-      },
+    await safeAdminAuditLog(session, {
+      action: `CLOUD_SUBSCRIPTION_${action.toUpperCase()}`,
+      entityType: "CloudRestaurant",
+      entityId: restaurantId,
+      details: `Plan: ${body.plan || res.license.plan} | Amount: ${body.amount || 0} ${body.currency || "SAR"} | Ref: ${res.license.referralCode || "-"}`,
     });
 
     return NextResponse.json(res);

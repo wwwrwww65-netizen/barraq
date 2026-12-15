@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer: rawIpcRenderer } = require('electron');
 const allowedChannels = new Set([
   'apply-cloud-settings','apply-full-sync','apply-full-sync-wizard','app-reload','auth-employee-login',
   'broadcast-full-sync','broadcast-lan-factory-reset','check-should-announce',
-  'cloud-create-employee-invitation','cloud-create-pairing-code','cloud-claim-pairing','cloud-download-snapshot','cloud-enroll-device','cloud-import-local-settings','cloud-join-employee','cloud-link-status','cloud-sync-now','cloud-sync-diagnostics','cloud-sync-state-changed','cloud-upload-snapshot','cloud-get-conflicts','cloud-resolve-conflict',
+  'cloud-create-employee-invitation','cloud-create-pairing-code','cloud-claim-pairing','cloud-relink-merge-pairing','cloud-download-snapshot','cloud-enroll-device','cloud-import-local-settings','cloud-join-employee','cloud-link-status','cloud-sync-now','cloud-sync-diagnostics','cloud-sync-state-changed','cloud-upload-snapshot','cloud-get-conflicts','cloud-resolve-conflict',
   'db-append-day-closure','db-file-updated','db-get-categories','db-get-delivery-orders',
   'db-get-inventory','db-get-last-order-meta','db-get-max-order-number','db-get-orders',
   'db-get-orders-all','db-get-products','db-get-promotions','db-save-promotion','db-delete-promotion','db-read','db-read-day-closure-detail',

@@ -151,7 +151,7 @@ const os = require('os');
 const licenseManager = require('./licensing/license-manager');
 const { LICENSE_KICK_UDP_TYPE } = require('./licensing/constants');
 const { CloudClient } = require('./cloud-client');
-const { createCloudSyncManager } = require('./cloud-sync-manager');
+const { createCloudSyncManager, canonicalStable } = require('./cloud-sync-manager');
 
 const PORT = 41234;
 const HTTP_PORT = 41235;
@@ -1654,6 +1654,7 @@ async function executeDatabaseMutation(operation, args, localWrite) {
 }
 
 async function triggerBackgroundCloudFlush() {
+  if (cloudRelinkInProgress) return;
   const cloudAllowed = licenseManager.isCloudServiceEnabled();
   if (!cloudAllowed) return;
   const state = getCloudClient().load();
@@ -1674,7 +1675,9 @@ async function flushCloudOutbox() {
 }
 
 let lastUnauthorizedLicenseCheckAt = 0;
+let cloudRelinkInProgress = false;
 function triggerImmediateLicenseCheck(reason) {
+  if (cloudRelinkInProgress) return;
   const now = Date.now();
   if (now - lastUnauthorizedLicenseCheckAt < 2000 && reason !== 'license_changed') return;
   lastUnauthorizedLicenseCheckAt = now;
@@ -1689,6 +1692,7 @@ function triggerImmediateLicenseCheck(reason) {
 }
 
 function ensureCloudEventWatcher() {
+  if (cloudRelinkInProgress) return;
   const state = getCloudClient().load();
   if (!state.endpoint || !state.accessToken || !licenseManager.isCloudServiceEnabled()) {
     if (cloudEventWatcher) cloudEventWatcher.stop();
@@ -1697,7 +1701,7 @@ function ensureCloudEventWatcher() {
   }
   if (cloudEventWatcher) return;
   cloudEventWatcher = getCloudClient().watchChanges(
-    () => { refreshCloudDatabase(); },
+    () => { if (!cloudRelinkInProgress) refreshCloudDatabase(); },
     (statusCode) => {
       console.warn('[Cloud Sync] event stream notification/auth:', statusCode);
       triggerImmediateLicenseCheck(statusCode);
@@ -1736,34 +1740,230 @@ ipcMain.handle('cloud-create-pairing-code', async (event, data) => {
   }
 });
 
-ipcMain.handle('cloud-claim-pairing', async (event, data) => {
-  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+function relinkRecordIdentityKey(row) {
+  if (!row || typeof row !== 'object') return canonicalStable(row);
+  for (const key of ['id', 'transactionId', 'txId', 'invoiceId', 'invoiceNo', 'voucherNo', 'purchaseId', 'returnId', 'expenseId', 'transferId', 'entryId', 'journalEntryId', 'closureId', 'shiftId', 'paymentId', 'receiptId', 'adjustmentId']) {
+    if (row[key] != null && String(row[key]).trim()) return `${key}:${String(row[key]).trim()}`;
+  }
+  return canonicalStable(row);
+}
+
+function findMatchingServerOrder(lo, serverByUuid, serverById) {
+  const lu = String(lo.uuid || '').trim();
+  const lid = String(lo.orderId || '').trim();
+  // 1. Exact UUID match is always authoritative (even if orderId was auto-renumbered)
+  if (lu && serverByUuid.has(lu)) {
+    return serverByUuid.get(lu);
+  }
+  // 2. Fallback to orderId ONLY when it is genuinely the same order — NEVER treat
+  //    a colliding offline sale (same #INV-XXXXX, different UUID or timestamp) as a match!
+  const idMatch = lid ? serverById.get(lid) : null;
+  if (!idMatch) return null;
+  const su = String(idMatch.uuid || '').trim();
+  if (lu && su && lu !== su) return null;
+  if (canonicalStable(idMatch) === canonicalStable(lo)) return idMatch;
+  const sameTs = Number(idMatch.timestamp || 0) > 0 && Number(idMatch.timestamp) === Number(lo.timestamp || 0);
+  const sameTotal = Math.abs((Number(idMatch.total) || 0) - (Number(lo.total) || 0)) < 0.005;
+  if (!lu && !su && sameTs) return idMatch;
+  if ((lu || su) && sameTs && sameTotal) return idMatch;
+  return null;
+}
+
+async function relinkAndMergeCloudPairing({ code, deviceName, mergeLocalData = false }) {
+  if (cloudRelinkInProgress) {
+    return { success: false, error: 'عملية إعادة الربط والدمج قيد التنفيذ حالياً، يرجى الانتظار.' };
+  }
+  const cleanCode = String(code || '').trim();
+  if (!cleanCode) return { success: false, error: 'invalid_pairing_request' };
+
+  const deviceId = licenseManager.getDeviceId();
+  const cleanDeviceName = String(deviceName || require('os').hostname() || 'POS').trim().slice(0, 100);
+  const currentDbPath = path.join(app.getPath('userData'), 'pos_database.db');
+  let backupPath = '';
+
+  cloudRelinkInProgress = true;
+  if (cloudEventWatcher) {
+    try { cloudEventWatcher.stop(); } catch (_) {}
+    cloudEventWatcher = null;
+  }
+
+  let claimed = false;
   try {
-    const deviceId = licenseManager.getDeviceId();
-    const code = String((data && data.code) || '').trim();
-    const deviceName = String((data && data.deviceName) || require('os').hostname() || 'POS').trim().slice(0, 100);
-    const result = await getCloudClient().claimDevicePairing(CLOUD_API_ENDPOINT, code, deviceId, deviceName);
-    const remote = await getCloudClient().pull();
-    if (!remote.payload || !dbAPI.writeFull(remote.payload, { replaceAll: true })) throw new Error('database_import_failed');
+    // 1. Automatic local safety backup BEFORE touching any database state
+    try {
+      if (typeof dbAPI.checkpointDb === 'function') dbAPI.checkpointDb();
+      if (fs.existsSync(currentDbPath)) {
+        backupPath = `${currentDbPath}.before-relink.${Date.now()}.bak`;
+        fs.copyFileSync(currentDbPath, backupPath);
+      }
+    } catch (bkErr) {
+      console.warn('[Cloud Relink] Auto-backup warning:', bkErr.message);
+    }
+
+    const localDb = sanitizeCloudSnapshot(dbAPI.readFull());
+    const prevHub = String((licenseManager.cache && licenseManager.cache.hubDeviceId) || '').trim();
+
+    // 2. Claim pairing code & persist durable cloud credentials (with fsync + .bak)
+    const result = await getCloudClient().claimDevicePairing(CLOUD_API_ENDPOINT, cleanCode, deviceId, cleanDeviceName);
+    claimed = true;
+
+    const targetHub = String((result.licenseGrant && result.licenseGrant.hubDeviceId) || '').trim();
+    const localOrders = Array.isArray(localDb.orders) ? localDb.orders : [];
+    const localClosures = Array.isArray(localDb.day_closures) ? localDb.day_closures : [];
+    const localHasData = localOrders.length > 0 || localClosures.length > 0;
+    const shouldMerge = Boolean(mergeLocalData) || (localHasData && Boolean(prevHub && targetHub && prevHub === targetHub));
+
+    const mergeStats = {
+      merged: shouldMerge,
+      ordersUploaded: 0,
+      ordersUpdated: 0,
+      closuresUploaded: 0,
+      financialRecordsUploaded: 0,
+      backupPath,
+    };
+
+    if (shouldMerge) {
+      // 3. Read server database IN MEMORY without overwriting local SQLite
+      const initialRemote = await getCloudClient().fetchDatabase();
+      const serverDb = (initialRemote && initialRemote.payload && typeof initialRemote.payload === 'object')
+        ? initialRemote.payload
+        : {};
+      const serverOrders = Array.isArray(serverDb.orders) ? serverDb.orders : [];
+      const serverByUuid = new Map();
+      const serverById = new Map();
+      for (const so of serverOrders) {
+        if (!so || typeof so !== 'object') continue;
+        if (so.uuid) serverByUuid.set(String(so.uuid), so);
+        if (so.orderId) serverById.set(String(so.orderId), so);
+        if (so.originalOrderId && !serverById.has(String(so.originalOrderId))) {
+          serverById.set(String(so.originalOrderId), so);
+        }
+      }
+
+      // 3A. Upload every local order missing on server in chronological order (preserves both sides!)
+      const sortedLocalOrders = [...localOrders].sort(
+        (a, b) => (Number(a && a.timestamp) || 0) - (Number(b && b.timestamp) || 0)
+      );
+      for (const lo of sortedLocalOrders) {
+        if (!lo || typeof lo !== 'object') continue;
+        const lu = String(lo.uuid || '').trim();
+        const lid = String(lo.orderId || '').trim();
+        const deterministicFallbackUuid = lu || `relink-${crypto.createHash('sha256').update(canonicalStable(lo)).digest('hex').slice(0, 32)}`;
+        const match =
+          findMatchingServerOrder(lo, serverByUuid, serverById) ||
+          (!lu && serverByUuid.get(deterministicFallbackUuid)) ||
+          null;
+        if (!match) {
+          const orderPayload = { ...lo, uuid: deterministicFallbackUuid };
+          await getCloudClient().mutate('saveOrder', [orderPayload], crypto.randomUUID());
+          serverByUuid.set(deterministicFallbackUuid, orderPayload);
+          mergeStats.ordersUploaded++;
+        } else if ((Number(lo.editVersion) || 0) > (Number(match.editVersion) || 0)) {
+          const updatedPayload = { ...lo, orderId: match.orderId || lid };
+          await getCloudClient().mutate('updateOrder', [updatedPayload], crypto.randomUUID(), match);
+          mergeStats.ordersUpdated++;
+        }
+      }
+
+      // 3B. Upload any local day closures missing on server
+      const serverClosures = Array.isArray(serverDb.day_closures) ? serverDb.day_closures : [];
+      const serverClosureIds = new Set(serverClosures.map((c) => String((c && c.id) || '')).filter(Boolean));
+      const localClosureDetails = (localDb.day_closure_details && typeof localDb.day_closure_details === 'object')
+        ? localDb.day_closure_details
+        : {};
+      for (const closure of localClosures) {
+        if (!closure || !closure.id) continue;
+        const cid = String(closure.id);
+        if (!serverClosureIds.has(cid)) {
+          const shifts = Array.isArray(localClosureDetails[cid]) ? localClosureDetails[cid] : [];
+          await getCloudClient().mutate('appendDayClosure', [closure, shifts], crypto.randomUUID());
+          mergeStats.closuresUploaded++;
+        }
+      }
+
+      // 3C. Merge missing append-only financial / non-sale inventory records without touching Hub's products/categories
+      const APPEND_TABLES = ['expenses', 'hrExpenses', 'purchases', 'returns', 'bankTransfers', 'otherIncome', 'inventoryTx', 'kitchenTx'];
+      const missingTables = {};
+      for (const tbl of APPEND_TABLES) {
+        const localRows = Array.isArray(localDb[tbl]) ? localDb[tbl] : [];
+        if (!localRows.length) continue;
+        const serverRows = Array.isArray(serverDb[tbl]) ? serverDb[tbl] : [];
+        const serverKeys = new Set(serverRows.map(relinkRecordIdentityKey));
+        const missingRows = localRows.filter((row) => {
+          if (!row || typeof row !== 'object') return false;
+          // saveOrder on server already created pos_sale deductions for uploaded orders
+          if (String(row.type || '') === 'pos_sale') return false;
+          return !serverKeys.has(relinkRecordIdentityKey(row));
+        });
+        if (missingRows.length > 0) {
+          missingTables[tbl] = missingRows;
+          mergeStats.financialRecordsUploaded += missingRows.length;
+        }
+      }
+      if (Object.keys(missingTables).length > 0) {
+        const compressed = zlib.deflateRawSync(
+          Buffer.from(JSON.stringify({ before: {}, after: missingTables }))
+        ).toString('base64');
+        await getCloudClient().mutate('mergeSnapshot', [{ compressed }], crypto.randomUUID());
+      }
+    }
+
+    // 4. Pull unified merged database from server & apply atomically
+    const finalRemote = await getCloudClient().pull();
+    if (!finalRemote || !finalRemote.payload || !dbAPI.writeFull(finalRemote.payload, { replaceAll: true })) {
+      throw new Error('database_import_failed');
+    }
+    if (typeof dbAPI.clearUnsyncedOutbox === 'function') {
+      dbAPI.clearUnsyncedOutbox('merged_via_relink');
+    }
+
     licenseManager.adoptLanJoinGrant(result.licenseGrant);
     licenseManager.markSetupComplete({
       restaurantName: result.restaurantName || '',
       joinedRestaurant: true,
       hubDeviceId: result.licenseGrant.hubDeviceId,
     });
-    broadcastDBChanged();
-    ensureCloudEventWatcher();
+
     return {
       success: true,
       restaurantName: result.restaurantName || '',
-      localSettings: sanitizeCloudLocalSettings(remote.localSettings || {}),
+      revision: finalRemote.revision,
+      localSettings: sanitizeCloudLocalSettings(finalRemote.localSettings || {}),
+      mergeStats,
     };
   } catch (e) {
-    if (['database_import_failed', 'invalid_restaurant_license', 'restaurant_trial_expired', 'restaurant_license_expired'].includes(e.message)) {
+    if (claimed && ['invalid_restaurant_license', 'restaurant_trial_expired', 'restaurant_license_expired'].includes(e.message)) {
       getCloudClient().clearLink();
     }
-    return { success: false, error: e.message || 'pairing_failed', statusCode: e.statusCode || 0 };
+    return { success: false, error: e.message || 'pairing_failed', statusCode: e.statusCode || 0, backupPath };
+  } finally {
+    cloudRelinkInProgress = false;
+    if (getCloudClient().load().accessToken) {
+      broadcastDBChanged();
+      ensureCloudEventWatcher();
+      setTimeout(() => {
+        getCloudSyncManager().verifyAndReconcile({ force: true, repairFailed: false }).catch(() => {});
+      }, 800).unref?.();
+    }
   }
+}
+
+ipcMain.handle('cloud-claim-pairing', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  return relinkAndMergeCloudPairing({
+    code: data && data.code,
+    deviceName: data && data.deviceName,
+    mergeLocalData: Boolean(data && data.mergeLocalData),
+  });
+});
+
+ipcMain.handle('cloud-relink-merge-pairing', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  return relinkAndMergeCloudPairing({
+    code: data && data.code,
+    deviceName: data && data.deviceName,
+    mergeLocalData: true,
+  });
 });
 
 ipcMain.handle('cloud-create-employee-invitation', async (event, employeeId) => {
@@ -1870,6 +2070,7 @@ ipcMain.handle('cloud-link-status', async (event) => {
 
 ipcMain.handle('cloud-sync-now', async (event) => {
   if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  if (cloudRelinkInProgress) return { success: false, error: 'relink_in_progress' };
   const mgr = getCloudSyncManager();
   const { uploaded, downloaded, verified } = await mgr.runFullSyncCycle({ manual: true });
   try {
@@ -2228,6 +2429,7 @@ app.whenReady().then(async () => {
     console.log('[MisterCasherPOS] Low-power mode: safe graphics, compact DB writes, background throttling.');
   }
   const cloudPollTimer = setInterval(() => {
+    if (cloudRelinkInProgress) return;
     ensureCloudEventWatcher();
     getCloudSyncManager().runPollTick();
     try {
@@ -2243,7 +2445,9 @@ app.whenReady().then(async () => {
   if (cloudPollTimer.unref) cloudPollTimer.unref();
   // Immediate startup verification & self-healing reconciliation
   setTimeout(() => {
-    getCloudSyncManager().runFullSyncCycle({ manual: false }).catch(() => {});
+    if (!cloudRelinkInProgress) {
+      getCloudSyncManager().runFullSyncCycle({ manual: false }).catch(() => {});
+    }
   }, 2000).unref?.();
 });
 

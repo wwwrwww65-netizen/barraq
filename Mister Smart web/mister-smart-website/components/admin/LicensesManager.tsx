@@ -94,6 +94,9 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
   const [expandedDevicesId, setExpandedDevicesId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pairingByRestaurant, setPairingByRestaurant] = useState<
+    Record<string, { code: string; expiresAt: number }>
+  >({});
 
   // Modals
   const [subModalLicense, setSubModalLicense] = useState<CloudLicense | null>(null);
@@ -220,7 +223,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
       else if (lic.status === "grace") grace++;
       else expiredOrBlocked++;
       if (lic.licenseType === "lifetime-local") localLifetime++;
-      totalDevices += (lic.linkedDevices || []).filter((d) => d.active).length;
+      totalDevices += (lic.linkedDevices || []).filter((d) => d.active !== false).length;
     }
     const pendingRequests = requests.filter((r) => r.status === "pending").length;
     return {
@@ -510,6 +513,37 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
       setEditModalLicense(null);
       showToast("ok", isAr ? "تم نقل الجهاز الرئيسي (Hub) بنجاح." : "Hub transferred successfully.");
       await loadAll();
+    } catch (err) {
+      showToast("err", err instanceof Error ? err.message : "Failed");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleCreatePairingCode(lic: CloudLicense) {
+    setBusyId(`pair:${lic.id}`);
+    try {
+      const res = await fetch("/api/admin/licenses", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          restaurantId: lic.id,
+          action: "create_pairing_code",
+          label: "Admin Relink",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.code) throw new Error(json.error || "pairing_failed");
+      setPairingByRestaurant((prev) => ({
+        ...prev,
+        [lic.id]: { code: String(json.code), expiresAt: Number(json.expiresAt) || Date.now() + 15 * 60_000 },
+      }));
+      showToast(
+        "ok",
+        isAr
+          ? `تم توليد كود ربط الجهاز: ${json.code} (صالح 15 دقيقة)`
+          : `Pairing code generated: ${json.code} (valid 15 min)`
+      );
     } catch (err) {
       showToast("err", err instanceof Error ? err.message : "Failed");
     } finally {
@@ -918,9 +952,10 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
               {filteredLicenses.map((lic) => {
                 const st = statusBadge(lic.status);
                 const remDays = daysRemaining(lic.effectiveEndsAt, now);
-                const activeDevices = (lic.linkedDevices || []).filter((d) => d.active);
+                const activeDevices = (lic.linkedDevices || []).filter((d) => d.active !== false);
                 const isExpanded = expandedDevicesId === lic.id;
                 const isBusy = busyId === lic.id;
+                const activePairing = pairingByRestaurant[lic.id];
 
                 return (
                   <div
@@ -1060,6 +1095,23 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                           <Edit3 className="h-3.5 w-3.5" />
                           {isAr ? "تعديل / نقل Hub" : "Edit / Transfer Hub"}
                         </button>
+                        {lic.services?.cloud !== false && ["active", "trial", "grace"].includes(lic.status) && (
+                          <button
+                            type="button"
+                            disabled={isBusy || busyId === `pair:${lic.id}`}
+                            onClick={() => handleCreatePairingCode(lic)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-300 dark:border-cyan-500/30 bg-cyan-50 dark:bg-cyan-500/10 px-3 py-1.5 text-xs font-bold text-cyan-800 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-500/20"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            {busyId === `pair:${lic.id}`
+                              ? isAr
+                                ? "جارٍ التوليد..."
+                                : "Generating..."
+                              : isAr
+                                ? "كود ربط جهاز"
+                                : "Pairing Code"}
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={isBusy}
@@ -1095,6 +1147,43 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                       </button>
                     </div>
 
+                    {activePairing && (
+                      <div className="rounded-xl border border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                            {isAr
+                              ? "رمز ربط / إعادة ربط جهاز (صالح لمرة واحدة لمدة 15 دقيقة):"
+                              : "Device Pairing / Relink Code (one-time, valid 15 min):"}
+                          </p>
+                          <p className="font-mono text-lg font-extrabold tracking-widest text-emerald-700 dark:text-emerald-300" dir="ltr">
+                            {activePairing.code}
+                          </p>
+                          <p className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+                            {isAr
+                              ? `ينتهي عند: ${formatDateTime(activePairing.expiresAt, isAr)} — يُدخل في إعدادات الجهاز الفرعي ← إعادة ربط ودمج البيانات`
+                              : `Expires: ${formatDateTime(activePairing.expiresAt, isAr)}`}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyText(`pair:${lic.id}`, activePairing.code)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold"
+                        >
+                          {copiedId === `pair:${lic.id}` ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" />
+                              {isAr ? "تم النسخ" : "Copied"}
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              {isAr ? "نسخ الكود" : "Copy Code"}
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+
                     {/* Expandable Linked Devices */}
                     {isExpanded && (
                       <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] p-4 space-y-2.5">
@@ -1114,57 +1203,71 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                           </p>
                         ) : (
                           <div className="space-y-2">
-                            {lic.linkedDevices.map((dev) => (
-                              <div
-                                key={dev.deviceId}
-                                className="rounded-xl bg-white dark:bg-[#0B1026] border border-slate-200 dark:border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
-                              >
-                                <div className="space-y-0.5">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-mono font-bold text-slate-900 dark:text-cyan-300" dir="ltr">
-                                      {dev.deviceId}
-                                    </span>
-                                    {dev.isHub && (
-                                      <span className="rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-200 px-2 py-0.5 text-[10px] font-bold">
-                                        HUB
-                                      </span>
-                                    )}
-                                    <span className="rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 px-2 py-0.5 text-[10px] font-bold">
-                                      {dev.source.toUpperCase()}
-                                    </span>
-                                    {dev.syncHealth && (
-                                      <span
-                                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                          dev.syncHealth.inSync
-                                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
-                                            : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
-                                        }`}
-                                      >
-                                        {dev.syncHealth.inSync
-                                          ? isAr
-                                            ? `متزامن rev#${dev.syncHealth.revision}`
-                                            : `Synced rev#${dev.syncHealth.revision}`
-                                          : isAr
-                                            ? `معلّق (${dev.syncHealth.pendingCount})`
-                                            : `Pending (${dev.syncHealth.pendingCount})`}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                    {dev.name || dev.role || "POS"} {dev.ip ? `• ${dev.ip}` : ""} •{" "}
-                                    {isAr ? "آخر ظهور:" : "Last seen:"} {formatDateTime(dev.lastSeen, isAr)}
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={busyId === `${lic.id}:${dev.deviceId}`}
-                                  onClick={() => handleRevokeDevice(lic.id, dev.deviceId)}
-                                  className="rounded-lg bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-500/25 px-3 py-1 text-[11px] font-bold"
+                            {lic.linkedDevices.map((dev) => {
+                              const isHubDev = Boolean(
+                                dev.isHub || dev.role === "hub" || (lic.hubDeviceId && dev.deviceId === lic.hubDeviceId)
+                              );
+                              const sh = dev.syncHealth;
+                              const localRev = sh ? (sh.localRevision ?? sh.revision ?? 0) : 0;
+                              const serverRev = sh ? (sh.serverRevision ?? localRev) : 0;
+                              const pending = sh ? (Number(sh.pendingCount) || 0) : 0;
+                              const failed = sh ? (Number(sh.failedCount) || 0) : 0;
+                              const synced = Boolean(sh && sh.inSync && failed === 0);
+
+                              return (
+                                <div
+                                  key={dev.deviceId}
+                                  className="rounded-xl bg-white dark:bg-[#0B1026] border border-slate-200 dark:border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
                                 >
-                                  {isAr ? "فصل الجهاز" : "Revoke"}
-                                </button>
-                              </div>
-                            ))}
+                                  <div className="space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono font-bold text-slate-900 dark:text-cyan-300" dir="ltr">
+                                        {dev.deviceId}
+                                      </span>
+                                      {isHubDev && (
+                                        <span className="rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-200 px-2 py-0.5 text-[10px] font-bold">
+                                          HUB
+                                        </span>
+                                      )}
+                                      <span className="rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 px-2 py-0.5 text-[10px] font-bold">
+                                        {String(dev.source || "cloud").toUpperCase()}
+                                      </span>
+                                      {sh && (
+                                        <span
+                                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                            synced
+                                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300"
+                                              : failed > 0
+                                                ? "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300"
+                                                : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                                          }`}
+                                        >
+                                          {synced
+                                            ? isAr
+                                              ? `متزامن rev#${localRev}`
+                                              : `Synced rev#${localRev}`
+                                            : isAr
+                                              ? `غير متزامن rev#${localRev}/${serverRev}${pending > 0 ? ` · معلّق ${pending}` : ""}${failed > 0 ? ` · فاشلة ${failed}` : ""}`
+                                              : `Out of sync rev#${localRev}/${serverRev}${pending > 0 ? ` · pending ${pending}` : ""}${failed > 0 ? ` · failed ${failed}` : ""}`}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                      {dev.name || dev.hostname || dev.role || "POS"} {dev.ip ? `• ${dev.ip}` : ""} •{" "}
+                                      {isAr ? "آخر ظهور:" : "Last seen:"} {formatDateTime(dev.lastSeen, isAr)}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={busyId === `${lic.id}:${dev.deviceId}`}
+                                    onClick={() => handleRevokeDevice(lic.id, dev.deviceId)}
+                                    className="rounded-lg bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-500/25 px-3 py-1 text-[11px] font-bold"
+                                  >
+                                    {isAr ? "فصل الجهاز" : "Revoke"}
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

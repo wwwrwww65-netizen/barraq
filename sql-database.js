@@ -1049,6 +1049,12 @@ function requeueFailedSyncOperations() {
         .run(now).changes;
 }
 
+function clearUnsyncedOutbox(reason) {
+    const now = Date.now();
+    return db.prepare("UPDATE sync_outbox SET state = 'synced', last_error = ?, updated_at = ? WHERE state IN ('pending', 'failed', 'conflict')")
+        .run(String(reason || 'cleared').slice(0, 200), now).changes;
+}
+
 function hasPendingOrderUpload(orderId, uuid) {
     const rows = db.prepare("SELECT payload FROM sync_outbox WHERE state = 'pending' AND operation = 'saveOrder'").all();
     const targetId = String(orderId || '');
@@ -1125,6 +1131,7 @@ module.exports = {
     replaceSyncOperationId,
     updateSyncOperationPayload,
     requeueFailedSyncOperations,
+    clearUnsyncedOutbox,
     hasPendingOrderUpload,
     getSyncConflictCount,
     getSyncOutboxSummary

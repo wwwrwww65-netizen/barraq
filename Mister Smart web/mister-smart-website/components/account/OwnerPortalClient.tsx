@@ -512,7 +512,7 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
                   {isAr ? "الأجهزة المرتبطة" : "Devices"}
                 </p>
                 <p className="text-base font-extrabold text-slate-950 dark:text-white mt-0.5">
-                  {(restaurant.linkedDevices || []).filter((d) => d.active).length} / {restaurant.deviceLimit}
+                  {(restaurant.linkedDevices || []).filter((d) => d.active !== false).length} / {restaurant.deviceLimit}
                 </p>
               </div>
             </div>
@@ -779,7 +779,7 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
               </div>
               {restaurant && (
                 <span className="rounded-xl bg-purple-100 dark:bg-purple-500/20 text-purple-900 dark:text-purple-200 px-3.5 py-1.5 text-xs font-extrabold">
-                  {(restaurant.linkedDevices || []).filter((d) => d.active).length} / {restaurant.deviceLimit}{" "}
+                  {(restaurant.linkedDevices || []).filter((d) => d.active !== false).length} / {restaurant.deviceLimit}{" "}
                   {isAr ? "جهاز" : "devices"}
                 </span>
               )}
@@ -791,41 +791,46 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
               </p>
             ) : (
               <div className="space-y-2.5">
-                {restaurant.linkedDevices.map((dev) => (
-                  <div
-                    key={dev.deviceId}
-                    className="rounded-xl border border-slate-200 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-bold text-slate-950 dark:text-cyan-300" dir="ltr">
-                          {dev.deviceId}
-                        </span>
-                        {dev.isHub && (
-                          <span className="rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-200 px-2.5 py-0.5 text-[11px] font-bold">
-                            {isAr ? "الجهاز الرئيسي (HUB)" : "Primary HUB"}
+                {restaurant.linkedDevices.map((dev) => {
+                  const isHubDev = Boolean(
+                    dev.isHub || dev.role === "hub" || (restaurant.hubDeviceId && dev.deviceId === restaurant.hubDeviceId)
+                  );
+                  return (
+                    <div
+                      key={dev.deviceId}
+                      className="rounded-xl border border-slate-200 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-slate-950 dark:text-cyan-300" dir="ltr">
+                            {dev.deviceId}
                           </span>
-                        )}
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 px-2 py-0.5 text-[10px] font-bold">
-                          <Wifi className="h-3 w-3" /> {dev.source.toUpperCase()}
-                        </span>
+                          {isHubDev && (
+                            <span className="rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-200 px-2.5 py-0.5 text-[11px] font-bold">
+                              {isAr ? "الجهاز الرئيسي (HUB)" : "Primary HUB"}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-300 px-2 py-0.5 text-[10px] font-bold">
+                            <Wifi className="h-3 w-3" /> {String(dev.source || "cloud").toUpperCase()}
+                          </span>
+                        </div>
+                        <p className="text-slate-500 dark:text-slate-400">
+                          {dev.name || dev.hostname || dev.role || "POS"} • {isAr ? "آخر نشاط:" : "Last seen:"} {formatDate(dev.lastSeen, isAr)}
+                        </p>
                       </div>
-                      <p className="text-slate-500 dark:text-slate-400">
-                        {dev.name || "POS"} • {isAr ? "آخر نشاط:" : "Last seen:"} {formatDate(dev.lastSeen, isAr)}
-                      </p>
+                      {!isHubDev && (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleRevokeDevice(dev.deviceId)}
+                          className="rounded-lg bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-500/25 px-3 py-1.5 text-xs font-bold"
+                        >
+                          {isAr ? "فصل الجهاز" : "Disconnect"}
+                        </button>
+                      )}
                     </div>
-                    {!dev.isHub && (
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => handleRevokeDevice(dev.deviceId)}
-                        className="rounded-lg bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-500/25 px-3 py-1.5 text-xs font-bold"
-                      >
-                        {isAr ? "فصل الجهاز" : "Disconnect"}
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
