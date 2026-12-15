@@ -211,13 +211,14 @@ jobs:
             --exclude='*.db' \
             --exclude='*.db-*' \
             /opt/mister-smart-web-staging/ /opt/mister-smart-web/
-          mkdir -p /opt/mister-smart-web/public/brand /opt/mister-smart-web/public/downloads /opt/mister-smart-web/.next/cache
+          mkdir -p /opt/mister-smart-web/public/brand /opt/mister-smart-web/public/downloads /opt/mister-smart-web/.next/cache /opt/mister-smart-web/.next/server/route-cache
           rsync -a --ignore-existing /opt/mister-smart-web-staging/public/brand/ /opt/mister-smart-web/public/brand/ 2>/dev/null || true
 
           chown -R root:mister-smart-web /opt/mister-smart-web
           chmod -R a+rX /opt/mister-smart-web/public
           chown -R mister-smart-web:mister-smart-web \
             /opt/mister-smart-web/.next/cache \
+            /opt/mister-smart-web/.next/server \
             /opt/mister-smart-web/public \
             /opt/mister-smart-web/app \
             /var/lib/mister-smart-web
@@ -458,7 +459,7 @@ jobs:
             "fs.readSync(fd, buf, 0, size, 16);"
             "fs.closeSync(fd);"
             "const files = Object.keys(JSON.parse(buf.toString('utf8')).files || {});"
-            "for (const forbidden of ['Mister Smart web', 'backups', 'cloud-server']) {"
+            "for (const forbidden of ['Mister Smart web', 'backups', 'cloud-server', 'build']) {"
             "  if (files.includes(forbidden)) {"
             "    console.error('SECURITY BLOCK: Forbidden folder found in app.asar:', forbidden);"
             "    process.exit(1);"
@@ -517,8 +518,8 @@ jobs:
               'chmod 644 "$FINAL"'
               'set -a; source /etc/mister-smart-web/.env; set +a'
               'cd /opt/mister-smart-web'
-              'export NEW_VERSION NEW_SIZE'
-              '/usr/local/bin/node <<''NODEJS'''
+              'export NEW_VERSION NEW_SIZE DATABASE_URL'
+              'sudo -u mister-smart-web --preserve-env=NEW_VERSION,NEW_SIZE,DATABASE_URL /usr/local/bin/node <<''NODEJS'''
               'const { PrismaClient } = require("@prisma/client");'
               'const prisma = new PrismaClient();'
               '(async () => {'
@@ -547,9 +548,9 @@ jobs:
               '  await prisma.$disconnect();'
               '})().catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });'
               'NODEJS'
-              'chown -R mister-smart-web:mister-smart-web /var/lib/mister-smart-web'
-              'echo "=== Verify public download endpoint ==="'
+              'echo "=== Verify public download endpoints (.exe + .zip stream) ==="'
               'curl -fsSI "https://mr-smart.basmasoft.com/downloads/MisterSmart-Setup.exe" | grep -iE "^(HTTP/|content-length|accept-ranges)"'
+              'curl -fsSI "https://mr-smart.basmasoft.com/api/public/download-file" | grep -iE "^(HTTP/|content-type|content-disposition|accept-ranges)"'
               'echo "=== Verify Cloud API still healthy ==="'
               'curl -fsS http://127.0.0.1:8787/health'
               'echo ""'

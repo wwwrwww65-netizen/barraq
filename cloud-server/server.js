@@ -1203,6 +1203,16 @@ function route(req, res) {
       if (bearerDevice && String(bearerDevice.device_id) === String(bearerDevice.hub_device_id || '')) {
         restaurant = db.prepare('SELECT * FROM restaurants WHERE id=?').get(bearerDevice.restaurant_id);
       } else {
+        // Also allow an expired (non-blocked) Hub device to open the renewal portal with its own previously-issued Bearer token
+        const rawBearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+        if (rawBearer.length >= 30) {
+          const hubRow = db.prepare(
+            "SELECT r.* FROM devices d JOIN restaurants r ON r.id=d.restaurant_id WHERE d.token_hash=? AND d.device_id=r.hub_device_id AND r.status <> 'blocked'"
+          ).get(sha(rawBearer));
+          if (hubRow) restaurant = hubRow;
+        }
+      }
+      if (!restaurant) {
         const hubDeviceId = String(data && (data.hubDeviceId || data.deviceId) || '').trim().slice(0, 200);
         const hubSecret = String(req.headers['x-hub-secret'] || (data && data.hubAuthSecret) || '').trim();
         if (!hubDeviceId || hubSecret.length < 30) {
@@ -1228,9 +1238,10 @@ function route(req, res) {
       if (Object.keys(optionalPatch).length && restaurant.hub_device_id) {
         restaurant = upsertHubLicenseRecord(restaurant.hub_device_id, optionalPatch, false);
       }
-      const intent = ['billing', 'renew', 'upgrade', 'account'].includes(String(data && data.intent || '').toLowerCase())
+      const intent = ['billing', 'renew', 'upgrade', 'account', 'devices'].includes(String(data && data.intent || '').toLowerCase())
         ? String(data.intent).toLowerCase()
         : 'billing';
+      const locale = String(data && data.locale || 'ar').toLowerCase() === 'en' ? 'en' : 'ar';
       const handoffCode = token();
       const expiresAt = now + 120 * 1000;
       db.prepare('DELETE FROM web_handoff_tokens WHERE expires_at <= ?').run(now);
@@ -1242,7 +1253,7 @@ function route(req, res) {
         code: handoffCode,
         expiresAt,
         intent,
-        url: `${WEBSITE_BASE_URL}/api/auth/desktop-handoff?code=${encodeURIComponent(handoffCode)}`,
+        url: `${WEBSITE_BASE_URL}/api/auth/desktop-handoff?code=${encodeURIComponent(handoffCode)}&locale=${locale}`,
       });
     }).catch((e) => send(res, e.status || 400, { error: e.message || 'web_handoff_failed' }));
   }

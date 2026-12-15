@@ -130,6 +130,14 @@ class LicenseManager {
     return true;
   }
 
+  async upsertHubAndSaveSecret(hubDeviceId, patch) {
+    const res = await firebase.upsertLicenseForHub(this.app, hubDeviceId, patch || {});
+    if (res && res.hubAuthSecret) {
+      this.saveHubAuthSecret(res.hubAuthSecret);
+    }
+    return res;
+  }
+
   async ensureLicensePublicKey() {
     if (defaultVerifier.hasPublicKey()) return true;
     try {
@@ -321,7 +329,7 @@ class LicenseManager {
       if (this.cache.adminUsername) patch.adminUsername = this.cache.adminUsername;
       if (Object.keys(patch).length > 0) {
         try {
-          await firebase.upsertLicenseForHub(this.app, hubId, patch);
+          await this.upsertHubAndSaveSecret(hubId, patch);
         } catch (_) {}
       }
     }
@@ -743,7 +751,7 @@ class LicenseManager {
 
     try {
       await this.ensureLicensePublicKey();
-      const upsertRes = await firebase.upsertLicenseForHub(this.app, deviceId, {
+      const upsertRes = await this.upsertHubAndSaveSecret(deviceId, {
         status: 'trial',
         allowedClients: 2,
         services: { lan: true, cloud: true },
@@ -760,9 +768,6 @@ class LicenseManager {
         adminFullName: restaurantPackage.adminFullName || '',
         ...(capturedRef ? { referralCode: capturedRef } : {}),
       });
-      if (upsertRes && upsertRes.hubAuthSecret) {
-        this.saveHubAuthSecret(upsertRes.hubAuthSecret);
-      }
       await firebase.createActivationRequest(this.app, req);
       this.markFirebaseSyncOk({
         licenseDocId: (upsertRes && upsertRes.id) || this.cache.licenseDocId,
@@ -931,7 +936,7 @@ class LicenseManager {
       try {
         const setupData = this.getSetupData() || {};
         const capturedRef = this.readCapturedReferralCode();
-        const res = await firebase.upsertLicenseForHub(this.app, hubDeviceId, {
+        const res = await this.upsertHubAndSaveSecret(hubDeviceId, {
           restaurantName: this.cache.restaurantName || setupData.restaurantName || 'مطعم',
           phone: this.cache.phone || setupData.phone || '',
           ownerEmail: setupData.ownerEmail || '',
@@ -939,7 +944,6 @@ class LicenseManager {
           ...(capturedRef ? { referralCode: capturedRef } : {}),
         });
         if (res && res.hubAuthSecret) {
-          this.saveHubAuthSecret(res.hubAuthSecret);
           hubAuthSecret = res.hubAuthSecret;
         }
       } catch (_) {}
@@ -966,7 +970,7 @@ class LicenseManager {
       // ─── رفع الأجهزة القديمة (Migration) ───
       if (!lic && (this.cache.status === 'active' || this.cache.status === 'trial')) {
         const setupData = this.getSetupData() || {};
-        await firebase.upsertLicenseForHub(this.app, deviceId, {
+        await this.upsertHubAndSaveSecret(deviceId, {
           status: this.cache.status,
           allowedClients: this.cache.allowedClients || 1,
           restaurantName: this.cache.restaurantName || setupData.restaurantName || 'عميل قديم',
@@ -1225,7 +1229,7 @@ class LicenseManager {
       if (!lic && (hasLocalStatus || isExistingCustomer)) {
         const uploadStatus = this.cache.status || 'trial';
         const setupData = this.getSetupData() || {};
-        await firebase.upsertLicenseForHub(this.app, hubId, {
+        await this.upsertHubAndSaveSecret(hubId, {
           status: uploadStatus,
           allowedClients: this.cache.allowedClients || 1,
           restaurantName: this.cache.restaurantName || setupData.restaurantName || '',
@@ -1240,8 +1244,10 @@ class LicenseManager {
         if (!lic.phone && this.cache.phone) patch.phone = this.cache.phone;
         if (!lic.restaurantName && this.cache.restaurantName) patch.restaurantName = this.cache.restaurantName;
         if (!lic.adminUsername && this.cache.adminUsername) patch.adminUsername = this.cache.adminUsername;
-        if (Object.keys(patch).length > 0) {
-          await firebase.upsertLicenseForHub(this.app, hubId, patch);
+        const needsSecretBackfill = isHub && !this._triedHubSecretBackfill && !this.loadHubAuthSecret();
+        if (Object.keys(patch).length > 0 || needsSecretBackfill) {
+          if (needsSecretBackfill) this._triedHubSecretBackfill = true;
+          await this.upsertHubAndSaveSecret(hubId, patch);
         }
       }
 

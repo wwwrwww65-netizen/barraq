@@ -400,11 +400,11 @@ export async function createCloudActivationRequestFromWeb(payload: {
   message?: string;
 }): Promise<{ ok: boolean; requestId: string }> {
   const baseUrl = getBaseUrl();
-  const res = await fetch(`${baseUrl}/v1/public/requests`, {
+  const res = await fetch(`${baseUrl}/v1/licenses/activation-requests`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      type: payload.type === "extra_devices" ? "extra_devices" : "activation",
+      type: payload.type === "extra_devices" ? "extra_devices" : "permanent_activate",
       actionType: payload.actionType,
       deviceId: payload.hubDeviceId,
       hubDeviceId: payload.hubDeviceId,
@@ -421,9 +421,9 @@ export async function createCloudActivationRequestFromWeb(payload: {
     }),
     cache: "no-store",
   });
-  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; requestId?: string; error?: string };
+  const data = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; requestId?: string; error?: string };
   if (!res.ok) {
     throw new CloudApiError(data.error || `http_${res.status}`, res.status, data.error || "request_failed", data);
   }
-  return { ok: true, requestId: data.requestId || "" };
+  return { ok: true, requestId: data.id || data.requestId || "" };
 }
