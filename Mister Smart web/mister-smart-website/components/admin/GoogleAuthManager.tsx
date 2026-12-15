@@ -30,6 +30,9 @@ export function GoogleAuthManager({ locale }: { locale: "ar" | "en" }) {
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error();
+      const data = await res.json();
+      setHasSecret(Boolean(data?.hasClientSecret));
+      setForm((prev) => ({ ...prev, clientSecret: "" }));
       setStatus("saved");
     } catch {
       setStatus("error");
@@ -69,6 +72,26 @@ export function GoogleAuthManager({ locale }: { locale: "ar" | "en" }) {
           value={form.clientId}
           onChange={(e) => setForm({ ...form, clientId: e.target.value })}
           placeholder="xxxxxxxxxxxx-xxxxxxxxxxxxxxxx.apps.googleusercontent.com"
+          className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-4 py-2.5 text-sm font-mono text-slate-950 dark:text-cyan-300"
+        />
+      </div>
+
+      <div>
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+          {isAr ? "المفتاح السري من Google Cloud (Google Client Secret)" : "Google Client Secret"}
+        </label>
+        <input
+          type="password"
+          dir="ltr"
+          value={form.clientSecret}
+          onChange={(e) => setForm({ ...form, clientSecret: e.target.value })}
+          placeholder={
+            hasSecret
+              ? isAr
+                ? "•••••••••••• (محفوظ ومشفر — اتركه فارغاً للإبقاء عليه)"
+                : "•••••••••••• (Saved & encrypted — leave blank to keep)"
+              : "GOCSPX-xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
           className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-4 py-2.5 text-sm font-mono text-slate-950 dark:text-cyan-300"
         />
       </div>

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
 import { DEFAULT_GOOGLE_AUTH_CONFIG, type GoogleAuthConfig } from "@/lib/google-auth-config";
+import { encryptSecret } from "@/lib/crypto/secret-box";
 
 const SETTING_KEY = "google_auth_config";
 
@@ -16,8 +17,12 @@ export async function GET() {
   }
 
   return NextResponse.json({
-    config,
-    hasClientSecret: Boolean(process.env.GOOGLE_CLIENT_SECRET),
+    config: {
+      enabled: config.enabled,
+      clientId: config.clientId,
+      clientSecret: "",
+    },
+    hasClientSecret: Boolean(config.clientSecret || process.env.GOOGLE_CLIENT_SECRET),
   });
 }
 
@@ -29,9 +34,21 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = (await req.json()) as Partial<GoogleAuthConfig>;
+    const incomingSecret = String(body.clientSecret || "").trim();
+
+    let existingSecret = "";
+    if (!incomingSecret) {
+      const existingRow = await prisma.setting.findUnique({ where: { key: SETTING_KEY } });
+      if (existingRow) {
+        const parsed = JSON.parse(existingRow.value) as Partial<GoogleAuthConfig>;
+        existingSecret = parsed.clientSecret || "";
+      }
+    }
+
     const updated: GoogleAuthConfig = {
       enabled: Boolean(body.enabled),
       clientId: String(body.clientId || "").trim(),
+      clientSecret: incomingSecret ? encryptSecret(incomingSecret) : existingSecret,
     };
 
     await prisma.setting.upsert({
@@ -49,7 +66,15 @@ export async function PUT(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({ ok: true, config: updated });
+    return NextResponse.json({
+      ok: true,
+      config: {
+        enabled: updated.enabled,
+        clientId: updated.clientId,
+        clientSecret: "",
+      },
+      hasClientSecret: Boolean(updated.clientSecret || process.env.GOOGLE_CLIENT_SECRET),
+    });
   } catch {
     return NextResponse.json({ error: "Failed to save Google Auth config" }, { status: 500 });
   }
