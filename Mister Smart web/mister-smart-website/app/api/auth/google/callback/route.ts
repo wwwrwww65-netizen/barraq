@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { DEFAULT_GOOGLE_AUTH_CONFIG, type GoogleAuthConfig } from "@/lib/google-auth-config";
 import { decryptSecret } from "@/lib/crypto/secret-box";
+import { SESSION_COOKIE_NAME, signSession } from "@/lib/auth/session";
 
 function safeEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -76,8 +77,33 @@ export async function GET(req: NextRequest) {
     const userInfo = (await userRes.json()) as { email?: string };
 
     if (userInfo.email) {
+      const normalizedEmail = userInfo.email.trim().toLowerCase();
+      const existingUser = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        include: { marketerProfile: true },
+      });
+
+      if (existingUser?.marketerProfile) {
+        const token = signSession({
+          userId: existingUser.id,
+          email: existingUser.email,
+          fullName: existingUser.fullName,
+          role: existingUser.role,
+        });
+        const res = NextResponse.redirect(fallbackRedirect.toString());
+        res.cookies.delete("google_oauth_tx");
+        res.cookies.set(SESSION_COOKIE_NAME, token, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: 60 * 60 * 24 * 7,
+        });
+        return res;
+      }
+
       fallbackRedirect.searchParams.set("google_verified", "1");
-      fallbackRedirect.searchParams.set("google_email", userInfo.email);
+      fallbackRedirect.searchParams.set("google_email", normalizedEmail);
     }
   } catch {
     // Graceful redirect

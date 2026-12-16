@@ -72,3 +72,29 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: "تعذر تحديث المقال." }, { status: 500 });
   }
 }
+
+export async function DELETE(request: NextRequest) {
+  const session = await authorized();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const id = request.nextUrl.searchParams.get("id") || "";
+    if (!id) return NextResponse.json({ error: "معرف المقال مطلوب." }, { status: 400 });
+    const deleted = await prisma.article.delete({ where: { id } });
+    revalidatePath("/ar/articles");
+    revalidatePath("/en/articles");
+    revalidatePath(`/ar/articles/${deleted.slug}`);
+    revalidatePath(`/en/articles/${deleted.slug}`);
+    await prisma.auditLog.create({
+      data: {
+        actorId: session.userId === "admin-owner" ? undefined : session.userId,
+        action: "ARTICLE_DELETED",
+        entityType: "Article",
+        entityId: id,
+        details: deleted.slug,
+      },
+    });
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "تعذر حذف المقال." }, { status: 500 });
+  }
+}

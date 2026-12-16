@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { CheckCircle2, LogIn, UserPlus } from "lucide-react";
 import type { MarketerDetails } from "@/components/marketer/MarketerDashboard";
+import { MarketerLandingView } from "@/components/marketer/MarketerLandingView";
 import MarketerLoading from "./loading";
 
 const MarketerDashboard = dynamic(() =>
@@ -27,6 +28,7 @@ function MarketerPageContent() {
     details?: MarketerDetails;
   } | null>(null);
   const [userName, setUserName] = useState("");
+  const [viewMode, setViewMode] = useState<"landing" | "auth">("landing");
   const [authTab, setAuthTab] = useState<"register" | "login">("register");
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [loginError, setLoginError] = useState("");
@@ -44,19 +46,25 @@ function MarketerPageContent() {
   });
   const [googleVerified, setGoogleVerified] = useState(false);
   const [googleNotConfigured, setGoogleNotConfigured] = useState(false);
+  const [legalModal, setLegalModal] = useState<null | "terms" | "privacy">(null);
 
   useEffect(() => {
     const gVerified = searchParams.get("google_verified") === "1";
     const gEmail = searchParams.get("google_email");
     const gMissing = searchParams.get("google_not_configured") === "1";
+    const forceAuth = searchParams.get("auth") === "1";
     if (gVerified && gEmail) {
       setGoogleVerified(true);
       setGoogleNotConfigured(false);
       setForm((prev) => ({ ...prev, email: gEmail }));
       setAuthTab("register");
+      setViewMode("auth");
     } else if (gMissing) {
       setGoogleNotConfigured(true);
       setAuthTab("register");
+      setViewMode("auth");
+    } else if (forceAuth) {
+      setViewMode("auth");
     }
   }, [searchParams]);
 
@@ -82,6 +90,18 @@ function MarketerPageContent() {
         isLinkActive={dashboard.isLinkActive}
         stats={dashboard.stats}
         details={dashboard.details}
+      />
+    );
+  }
+
+  if (viewMode === "landing") {
+    return (
+      <MarketerLandingView
+        locale={locale}
+        onJoinClick={() => {
+          setViewMode("auth");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
       />
     );
   }
@@ -296,16 +316,67 @@ function MarketerPageContent() {
             )}
           </div>
 
-          <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+          <div className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-300">
             <input
+              id="marketer-terms-checkbox"
               type="checkbox"
               required
               checked={form.termsAccepted}
               onChange={(e) => setForm({ ...form, termsAccepted: e.target.checked })}
-              className="h-4 w-4 accent-purple-600"
+              className="h-4 w-4 accent-purple-600 cursor-pointer"
             />
-            <span>{isAr ? "أوافق على شروط برنامج المسوقين وسياسة الخصوصية." : "I agree to the Marketer Program Terms and Privacy Policy."}</span>
-          </label>
+            <span>
+              {isAr ? (
+                <>
+                  <label htmlFor="marketer-terms-checkbox" className="cursor-pointer">
+                    أوافق على{" "}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal("terms")}
+                    className="font-bold text-purple-700 dark:text-cyan-400 underline underline-offset-2 hover:opacity-80"
+                  >
+                    شروط برنامج المسوقين
+                  </button>{" "}
+                  <label htmlFor="marketer-terms-checkbox" className="cursor-pointer">
+                    و
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal("privacy")}
+                    className="font-bold text-purple-700 dark:text-cyan-400 underline underline-offset-2 hover:opacity-80"
+                  >
+                    سياسة الخصوصية
+                  </button>
+                  .
+                </>
+              ) : (
+                <>
+                  <label htmlFor="marketer-terms-checkbox" className="cursor-pointer">
+                    I agree to the{" "}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal("terms")}
+                    className="font-bold text-purple-700 dark:text-cyan-400 underline underline-offset-2 hover:opacity-80"
+                  >
+                    Marketer Program Terms
+                  </button>{" "}
+                  <label htmlFor="marketer-terms-checkbox" className="cursor-pointer">
+                    and{" "}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal("privacy")}
+                    className="font-bold text-purple-700 dark:text-cyan-400 underline underline-offset-2 hover:opacity-80"
+                  >
+                    Privacy Policy
+                  </button>
+                  .
+                </>
+              )}
+            </span>
+          </div>
 
           <button
             type="submit"
@@ -338,6 +409,84 @@ function MarketerPageContent() {
             </p>
           )}
         </form>
+      )}
+
+      {legalModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={() => setLegalModal(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[82vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0B1026] p-6 sm:p-8 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-slate-200 dark:border-white/10 pb-3">
+              <h3 className="text-lg font-extrabold text-slate-950 dark:text-white">
+                {legalModal === "terms"
+                  ? isAr
+                    ? "شروط برنامج المسوقين"
+                    : "Marketer Program Terms"
+                  : isAr
+                    ? "سياسة الخصوصية"
+                    : "Privacy Policy"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                className="rounded-lg px-3 py-1 text-xs font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:opacity-80"
+              >
+                {isAr ? "إغلاق" : "Close"}
+              </button>
+            </div>
+
+            {legalModal === "terms" ? (
+              <div className="space-y-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                {isAr ? (
+                  <>
+                    <p>1. تقديم بيانات تسجيل صحيحة ودقيقة عند إنشاء حساب المسوق.</p>
+                    <p>2. لكل مسوق حساب مستقل ورابط إحالة خاص به.</p>
+                    <p>3. تُحتسب العمولات على العملاء الجدد الذين يتم إسنادهم إلى المسوق وفق آلية الإحالة المعتمدة.</p>
+                    <p>4. تُحتسب شرائح العمولات بناءً على عدد العملاء النشطين المستحقين للعمولة.</p>
+                    <p>5. تتم ترقية النسبة بأثر رجعي على العملاء السابقين النشطين المؤهلين عند بلوغ شريحة أعلى.</p>
+                    <p>6. تصبح العمولات قابلة للسحب بعد مرور ثلاثة أيام من تأكيد دفع الاشتراك والتحقق منه.</p>
+                    <p>7. تتوقف العمولات المستقبلية للعميل عند انتهاء اشتراكه وعدم تجديده، وتستأنف عند التجديد وفق الشروط.</p>
+                    <p>8. يمنع إنشاء حسابات وهمية أو التلاعب بروابط الإحالة أو استخدام أساليب تسويقية مضللة.</p>
+                    <p>9. يلتزم المسوق بالمحافظة على سمعة Mister Smart وعدم تقديم وعود أو معلومات غير معتمدة.</p>
+                    <p>10. تخضع طلبات السحب لسياسات الدفع والتحقق المعتمدة لدى البرنامج.</p>
+                  </>
+                ) : (
+                  <>
+                    <p>1. Provide accurate and truthful registration details.</p>
+                    <p>2. Each marketer maintains an independent account and unique referral link.</p>
+                    <p>3. Commissions apply to eligible new customers attributed via the approved referral flow.</p>
+                    <p>4. Commission tiers are calculated based on active, eligible customers.</p>
+                    <p>5. Tier upgrades apply retroactively to active eligible customers.</p>
+                    <p>6. Commissions become withdrawable 3 days after payment confirmation and verification.</p>
+                    <p>7. Future commissions pause if a customer subscription expires and resume upon renewal.</p>
+                    <p>8. Fake accounts, referral manipulation, or misleading marketing are strictly prohibited.</p>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                {isAr ? (
+                  <>
+                    <p>نحن في Mister Smart نحترم خصوصيتك ونلتزم بحماية بياناتك الشخصية.</p>
+                    <p>• نجمع فقط البيانات اللازمة لتفعيل حسابك كمسوق، توثيق بريدك عبر Google، والتواصل معك بشأن العمولات وطلبات السحب.</p>
+                    <p>• لا نبيع أو نشارك بياناتك الشخصية مع أي أطراف ثالثة لأغراض تسويقية.</p>
+                    <p>• يتم تشفير بيانات الاعتماد الحساسة وحماية الجلسات وفق أعلى معايير الأمان.</p>
+                  </>
+                ) : (
+                  <>
+                    <p>At Mister Smart, we respect your privacy and are committed to protecting your personal data.</p>
+                    <p>• We only collect data required to activate your marketer account, verify your email via Google, and process commissions and payouts.</p>
+                    <p>• We never sell or share your personal data with third parties for marketing purposes.</p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

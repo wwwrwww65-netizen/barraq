@@ -35,6 +35,8 @@ const DownloadManager = dynamic(() => import("@/components/admin/DownloadManager
 const ContactInfoManager = dynamic(() => import("@/components/admin/ContactInfoManager").then((m) => m.ContactInfoManager));
 const PaymentGatewayManager = dynamic(() => import("@/components/admin/PaymentGatewayManager").then((m) => m.PaymentGatewayManager));
 const GoogleAuthManager = dynamic(() => import("@/components/admin/GoogleAuthManager").then((m) => m.GoogleAuthManager));
+const MarketerLandingManager = dynamic(() => import("@/components/admin/MarketerLandingManager").then((m) => m.MarketerLandingManager));
+const PagesManager = dynamic(() => import("@/components/admin/PagesManager").then((m) => m.PagesManager));
 const SeoManager = dynamic(() => import("@/components/admin/SeoManager").then((m) => m.SeoManager));
 const ArticlesManager = dynamic(() => import("@/components/admin/ArticlesManager").then((m) => m.ArticlesManager));
 const GoogleAdsManager = dynamic(() => import("@/components/admin/GoogleAdsManager").then((m) => m.GoogleAdsManager));
@@ -43,7 +45,7 @@ const AdminCreateMarketerForm = dynamic(() =>
   import("@/components/admin/AdminCreateMarketerForm").then((m) => m.AdminCreateMarketerForm)
 );
 
-type TabId = "overview" | "licenses" | "analytics" | "pricing" | "tiers" | "download" | "contactInfo" | "paymentGateway" | "googleAuth" | "seo" | "articles" | "googleAds" | "withdrawals" | "orders" | "marketers" | "support" | "integration" | "audit";
+type TabId = "overview" | "licenses" | "analytics" | "pricing" | "tiers" | "download" | "contactInfo" | "paymentGateway" | "googleAuth" | "marketerLanding" | "pages" | "seo" | "articles" | "googleAds" | "withdrawals" | "orders" | "marketers" | "support" | "integration" | "audit";
 
 interface AdminData {
   kpis: {
@@ -117,6 +119,8 @@ export function AdminDashboardClient({
     { id: "contactInfo", icon: PhoneCall, ar: "بيانات التواصل الرسمية", en: "Contact Channels" },
     { id: "paymentGateway", icon: CreditCard, ar: "بوابة الدفع الإلكتروني", en: "Payment Gateway" },
     { id: "googleAuth", icon: MailCheck, ar: "تفعيل الدخول عبر Google", en: "Google Sign-In" },
+    { id: "marketerLanding", icon: Share2, ar: "صفحة برنامج المسوقين", en: "Marketer Landing Page" },
+    { id: "pages", icon: FileText, ar: "إدارة الصفحات والروابط", en: "Pages & Slugs" },
     { id: "seo", icon: Settings, ar: "الإعدادات والسيو المتكامل", en: "Settings & SEO" },
     { id: "articles", icon: FileText, ar: "إدارة المقالات", en: "Articles" },
     { id: "googleAds", icon: Megaphone, ar: "إعلانات Google Ads", en: "Google Ads" },
@@ -378,6 +382,10 @@ export function AdminDashboardClient({
           {activeTab === "paymentGateway" && <PaymentGatewayManager locale={locale} />}
 
           {activeTab === "googleAuth" && <GoogleAuthManager locale={locale} />}
+
+          {activeTab === "marketerLanding" && <MarketerLandingManager locale={locale} />}
+
+          {activeTab === "pages" && <PagesManager locale={locale} />}
 
           {activeTab === "seo" && <SeoManager locale={locale} />}
 
