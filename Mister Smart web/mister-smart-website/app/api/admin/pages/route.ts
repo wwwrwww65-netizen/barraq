@@ -49,6 +49,8 @@ export async function PUT(req: NextRequest) {
       seoTitleEn: String(p.seoTitleEn || "").trim(),
       seoDescriptionAr: String(p.seoDescriptionAr || "").trim(),
       seoDescriptionEn: String(p.seoDescriptionEn || "").trim(),
+      contentAr: String(p.contentAr || ""),
+      contentEn: String(p.contentEn || ""),
       updatedAt: new Date().toISOString(),
     }));
 

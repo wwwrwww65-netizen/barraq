@@ -68,6 +68,8 @@ export function PagesManager({ locale }: { locale: "ar" | "en" }) {
       seoTitleEn: "",
       seoDescriptionAr: "",
       seoDescriptionEn: "",
+      contentAr: "",
+      contentEn: "",
       updatedAt: new Date().toISOString(),
     });
   }
@@ -261,6 +263,28 @@ export function PagesManager({ locale }: { locale: "ar" | "en" }) {
                 className={inputCls}
                 value={editing.seoDescriptionAr}
                 onChange={(e) => setEditing({ ...editing, seoDescriptionAr: e.target.value })}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-bold text-slate-700 dark:text-slate-200 md:col-span-2">
+              {isAr ? "محتوى الصفحة (عربي)" : "Page Content (Arabic)"}
+              <textarea
+                dir="rtl"
+                rows={7}
+                className={inputCls}
+                value={editing.contentAr ?? ""}
+                onChange={(e) => setEditing({ ...editing, contentAr: e.target.value })}
+                placeholder={isAr ? "اكتب محتوى الصفحة بالعربية..." : "Write Arabic page content..."}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-bold text-slate-700 dark:text-slate-200 md:col-span-2">
+              {isAr ? "محتوى الصفحة (إنجليزي)" : "Page Content (English)"}
+              <textarea
+                dir="ltr"
+                rows={7}
+                className={inputCls}
+                value={editing.contentEn ?? ""}
+                onChange={(e) => setEditing({ ...editing, contentEn: e.target.value })}
+                placeholder="Write English page content..."
               />
             </label>
           </div>

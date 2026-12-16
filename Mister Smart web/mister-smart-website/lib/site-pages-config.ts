@@ -11,6 +11,8 @@ export interface SitePageItem {
   seoTitleEn: string;
   seoDescriptionAr: string;
   seoDescriptionEn: string;
+  contentAr?: string;
+  contentEn?: string;
   updatedAt: string;
 }
 
