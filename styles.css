@@ -1403,13 +1403,12 @@ body:not(.light-theme) .theme-toggle-btn:hover {
         -webkit-overflow-scrolling: touch;
     }
 
-    /* Universal Modal Viewport Protection (never clips on 720px / 768px screens) */
+    /* Universal Modal Viewport Protection (never clips vertically; preserves modal max-width) */
     .modal-content,
     .modal-box,
     .shift-modal-content,
     .order-modal-content,
     .db-migration-box {
-        max-width: calc(100vw - 24px) !important;
         max-height: calc(100vh - 26px) !important;
     }
 
