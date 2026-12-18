@@ -26,7 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <i class="ph-fill ph-medal" style="font-size: 40px; color: #fff !important;"></i>
                     </div>
                     <h2 style="margin-bottom: 10px; font-size: 1.8rem; color: var(--text-primary);">نظام إدارة المطاعم — Mister Smart</h2>
-                    <p style="color: var(--text-muted); font-size: 1rem; margin-bottom: 24px;">الإصدار الحالي: <span dir="ltr">v1.0.39</span></p>
+                    <p style="color: var(--text-muted); font-size: 1rem; margin-bottom: 24px;">الإصدار الحالي: <span id="set-license-app-version" dir="ltr">v—</span></p>
                     <div id="set-license-grace-banner" style="display:none;width:100%;max-width:540px;margin-bottom:18px;padding:12px 16px;border-radius:12px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.45);color:#f59e0b;font-size:.88rem;font-weight:700;text-align:right;"></div>
                     
                     <div style="background: var(--bg-card-hover); padding: 25px; border-radius: 16px; width: 100%; max-width: 540px; border: 1px solid var(--border-light); margin-bottom: 26px; text-align: right;">
@@ -116,6 +116,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const inputExtraDevices = document.getElementById('input-extra-devices');
         
         const elDev = document.getElementById('set-license-device-id');
+        const elAppVersion = document.getElementById('set-license-app-version');
         const elSt = document.getElementById('set-license-status');
         const elServices = document.getElementById('set-license-services');
         const elGraceBanner = document.getElementById('set-license-grace-banner');
@@ -145,6 +146,7 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 const { ipcRenderer } = require('electron');
                 const info = await ipcRenderer.invoke('license-get-info');
+                if (elAppVersion && info && info.appVersion) elAppVersion.textContent = 'v' + info.appVersion;
                 if (elDev) elDev.textContent = info.deviceId || '—';
                 currentDeviceId = info.deviceId;
                 
@@ -1630,6 +1632,18 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('wa_settings', JSON.stringify(waData));
     });
 
+    async function verifyOwnerActionPassword(rawPwd) {
+        const pwd = String(rawPwd || '').trim();
+        if (!pwd) return false;
+        try {
+            const { ipcRenderer } = require('electron');
+            const res = await ipcRenderer.invoke('auth-verify-owner-password', { password: pwd });
+            if (res && res.hasOwnerAccount) return Boolean(res.ok);
+        } catch (_) {}
+        const legacy = (localStorage.getItem('admin_pwd') || '').trim();
+        return Boolean(legacy && pwd === legacy);
+    }
+
     // --- تصفير النظام بالكامل (يظهر للمدير العام فقط) ---
     (function initFactoryReset() {
         const EMPTY_DB = {
@@ -1690,8 +1704,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (btnPwdSubmit) {
             btnPwdSubmit.addEventListener('click', async () => {
                 const pwd = inpPwd.value.trim();
-                const expected = localStorage.getItem('admin_pwd') || '';
-                if (pwd !== expected) {
+                const pwdValid = await verifyOwnerActionPassword(pwd);
+                if (!pwdValid) {
                     alert('كلمة السر غير صحيحة. أدخل نفس كلمة سر حساب المدير العام المستخدمة في شاشة تسجيل الدخول.');
                     return;
                 }
@@ -1720,12 +1734,16 @@ document.addEventListener('DOMContentLoaded', () => {
                         }
                     }
                     const aUser = localStorage.getItem('admin_username');
+                    const aFull = localStorage.getItem('admin_fullname');
                     const aPwd = localStorage.getItem('admin_pwd');
                     window._networkSyncing = true;
                     try {
                         localStorage.clear();
                         if (aUser != null && aUser !== '') {
                             localStorage.setItem('admin_username', aUser);
+                        }
+                        if (aFull != null && aFull !== '') {
+                            localStorage.setItem('admin_fullname', aFull);
                         }
                         if (aPwd != null && aPwd !== '') {
                             localStorage.setItem('admin_pwd', aPwd);
@@ -1782,9 +1800,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (btnSubmit) {
             btnSubmit.addEventListener('click', async () => {
-                const pwd      = inpPwd.value.trim();
-                const expected = localStorage.getItem('admin_pwd') || '';
-                if (pwd !== expected) {
+                const pwd = inpPwd.value.trim();
+                const pwdValid = await verifyOwnerActionPassword(pwd);
+                if (!pwdValid) {
                     alert('كلمة السر غير صحيحة.');
                     return;
                 }

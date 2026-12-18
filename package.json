@@ -1,6 +1,6 @@
 {
     "name": "baraaq",
-    "version": "1.0.40",
+    "version": "1.0.41",
     "main": "main.js",
     "description": "Mister Smart Desktop — نظام نقاط البيع المتكامل للمطاعم",
     "scripts": {

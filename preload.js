@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer: rawIpcRenderer } = require('electron');
 
 const allowedChannels = new Set([
-  'apply-cloud-settings','apply-full-sync','apply-full-sync-wizard','app-reload','auth-employee-login',
+  'apply-cloud-settings','apply-full-sync','apply-full-sync-wizard','app-reload','auth-employee-login','auth-get-owner-meta','auth-verify-owner-password','auth-sync-owner-account','auth-change-owner-password',
   'broadcast-full-sync','broadcast-lan-factory-reset','check-should-announce',
   'cloud-create-employee-invitation','cloud-create-pairing-code','cloud-claim-pairing','cloud-relink-merge-pairing','cloud-download-snapshot','cloud-enroll-device','cloud-import-local-settings','cloud-join-employee','cloud-link-status','cloud-sync-now','cloud-sync-diagnostics','cloud-sync-state-changed','cloud-upload-snapshot','cloud-get-conflicts','cloud-resolve-conflict',
   'db-append-day-closure','db-file-updated','db-get-categories','db-get-delivery-orders',

@@ -772,8 +772,70 @@ function readUI() {
     return data;
 }
 
+function getOwnerAccount() {
+    if (!db || !db.open) return null;
+    try {
+        const row = db.prepare("SELECT value FROM system_data WHERE key = 'owner_account'").get();
+        if (!row || !row.value) return null;
+        const parsed = JSON.parse(row.value);
+        if (!parsed || typeof parsed !== 'object') return null;
+        const username = String(parsed.username || '').trim();
+        const passwordHash = isEmployeePasswordHash(parsed.passwordHash) ? parsed.passwordHash : '';
+        if (!username || !passwordHash) return null;
+        return {
+            username,
+            fullName: String(parsed.fullName || '').trim() || 'المدير العام',
+            passwordHash,
+            updatedAt: Number(parsed.updatedAt) || 0,
+        };
+    } catch (_) {
+        return null;
+    }
+}
+
+function buildOwnerAccountRecord(input) {
+    const src = input && typeof input === 'object' ? input : {};
+    const existing = getOwnerAccount();
+    const username = String(src.username !== undefined ? src.username : (existing ? existing.username : '')).trim().slice(0, 200);
+    const fullName = String(src.fullName !== undefined ? src.fullName : (existing ? existing.fullName : '')).trim().slice(0, 200) || 'المدير العام';
+    let passwordHash = isEmployeePasswordHash(src.passwordHash) ? src.passwordHash : '';
+    if (!passwordHash && typeof src.password === 'string' && src.password.length > 0) {
+        passwordHash = isEmployeePasswordHash(src.password) ? src.password : hashEmployeePassword(src.password);
+    } else if (!passwordHash && existing && existing.passwordHash) {
+        passwordHash = existing.passwordHash;
+    }
+    if (!username || !passwordHash) return null;
+    return {
+        username,
+        fullName,
+        passwordHash,
+        updatedAt: Number(src.updatedAt) || Date.now(),
+    };
+}
+
+function saveOwnerAccount(input) {
+    if (!db || !db.open) return false;
+    const record = buildOwnerAccountRecord(input);
+    if (!record) return false;
+    db.prepare("INSERT OR REPLACE INTO system_data (key, value) VALUES ('owner_account', ?)").run(JSON.stringify(record));
+    return true;
+}
+
+function verifyOwnerPassword(password) {
+    const owner = getOwnerAccount();
+    if (!owner || !owner.passwordHash) return { ok: false, hasOwnerAccount: false };
+    const supplied = typeof password === 'string' ? password : '';
+    if (!supplied) return { ok: false, hasOwnerAccount: true };
+    return { ok: verifyEmployeePassword(supplied, owner.passwordHash), hasOwnerAccount: true };
+}
+
 function normalizeEmployeeCredentialData(data) {
     const normalized = Object.assign({}, data);
+    if (data.owner_account && typeof data.owner_account === 'object' && !Array.isArray(data.owner_account)) {
+        const record = buildOwnerAccountRecord(data.owner_account);
+        if (record) normalized.owner_account = record;
+        else delete normalized.owner_account;
+    }
     if (Array.isArray(data.employees)) {
         let current = [];
         try {
@@ -820,39 +882,76 @@ function migrateEmployeePasswords() {
 }
 
 function authenticateEmployee(username, password) {
+    const cleanUser = String(username || '').trim();
+    const cleanPwd = typeof password === 'string' ? password : '';
+    const owner = getOwnerAccount();
+    const hasOwnerAccount = Boolean(owner && owner.passwordHash);
+    if (hasOwnerAccount && cleanUser === owner.username) {
+        if (cleanPwd && verifyEmployeePassword(cleanPwd, owner.passwordHash)) {
+            return {
+                success: true,
+                hasOwnerAccount: true,
+                employee: {
+                    id: 'owner',
+                    name: owner.fullName || 'المدير العام',
+                    username: owner.username,
+                    role: 'المدير العام',
+                    avatar: 'avatar.svg',
+                    isOwner: true,
+                },
+            };
+        }
+        return { success: false, hasOwnerAccount: true };
+    }
     const snapshot = readFull();
-    const employee = (snapshot.employees || []).find(e => e && e.username === String(username || '').trim() && e.status !== 'end');
-    if (!employee) return { success: false };
-    let ok = verifyEmployeePassword(password, employee.passwordHash);
+    const employee = (snapshot.employees || []).find(e => e && e.username === cleanUser && e.status !== 'end');
+    if (!employee) return { success: false, hasOwnerAccount };
+    let ok = verifyEmployeePassword(cleanPwd, employee.passwordHash);
     if (!ok && typeof employee.password === 'string' && employee.password.length) {
-        const supplied = Buffer.from(String(password));
+        const supplied = Buffer.from(String(cleanPwd));
         const legacy = Buffer.from(employee.password);
         ok = supplied.length === legacy.length && crypto.timingSafeEqual(supplied, legacy);
         if (ok) {
             const updated = snapshot.employees.map(e => e && e.id === employee.id ? Object.assign({}, e, { passwordHash: hashEmployeePassword(employee.password), password: undefined }) : e);
-            if (!writeFull({ employees: updated })) return { success: false, error: 'credential_migration_failed' };
+            if (!writeFull({ employees: updated })) return { success: false, hasOwnerAccount, error: 'credential_migration_failed' };
         }
     }
-    if (!ok) return { success: false };
-    return { success: true, employee: { id: employee.id, name: employee.name, role: employee.role, avatar: employee.avatar || 'avatar.svg' } };
+    if (!ok) return { success: false, hasOwnerAccount };
+    return { success: true, hasOwnerAccount, employee: { id: employee.id, name: employee.name, role: employee.role, avatar: employee.avatar || 'avatar.svg' } };
 }
 
 function getEmployeeJoinChallenge(username) {
+    const cleanUser = String(username || '').trim();
+    const owner = getOwnerAccount();
+    if (owner && owner.username === cleanUser && isEmployeePasswordHash(owner.passwordHash)) {
+        return { employeeId: 'owner', salt: owner.passwordHash.split('$')[2] };
+    }
     migrateEmployeePasswords();
     const snapshot = readFull();
-    const employee = (snapshot.employees || []).find(e => e && e.username === String(username || '').trim() && e.status !== 'end');
+    const employee = (snapshot.employees || []).find(e => e && e.username === cleanUser && e.status !== 'end');
     if (!employee || !isEmployeePasswordHash(employee.passwordHash)) return null;
     return { employeeId: employee.id, salt: employee.passwordHash.split('$')[2] };
 }
 
 function verifyEmployeeJoinProof(username, nonce, deviceId, proofHex) {
+    const cleanUser = String(username || '').trim();
+    const owner = getOwnerAccount();
+    if (owner && owner.username === cleanUser && isEmployeePasswordHash(owner.passwordHash)) {
+        const parts = owner.passwordHash.split('$');
+        const key = Buffer.from(parts[3], 'hex');
+        const expected = crypto.createHmac('sha256', key).update(`${nonce}\n${deviceId}\n${cleanUser}`).digest();
+        let supplied;
+        try { supplied = Buffer.from(String(proofHex || ''), 'hex'); } catch (_) { supplied = Buffer.alloc(0); }
+        const success = supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
+        return success ? { success: true, authKey: key, employee: { id: 'owner', name: owner.fullName || 'المدير العام', role: 'المدير العام', avatar: 'avatar.svg', isOwner: true } } : { success: false };
+    }
     migrateEmployeePasswords();
     const snapshot = readFull();
-    const employee = (snapshot.employees || []).find(e => e && e.username === String(username || '').trim() && e.status !== 'end');
+    const employee = (snapshot.employees || []).find(e => e && e.username === cleanUser && e.status !== 'end');
     if (!employee || !isEmployeePasswordHash(employee.passwordHash)) return { success: false };
     const parts = employee.passwordHash.split('$');
     const key = Buffer.from(parts[3], 'hex');
-    const expected = crypto.createHmac('sha256', key).update(`${nonce}\n${deviceId}\n${String(username || '').trim()}`).digest();
+    const expected = crypto.createHmac('sha256', key).update(`${nonce}\n${deviceId}\n${cleanUser}`).digest();
     let supplied;
     try { supplied = Buffer.from(String(proofHex || ''), 'hex'); } catch (_) { supplied = Buffer.alloc(0); }
     const success = supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
@@ -1120,6 +1219,10 @@ module.exports = {
     readFull,
     readUI,
     writeFull,
+    getOwnerAccount,
+    buildOwnerAccountRecord,
+    saveOwnerAccount,
+    verifyOwnerPassword,
     authenticateEmployee,
     getEmployeeJoinChallenge,
     verifyEmployeeJoinProof,

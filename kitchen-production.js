@@ -21,6 +21,16 @@ function getKitchenPrefs() {
     }
 }
 
+function getCurrentKitchenUserName() {
+    try {
+        const u = JSON.parse(localStorage.getItem('currentUser') || 'null');
+        if (u && typeof u === 'object') {
+            return String(u.displayName || u.name || u.username || '').trim() || 'المطبخ';
+        }
+    } catch (_) {}
+    return 'المطبخ';
+}
+
 function getKitchenSourceWh() {
     const w = getKitchenPrefs().sourceWarehouse;
     if (['main', 'restaurant', 'beverages'].includes(w)) return w;
@@ -265,7 +275,7 @@ window.confirmKitchenReceiveOrder = async function(orderId) {
             unit: order.unit || '',
             notes: `استلام أوامر المخزن - ${order.id}`,
             date: new Date().toISOString(),
-            user: "الشيف المناوب",
+            user: getCurrentKitchenUserName(),
             warehouseQtyBefore: 0, 
             warehouseQtyAfter: 0, 
             sourceWarehouse: order.fromWh
@@ -382,7 +392,7 @@ window.saveKitchenReceive = async function() {
         unit: invItem.unit || '',
         notes: notes,
         date: new Date().toISOString(),
-        user: "الشيف أحمد",
+        user: getCurrentKitchenUserName(),
         warehouseQtyBefore: invItem.qty,
         warehouseQtyAfter: invItem.qty - qty,
         sourceWarehouse: sourceWh
@@ -493,7 +503,7 @@ window.saveKitchenHandover = async function() {
         qty: qty,
         notes: notes,
         date: new Date().toISOString(),
-        user: "مساعد الشيف"
+        user: getCurrentKitchenUserName()
     };
 
     await window.dbUpdate(db => {

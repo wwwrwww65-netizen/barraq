@@ -601,8 +601,7 @@
             if (ownerEmail) localStorage.setItem('owner_email', ownerEmail);
             try { sessionStorage.setItem('__mc_setup_owner_pwd', pwd); } catch (_) {}
 
-            // 2. Save admin password (login.js reads this)
-            localStorage.setItem('admin_pwd', pwd);
+            // 2. Save non-secret admin display metadata (password is stored encrypted in SQLite owner_account)
             localStorage.setItem('admin_username', user);
 
             // 3. Create system_roles (مدير نظام role)
@@ -619,19 +618,7 @@
                 localStorage.setItem('system_roles', JSON.stringify([adminRole]));
             }
 
-            // 4. Create first employee to be able to login
-            const firstEmp = {
-                id: '1',
-                name: full,
-                role: '1', // Matches the admin role above
-                phone: phone,
-                pinCode: pwd // Make the password act as PIN code initially
-            };
-            if (!localStorage.getItem('employees_data')) {
-                localStorage.setItem('employees_data', JSON.stringify([firstEmp]));
-            }
-
-            // 5. Log this setup completion
+            // 4. Log this setup completion (owner account is kept separate from employees list)
             localStorage.setItem('setup_complete', '1');
             localStorage.setItem('setup_admin', user);
             localStorage.setItem('admin_fullname', full);
@@ -645,7 +632,24 @@
                     phone: phone,
                     ownerEmail: ownerEmail,
                 });
-            } catch (_) {}
+                // Store encrypted owner_account in SQLite (syncs to all restaurant devices; hidden from HR staff list)
+                ipcRenderer.invoke('auth-sync-owner-account', {
+                    username: user,
+                    password: pwd.trim(),
+                    fullName: full,
+                }).then((res) => {
+                    if (res && res.success) {
+                        try { localStorage.removeItem('admin_pwd'); } catch (_) {}
+                    } else {
+                        try { localStorage.setItem('admin_pwd', pwd.trim()); } catch (_) {}
+                    }
+                }).catch(() => {
+                    try { localStorage.setItem('admin_pwd', pwd.trim()); } catch (_) {}
+                });
+            } catch (_) {
+                // Non-Electron fallback (e.g. static browser preview)
+                localStorage.setItem('admin_pwd', pwd.trim());
+            }
 
             // Show done screen
             setTimeout(() => {

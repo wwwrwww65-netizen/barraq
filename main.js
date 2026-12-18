@@ -2155,6 +2155,12 @@ function stripEmployeeCredentials(data) {
   }) : rows;
   if (Array.isArray(safe.employees)) safe.employees = scrub(safe.employees);
   if (Array.isArray(safe.system_roles)) safe.system_roles = scrub(safe.system_roles);
+  if (safe.owner_account && typeof safe.owner_account === 'object') {
+    const cleanOwner = { ...safe.owner_account };
+    delete cleanOwner.password;
+    delete cleanOwner.passwordHash;
+    safe.owner_account = cleanOwner;
+  }
   return safe;
 }
 
@@ -2170,6 +2176,11 @@ function sanitizeCloudSnapshot(data) {
       if (key === 'system_roles') delete clean.passwordHash;
       return clean;
     });
+  }
+  if (safe.owner_account && typeof safe.owner_account === 'object') {
+    const cleanOwner = { ...safe.owner_account };
+    delete cleanOwner.password;
+    safe.owner_account = cleanOwner;
   }
   return safe;
 }
@@ -2267,8 +2278,75 @@ function syncCloudLocalSettingsSnapshot(snapshot) {
 
 ipcMain.handle('auth-employee-login', async (event, credentials) => {
   const result = dbAPI.authenticateEmployee(credentials && credentials.username, credentials && credentials.password);
-  if (!result || !result.success) return { success: false };
+  if (!result || !result.success) return { success: false, hasOwnerAccount: Boolean(result && result.hasOwnerAccount) };
   return result;
+});
+
+ipcMain.handle('auth-get-owner-meta', async (event) => {
+  if (!isTrustedMainWindow(event)) return { hasOwnerAccount: false, username: '', fullName: '' };
+  const owner = typeof dbAPI.getOwnerAccount === 'function' ? dbAPI.getOwnerAccount() : null;
+  if (!owner || !owner.username || !owner.passwordHash) {
+    return { hasOwnerAccount: false, username: '', fullName: '' };
+  }
+  return { hasOwnerAccount: true, username: owner.username, fullName: owner.fullName || 'المدير العام' };
+});
+
+ipcMain.handle('auth-verify-owner-password', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { ok: false, hasOwnerAccount: false };
+  const pwd = typeof (data && data.password) === 'string' ? data.password : '';
+  return dbAPI.verifyOwnerPassword(pwd);
+});
+
+ipcMain.handle('auth-sync-owner-account', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  const isHubOrFresh = licenseManager.isThisDeviceHub() ||
+    (!licenseManager.cache.hubDeviceId && !licenseManager.cache.joinedRestaurant);
+  if (!isHubOrFresh) return { success: false, skipped: true };
+  const username = String((data && data.username) || '').trim().slice(0, 200);
+  const password = typeof (data && data.password) === 'string' ? data.password : '';
+  const fullName = String((data && data.fullName) || '').trim().slice(0, 200) || 'المدير العام';
+  if (!username || !password) return { success: false, error: 'missing_credentials' };
+  const existing = dbAPI.getOwnerAccount();
+  if (existing && existing.username && existing.passwordHash) {
+    return { success: true, alreadySynced: true, username: existing.username, fullName: existing.fullName };
+  }
+  const hashedRecord = dbAPI.buildOwnerAccountRecord({ username, fullName, password, updatedAt: Date.now() });
+  if (!hashedRecord) return { success: false, error: 'invalid_owner_account' };
+  const ok = await executeDatabaseMutation(
+    'writeFull',
+    [{ owner_account: hashedRecord }],
+    () => dbAPI.saveOwnerAccount(hashedRecord)
+  );
+  if (!ok) return { success: false, error: 'save_failed' };
+  return { success: true, migrated: true, username: hashedRecord.username, fullName: hashedRecord.fullName };
+});
+
+ipcMain.handle('auth-change-owner-password', async (event, data) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  const currentPassword = typeof (data && data.currentPassword) === 'string' ? data.currentPassword : '';
+  const newPassword = typeof (data && data.newPassword) === 'string' ? data.newPassword.trim() : '';
+  if (!currentPassword || !newPassword) return { success: false, error: 'missing_fields' };
+  if (newPassword.length < 5 || newPassword.length > 200) return { success: false, error: 'weak_password' };
+  const existing = dbAPI.getOwnerAccount();
+  if (!existing || !existing.username || !existing.passwordHash) {
+    return { success: false, error: 'owner_account_not_migrated', hasOwnerAccount: false };
+  }
+  const check = dbAPI.verifyOwnerPassword(currentPassword);
+  if (!check.ok) return { success: false, error: 'invalid_current_password', hasOwnerAccount: true };
+  const updatedRecord = dbAPI.buildOwnerAccountRecord({
+    username: existing.username,
+    fullName: existing.fullName || 'المدير العام',
+    password: newPassword,
+    updatedAt: Date.now(),
+  });
+  if (!updatedRecord) return { success: false, error: 'build_failed' };
+  const ok = await executeDatabaseMutation(
+    'writeFull',
+    [{ owner_account: updatedRecord }],
+    () => dbAPI.saveOwnerAccount(updatedRecord)
+  );
+  if (!ok) return { success: false, error: 'save_failed' };
+  return { success: true, username: updatedRecord.username };
 });
 
 ipcMain.handle('shell-open-external', async (event, rawUrl) => {
@@ -2528,7 +2606,10 @@ ipcMain.handle('db-read-ui', async () => {
 });
 
 ipcMain.handle('db-write-full', async (event, data, opts) => {
-  const success = await executeDatabaseMutation('writeFull', [data], () => dbAPI.writeFull(data));
+  const safeData = (data && typeof data === 'object' && Object.prototype.hasOwnProperty.call(data, 'owner_account'))
+    ? (() => { const copy = { ...data }; delete copy.owner_account; return copy; })()
+    : data;
+  const success = await executeDatabaseMutation('writeFull', [safeData], () => dbAPI.writeFull(safeData));
   const broadcast = !opts || opts.broadcast !== false;
   if (success && broadcast) setImmediate(() => broadcastDBChanged());
   return success;
@@ -3218,9 +3299,9 @@ function setupLicenseIpc() {
     new Promise((resolve) => {
       setImmediate(() => {
         try {
-          resolve(licenseManager.getPublicInfo());
+          resolve({ ...licenseManager.getPublicInfo(), appVersion: app.getVersion() });
         } catch (e) {
-          resolve({ deviceId: '—', status: 'none', statusLabel: '—', canLogin: false, error: e.message });
+          resolve({ deviceId: '—', status: 'none', statusLabel: '—', canLogin: false, appVersion: app.getVersion(), error: e.message });
         }
       });
     })

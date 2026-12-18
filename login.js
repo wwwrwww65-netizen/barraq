@@ -60,22 +60,169 @@ document.addEventListener('DOMContentLoaded', async () => {
         setTimeout(() => { pwdInp.focus(); }, 100);
     }
 
+    const getIpc = () => {
+        try { return require('electron').ipcRenderer; } catch (_) { return null; }
+    };
+
+    const syncLegacyOwnerAccount = async () => {
+        const ipc = getIpc();
+        if (!ipc) return;
+        try {
+            const legacyUser = (localStorage.getItem('admin_username') || '').trim();
+            const legacyPwd = (localStorage.getItem('admin_pwd') || '').trim();
+            const legacyFull = (localStorage.getItem('admin_fullname') || '').trim();
+            if (legacyUser && legacyPwd) {
+                const res = await ipc.invoke('auth-sync-owner-account', {
+                    username: legacyUser,
+                    password: legacyPwd,
+                    fullName: legacyFull || 'المدير العام',
+                });
+                if (res && res.success) {
+                    localStorage.removeItem('admin_pwd');
+                    if (res.username) localStorage.setItem('admin_username', res.username);
+                    if (res.fullName) localStorage.setItem('admin_fullname', res.fullName);
+                }
+            } else {
+                const meta = await ipc.invoke('auth-get-owner-meta');
+                if (meta && meta.hasOwnerAccount) {
+                    if (meta.username) localStorage.setItem('admin_username', meta.username);
+                    if (meta.fullName) localStorage.setItem('admin_fullname', meta.fullName);
+                }
+            }
+        } catch (_) {}
+    };
+
+    const initLoginRelinkCard = async () => {
+        const ipc = getIpc();
+        const card = document.getElementById('login-relink-card');
+        const toggleBtn = document.getElementById('login-relink-toggle');
+        const panel = document.getElementById('login-relink-panel');
+        const codeInp = document.getElementById('login-relink-code');
+        const submitBtn = document.getElementById('login-relink-submit');
+        const resultEl = document.getElementById('login-relink-result');
+        const titleEl = document.getElementById('login-relink-title');
+        const descEl = document.getElementById('login-relink-desc');
+        if (!ipc || !card || !toggleBtn || !panel || !codeInp || !submitBtn || !resultEl) return;
+
+        const setRelinkResult = (kind, text) => {
+            resultEl.className = 'login-relink-result ' + kind;
+            resultEl.textContent = text;
+            resultEl.hidden = false;
+        };
+
+        try {
+            const [status, licInfo] = await Promise.all([
+                ipc.invoke('cloud-link-status').catch(() => null),
+                ipc.invoke('license-get-info').catch(() => null),
+            ]);
+            if (!status) return;
+            const cloudLicensed = !licInfo || !licInfo.services || licInfo.services.cloud !== false;
+            const isSecondary = status.isHub === false;
+            const authBroken = status.online === false && /device_auth_required|401|403|unauthorized/i.test(String(status.error || status.lastError || ''));
+            const needsSafeRelink = cloudLicensed && ((isSecondary && !status.configured) || authBroken);
+            if (!needsSafeRelink) return;
+            if (authBroken && titleEl) {
+                titleEl.textContent = 'تعذر توثيق هذا الجهاز مع السحابة';
+            }
+            card.hidden = false;
+        } catch (_) {
+            return;
+        }
+
+        toggleBtn.addEventListener('click', () => {
+            const nextOpen = panel.hidden;
+            panel.hidden = !nextOpen;
+            toggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+            if (nextOpen) setTimeout(() => codeInp.focus(), 60);
+        });
+
+        codeInp.addEventListener('input', () => {
+            const cleaned = codeInp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+            codeInp.value = cleaned.length > 4 ? cleaned.slice(0, 4) + '-' + cleaned.slice(4) : cleaned;
+        });
+
+        codeInp.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+                submitBtn.click();
+            }
+        });
+
+        submitBtn.addEventListener('click', async () => {
+            const rawCode = codeInp.value.trim().toUpperCase();
+            if (rawCode.replace(/[^A-Z0-9]/g, '').length < 6) {
+                setRelinkResult('error', 'يرجى إدخال رمز ربط صحيح (مثال: XXXX-XXXX).');
+                codeInp.focus();
+                return;
+            }
+            const origSubmitHtml = submitBtn.innerHTML;
+            submitBtn.disabled = true;
+            codeInp.disabled = true;
+            submitBtn.innerHTML = '<i class="ph-bold ph-spinner-gap ph-spin"></i> جارٍ الدمج…';
+            setRelinkResult('info', 'جارٍ أخذ نسخة احتياطية تلقائية ورفع ودمج جميع الفواتير المحلية مع السحابة… يرجى عدم إغلاق التطبيق.');
+            try {
+                const hostname = await ipc.invoke('get-hostname').catch(() => 'POS');
+                const result = await ipc.invoke('cloud-relink-merge-pairing', {
+                    code: rawCode,
+                    deviceName: hostname,
+                });
+                if (!result || result.success !== true) {
+                    const errMap = {
+                        invalid_or_expired_pairing_code: 'رمز الربط غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزاً جديداً من لوحة الإدارة.',
+                        device_limit_reached: 'اكتمل عدد الأجهزة المسموحة في الباقة.',
+                        cloud_not_licensed: 'ميزة السحابة غير مفعلة لهذا المطعم.',
+                        license_inactive: 'ترخيص المطعم غير نشط حالياً.',
+                        too_many_pairing_attempts: 'محاولات كثيرة مؤقتاً. انتظر قليلاً ثم أعد المحاولة.',
+                    };
+                    throw new Error(errMap[result && result.error] || (result && result.error) || 'تعذر إعادة الربط بالسحابة');
+                }
+                for (const [k, v] of Object.entries(result.localSettings || {})) {
+                    try { localStorage.setItem(k, String(v)); } catch (_) {}
+                }
+                await syncLegacyOwnerAccount();
+                const st = result.mergeStats || {};
+                card.classList.add('is-success');
+                panel.hidden = true;
+                toggleBtn.hidden = true;
+                if (titleEl) titleEl.textContent = 'تمت إعادة الربط والدمج بنجاح ✓';
+                if (descEl) descEl.textContent = 'يمكنك الآن تسجيل الدخول بأي حساب تابع للمطعم.';
+                setRelinkResult(
+                    'success',
+                    `المطعم: "${result.restaurantName || 'المطعم'}" · ` +
+                    `فواتير جديدة مرفوعة: ${Number(st.ordersUploaded) || 0} · ` +
+                    `محدّثة: ${Number(st.ordersUpdated) || 0} · ` +
+                    `إقفالات يومية: ${Number(st.closuresUploaded) || 0} · ` +
+                    `سجلات مالية/مخزنية: ${Number(st.financialRecordsUploaded) || 0} · ` +
+                    `الإصدار الموحد #${Number(result.revision) || 0}`
+                );
+                codeInp.value = '';
+            } catch (err) {
+                setRelinkResult('error', `تعذر الدمج (بياناتك المحلية محفوظة بالكامل ولم تُمس): ${err && err.message ? err.message : 'خطأ غير متوقع'}`);
+            } finally {
+                submitBtn.disabled = false;
+                codeInp.disabled = false;
+                submitBtn.innerHTML = origSubmitHtml;
+            }
+        });
+    };
+
     setTimeout(async () => {
         try {
-            const { ipcRenderer } = require('electron');
-            const access = await ipcRenderer.invoke('license-evaluate-access');
+            const ipc = getIpc();
+            if (!ipc) return;
+            const access = await ipc.invoke('license-evaluate-access');
             if (!access.ok) {
                 const lock = access.lock ? '?lock=' + encodeURIComponent(access.lock) : '';
                 window.location.href = 'activation.html' + lock;
+                return;
             }
+            void syncLegacyOwnerAccount();
+            void initLoginRelinkCard();
         } catch (_) {}
     }, 0);
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-
-        const adminUser = localStorage.getItem('admin_username') || '';
-        const adminPwd  = localStorage.getItem('admin_pwd') || '';
 
         const uVal = userInp.value.trim();
         const pVal = pwdInp.value.trim();
@@ -88,24 +235,66 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnSubmit.style.pointerEvents = 'none';
 
         let authenticatedUser = null;
+        let hasSyncedOwner = false;
 
-        if (adminUser && adminPwd && uVal === adminUser && pVal === adminPwd) {
-            authenticatedUser = { username: 'المدير العام System Admin', role: 'المدير العام', avatar: 'avatar.svg' };
-        } else {
-            // Ensure Database Auth for Staff
+        // 1. Primary encrypted SQLite auth (Owner account + all synced restaurant employees)
+        const ipc = getIpc();
+        if (ipc) {
             try {
-                const { ipcRenderer } = require('electron');
-                const auth = await ipcRenderer.invoke('auth-employee-login', { username: uVal, password: pVal });
+                const auth = await ipc.invoke('auth-employee-login', { username: uVal, password: pVal });
+                hasSyncedOwner = Boolean(auth && auth.hasOwnerAccount);
                 if (auth && auth.success && auth.employee) {
-                    authenticatedUser = {
-                        username: auth.employee.name,
-                        role: auth.employee.role,
-                        avatar: auth.employee.avatar || 'avatar.svg',
-                        empId: auth.employee.id
-                    };
+                    if (auth.employee.isOwner || auth.employee.role === 'المدير العام') {
+                        const ownerUsername = auth.employee.username || uVal;
+                        const ownerName = auth.employee.name || 'المدير العام';
+                        localStorage.setItem('admin_username', ownerUsername);
+                        localStorage.setItem('admin_fullname', ownerName);
+                        localStorage.removeItem('admin_pwd');
+                        authenticatedUser = {
+                            username: 'المدير العام System Admin',
+                            loginUsername: ownerUsername,
+                            displayName: ownerName,
+                            role: 'المدير العام',
+                            avatar: 'avatar.svg',
+                            isOwner: true,
+                        };
+                    } else {
+                        authenticatedUser = {
+                            username: auth.employee.name,
+                            role: auth.employee.role,
+                            avatar: auth.employee.avatar || 'avatar.svg',
+                            empId: auth.employee.id,
+                        };
+                    }
                 }
             } catch (err) {
                 console.error('Login DB Error:', err);
+            }
+        }
+
+        // 2. Legacy localStorage fallback ONLY on unmigrated Hub before owner_account is stored
+        if (!authenticatedUser && !hasSyncedOwner) {
+            const adminUser = (localStorage.getItem('admin_username') || '').trim();
+            const adminPwd  = (localStorage.getItem('admin_pwd') || '').trim();
+            if (adminUser && adminPwd && uVal === adminUser && pVal === adminPwd) {
+                if (ipc) {
+                    try {
+                        const mig = await ipc.invoke('auth-sync-owner-account', {
+                            username: adminUser,
+                            password: adminPwd,
+                            fullName: (localStorage.getItem('admin_fullname') || '').trim() || 'المدير العام',
+                        });
+                        if (mig && mig.success) localStorage.removeItem('admin_pwd');
+                    } catch (_) {}
+                }
+                authenticatedUser = {
+                    username: 'المدير العام System Admin',
+                    loginUsername: adminUser,
+                    displayName: (localStorage.getItem('admin_fullname') || '').trim() || 'المدير العام',
+                    role: 'المدير العام',
+                    avatar: 'avatar.svg',
+                    isOwner: true,
+                };
             }
         }
 

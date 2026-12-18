@@ -572,9 +572,13 @@ function renderEmployees() {
     if (empCurrentPage === totalPages) {
         const addCard = document.createElement('div');
         addCard.className = 'staff-card card add-new-staff-card';
+        const emptyHint = db.employees.length === 0
+            ? '<p style="font-size:12.5px;color:var(--text-muted);margin:8px 0 0;line-height:1.6;">لا يوجد موظفون مسجلون حالياً. أضف أول موظف لبدء إدارة الحضور والرواتب وصلاحيات الدخول.</p>'
+            : '';
         addCard.innerHTML = `
             <i class="ph ph-user-plus icon-huge text-pink"></i>
             <h3>تعيين موظف جديد</h3>
+            ${emptyHint}
             <button class="hr-btn-solid bg-pink mt-3" onclick="showView('view-add-employee','nav-new-emp')"><i class="ph ph-plus"></i> إنشاء الملف الآن</button>
         `;
         fragment.appendChild(addCard);
@@ -1330,6 +1334,24 @@ document.getElementById('form-new-emp')?.addEventListener('submit', async (e) =>
         const createCloudInvite = document.getElementById('ne-cloud-invite')?.checked === true;
         if (createCloudInvite && (!empData.username || !empData.password)) {
             throw new Error('لإنشاء دعوة سحابية، أدخل اسم المستخدم وكلمة المرور للموظف أولاً.');
+        }
+
+        if (empData.username) {
+            let reservedOwnerUser = (localStorage.getItem('admin_username') || '').trim();
+            try {
+                const { ipcRenderer } = require('electron');
+                const meta = await ipcRenderer.invoke('auth-get-owner-meta');
+                if (meta && meta.hasOwnerAccount && meta.username) reservedOwnerUser = String(meta.username).trim();
+            } catch (_) {}
+            if (reservedOwnerUser && empData.username === reservedOwnerUser) {
+                throw new Error('اسم المستخدم هذا محجوز لحساب المدير العام (المالك). اختر اسم مستخدم آخر للموظف.');
+            }
+            const dupEmp = db.employees.find(
+                (row) => row && row.id !== editId && row.username && String(row.username).trim() === empData.username
+            );
+            if (dupEmp) {
+                throw new Error(`اسم المستخدم "${empData.username}" مستخدم بالفعل لموظف آخر (${dupEmp.name || dupEmp.id}).`);
+            }
         }
 
         if (editId) {
@@ -2263,13 +2285,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await checkAndRunAutoCycleReset();
     if (syncEmployeeLoansFromHistory()) await persistDb();
 
-    if (db.employees.length === 0) {
-        db.employees = [
-            { id: 'EMP-001', name: 'أحمد الكاشير', role: 'كاشير', nationality: 'يمني', phone: '0551234567', iqama: '2100001111', expiry: '2026-08-14', salary: 4500, loans: 200, status: 'active', startDate: '2024-01-15', notes: '', avatar: '' },
-            { id: 'EMP-002', name: 'محمد علي صالح', role: 'مطبخ', nationality: 'مصري', phone: '0501112223', iqama: '2200002222', expiry: '2027-01-02', salary: 5200, loans: 0, status: 'active', startDate: '2023-06-10', notes: 'شيف رئيسي' }
-        ];
-        await persistDb();
-    }
+    // القائمة تبدأ فارغة للمطاعم الجديدة (لا نزرع موظفين وهميين، ولا نحذف بيانات المطاعم الحالية)
 
     document.getElementById('btn-save-cycle-start')?.addEventListener('click', async () => {
         ensurePayrollCycleConfig();

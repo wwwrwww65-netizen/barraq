@@ -78,6 +78,33 @@
             </button>
         </form>
 
+        <div class="login-relink-card" id="login-relink-card" hidden>
+            <div class="login-relink-head">
+                <span class="login-relink-dot" aria-hidden="true"></span>
+                <div class="login-relink-copy">
+                    <strong id="login-relink-title">انقطع الربط السحابي — الفواتير محفوظة محلياً</strong>
+                    <span id="login-relink-desc">أعد ربط الجهاز وادمج فواتيره بأمان عبر رمز الربط المؤقت من لوحة الإدارة أو الجهاز الرئيسي دون الحاجة لصلاحية الإعدادات.</span>
+                </div>
+            </div>
+            <button type="button" class="login-relink-toggle" id="login-relink-toggle" aria-expanded="false">
+                <i class="ph-bold ph-link"></i>
+                <span>إعادة ربط ودمج البيانات برمز الربط</span>
+                <i class="ph-bold ph-caret-down login-relink-caret"></i>
+            </button>
+            <div class="login-relink-panel" id="login-relink-panel" hidden>
+                <div class="login-relink-row">
+                    <input type="text" id="login-relink-code" class="login-relink-input" dir="ltr" placeholder="XXXX-XXXX" maxlength="12" autocomplete="off" spellcheck="false" inputmode="text" aria-label="رمز ربط الجهاز">
+                    <button type="button" id="login-relink-submit" class="login-relink-submit">
+                        <i class="ph-bold ph-shield-check"></i> ربط ودمج بأمان
+                    </button>
+                </div>
+                <p class="login-relink-note">
+                    <i class="ph ph-lock-simple"></i> تُحفظ نسخة احتياطية تلقائياً قبل الدمج ولن تُحذف أي فاتورة محلية.
+                </p>
+            </div>
+            <div class="login-relink-result" id="login-relink-result" role="status" aria-live="polite" hidden></div>
+        </div>
+
         <div class="login-footer">
             جميع الحقوق محفوظة &copy; 2026 - نظام Mister Smart POS
         </div>

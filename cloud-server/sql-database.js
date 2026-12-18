@@ -819,6 +819,32 @@ function readUI() {
 
 function normalizeEmployeeCredentialData(data) {
     const normalized = Object.assign({}, data);
+    if (data.owner_account && typeof data.owner_account === 'object' && !Array.isArray(data.owner_account)) {
+        let existingOwner = null;
+        try {
+            const row = db.prepare("SELECT value FROM system_data WHERE key = 'owner_account'").get();
+            existingOwner = row ? JSON.parse(row.value) : null;
+        } catch (_) {}
+        const src = data.owner_account;
+        const username = String(src.username !== undefined ? src.username : (existingOwner ? existingOwner.username : '')).trim().slice(0, 200);
+        const fullName = String(src.fullName !== undefined ? src.fullName : (existingOwner ? existingOwner.fullName : '')).trim().slice(0, 200) || 'المدير العام';
+        let passwordHash = isEmployeePasswordHash(src.passwordHash) ? src.passwordHash : '';
+        if (!passwordHash && typeof src.password === 'string' && src.password.length > 0) {
+            passwordHash = isEmployeePasswordHash(src.password) ? src.password : hashEmployeePassword(src.password);
+        } else if (!passwordHash && existingOwner && isEmployeePasswordHash(existingOwner.passwordHash)) {
+            passwordHash = existingOwner.passwordHash;
+        }
+        if (username && passwordHash) {
+            normalized.owner_account = {
+                username,
+                fullName,
+                passwordHash,
+                updatedAt: Number(src.updatedAt) || (existingOwner && Number(existingOwner.updatedAt)) || Date.now(),
+            };
+        } else {
+            delete normalized.owner_account;
+        }
+    }
     if (Array.isArray(data.employees)) {
         let current = [];
         try {

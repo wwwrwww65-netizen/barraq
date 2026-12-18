@@ -897,7 +897,17 @@ function writeTenantSettings(id, settings) {
 function writeTenantFull(data, options) {
   const current = readTenantFull();
   const employeeHashes = new Map((Array.isArray(current.employees) ? current.employees : []).filter((x) => x && x.id && x.passwordHash).map((x) => [String(x.id), x.passwordHash]));
+  const currentOwnerHash = current && current.owner_account && typeof current.owner_account.passwordHash === 'string'
+    ? current.owner_account.passwordHash
+    : '';
   const copy = JSON.parse(JSON.stringify(data));
+  if (copy.owner_account && typeof copy.owner_account === 'object' && !Array.isArray(copy.owner_account)) {
+    const cleanOwner = { ...copy.owner_account };
+    if (!cleanOwner.passwordHash && !cleanOwner.password && currentOwnerHash) {
+      cleanOwner.passwordHash = currentOwnerHash;
+    }
+    copy.owner_account = cleanOwner;
+  }
   for (const key of ['employees', 'system_roles']) {
     if (!Array.isArray(copy[key])) continue;
     copy[key] = copy[key].map((row) => {

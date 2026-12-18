@@ -639,7 +639,8 @@
         });
 
         // Save password
-        document.getElementById('btn-save-pwd').addEventListener('click', () => {
+        const btnSavePwd = document.getElementById('btn-save-pwd');
+        btnSavePwd.addEventListener('click', async () => {
             const errBox = document.getElementById('pwd-error');
             const succBox = document.getElementById('pwd-success');
             errBox.style.display = 'none';
@@ -650,29 +651,68 @@
             const cof = document.getElementById('new-pwd-conf').value.trim();
 
             function showErr(msg) {
-                errBox.innerHTML = '<i class="ph ph-warning-circle"></i> ' + msg;
+                errBox.textContent = msg;
                 errBox.style.display = 'block';
             }
 
-            if (!cv || !nv || !cof) return showErr('الرجاء تعبئة جميع الحقول!');
+            const isOwnerSession = Boolean(cUser && (cUser.isOwner === true || cUser.role === 'المدير العام'));
+            if (!isOwnerSession) {
+                return showErr('تغيير كلمة مرور حسابات الموظفين يتم عبر المدير العام من شاشة الموظفين.');
+            }
 
-            const truePwd = localStorage.getItem('admin_pwd') || '';
-            if (cv !== truePwd) return showErr('كلمة المرور الحالية غير صحيحة.');
+            if (!cv || !nv || !cof) return showErr('الرجاء تعبئة جميع الحقول!');
             if (nv !== cof) return showErr('كلمة المرور الجديدة غير متطابقة.');
             if (nv.length < 5) return showErr('كلمة المرور قصيرة جداً. يجب 5 رموز على الأقل.');
 
-            localStorage.setItem('admin_pwd', nv);
+            let ipc = null;
+            try { ipc = require('electron').ipcRenderer; } catch (_) {}
 
-            // Credentials are not copied into the renderer-side role cache.
+            btnSavePwd.disabled = true;
+            try {
+                if (ipc) {
+                    const res = await ipc.invoke('auth-change-owner-password', { currentPassword: cv, newPassword: nv });
+                    if (res && res.success) {
+                        localStorage.removeItem('admin_pwd');
+                    } else if (res && res.error === 'owner_account_not_migrated') {
+                        const truePwd = (localStorage.getItem('admin_pwd') || '').trim();
+                        const adminUser = (localStorage.getItem('admin_username') || '').trim();
+                        if (!truePwd || cv !== truePwd) return showErr('كلمة المرور الحالية غير صحيحة.');
+                        if (adminUser) {
+                            const mig = await ipc.invoke('auth-sync-owner-account', {
+                                username: adminUser,
+                                password: nv,
+                                fullName: (localStorage.getItem('admin_fullname') || '').trim() || 'المدير العام',
+                            });
+                            if (mig && mig.success) localStorage.removeItem('admin_pwd');
+                            else localStorage.setItem('admin_pwd', nv);
+                        } else {
+                            localStorage.setItem('admin_pwd', nv);
+                        }
+                    } else if (res && res.error === 'invalid_current_password') {
+                        return showErr('كلمة المرور الحالية غير صحيحة.');
+                    } else {
+                        return showErr('تعذر تحديث كلمة المرور. يرجى المحاولة مرة أخرى.');
+                    }
+                } else {
+                    const truePwd = (localStorage.getItem('admin_pwd') || '').trim();
+                    if (!truePwd || cv !== truePwd) return showErr('كلمة المرور الحالية غير صحيحة.');
+                    localStorage.setItem('admin_pwd', nv);
+                }
 
-            document.getElementById('cur-pwd').value = '';
-            newPInput.value = '';
-            document.getElementById('new-pwd-conf').value = '';
-            strengthFill.style.width = '0%';
-            strengthLabel.textContent = '';
+                document.getElementById('cur-pwd').value = '';
+                newPInput.value = '';
+                document.getElementById('new-pwd-conf').value = '';
+                strengthFill.style.width = '0%';
+                strengthLabel.textContent = '';
 
-            succBox.style.display = 'block';
-            setTimeout(() => { succBox.style.display = 'none'; }, 5000);
+                succBox.textContent = 'تم تحديث كلمة المرور ومزامنتها بأمان مع جميع أجهزة المطعم بنجاح!';
+                succBox.style.display = 'block';
+                setTimeout(() => { succBox.style.display = 'none'; }, 5000);
+            } catch (_) {
+                showErr('حدث خطأ غير متوقع أثناء تحديث كلمة المرور.');
+            } finally {
+                btnSavePwd.disabled = false;
+            }
         });
     });
     </script>

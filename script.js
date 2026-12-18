@@ -1384,8 +1384,11 @@ window.syncGlobalSettings = function() {
         const knownUsers = [];
 
         // 1. المدير الرئيسي
-        const adminUser = localStorage.getItem('admin_username') || '';
-        knownUsers.push({ username: adminUser, display: 'المدير العام System Admin', role: 'المدير العام' });
+        const adminUser = (localStorage.getItem('admin_username') || '').trim();
+        const adminFull = (localStorage.getItem('admin_fullname') || '').trim();
+        if (adminUser) {
+            knownUsers.push({ username: adminUser, display: adminFull || 'المدير العام System Admin', role: 'المدير العام' });
+        }
 
         // 2. الموظفون من system_roles
         try {
@@ -1410,9 +1413,13 @@ window.syncGlobalSettings = function() {
 
         // فلتر: استبعاد المستخدم الحالي
         const currentUsername = currentUser?.username || '';
+        const currentLoginUser = currentUser?.loginUsername || '';
+        const isCurrentOwner = Boolean(currentUser && (currentUser.isOwner === true || currentUser.role === 'المدير العام'));
         const others = knownUsers.filter(u =>
             u.username !== currentUsername &&
-            u.display  !== currentUsername
+            u.username !== currentLoginUser &&
+            u.display  !== currentUsername &&
+            !(isCurrentOwner && adminUser && u.username === adminUser)
         );
 
         if (others.length === 0) return; // لا يوجد مستخدمون آخرون
@@ -1481,6 +1488,35 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     try {
         const { ipcRenderer } = require('electron');
+
+        // ترحيل صامت لحساب المدير العام القديم من localStorage إلى SQLite المشفّر (مرة واحدة بالجلسة)
+        const isSetupPage = window.location.pathname.includes('setup.html');
+        if (!isSetupPage && !sessionStorage.getItem('__mc_owner_meta_synced')) {
+            sessionStorage.setItem('__mc_owner_meta_synced', '1');
+            const legUser = (localStorage.getItem('admin_username') || '').trim();
+            const legPwd = (localStorage.getItem('admin_pwd') || '').trim();
+            const legFull = (localStorage.getItem('admin_fullname') || '').trim();
+            if (legUser && legPwd) {
+                ipcRenderer.invoke('auth-sync-owner-account', {
+                    username: legUser,
+                    password: legPwd,
+                    fullName: legFull || 'المدير العام',
+                }).then((res) => {
+                    if (res && res.success) {
+                        localStorage.removeItem('admin_pwd');
+                        if (res.username) localStorage.setItem('admin_username', res.username);
+                        if (res.fullName) localStorage.setItem('admin_fullname', res.fullName);
+                    }
+                }).catch(() => {});
+            } else {
+                ipcRenderer.invoke('auth-get-owner-meta').then((meta) => {
+                    if (meta && meta.hasOwnerAccount) {
+                        if (meta.username) localStorage.setItem('admin_username', meta.username);
+                        if (meta.fullName) localStorage.setItem('admin_fullname', meta.fullName);
+                    }
+                }).catch(() => {});
+            }
+        }
 
         if (isLoginPage && isNewDevice) {
             // ║ Show visual sync wizard for first-time setup ║
