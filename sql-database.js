@@ -82,6 +82,24 @@ function initDb(dbPath) {
         );
     `);
 
+    // Migrate legacy sync_outbox table if required columns are missing
+    try {
+        const outboxCols = db.prepare('PRAGMA table_info(sync_outbox)').all().map(c => c.name);
+        const requiredOutboxCols = ['operation_id', 'created_at', 'operation', 'payload', 'state'];
+        if (requiredOutboxCols.some(col => !outboxCols.includes(col))) {
+            db.exec(`
+                DROP TABLE IF EXISTS sync_outbox;
+                CREATE TABLE sync_outbox (
+                    operation_id TEXT PRIMARY KEY,
+                    created_at INTEGER NOT NULL,
+                    operation TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    state TEXT NOT NULL DEFAULT 'pending'
+                );
+            `);
+        }
+    } catch (_) {}
+
     // Create indexes for performance
     db.exec(`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_sku_wh ON inventory(sku, warehouseId) WHERE sku IS NOT NULL;

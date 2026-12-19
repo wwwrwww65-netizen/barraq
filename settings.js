@@ -2027,4 +2027,209 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // --- تصدير واستيراد المنتجات والمنيو (الفئات + المنتجات + الصور + الأسعار) ---
+    (function initProductsExportImport() {
+        const btnExport = document.getElementById('btn-export-products');
+        const btnImport = document.getElementById('btn-import-products');
+        const fileInput = document.getElementById('input-import-products-file');
+        const statusEl  = document.getElementById('products-transfer-status');
+        if (!btnExport || !btnImport || !fileInput) return;
+
+        function setStatus(msg, isError) {
+            if (!statusEl) return;
+            statusEl.style.display = 'block';
+            statusEl.textContent = msg;
+            statusEl.style.background = isError ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)';
+            statusEl.style.border = isError ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid rgba(16, 185, 129, 0.35)';
+            statusEl.style.color = isError ? '#f87171' : '#34d399';
+        }
+
+        function mergeById(existingList, incomingList, prefix) {
+            const result = Array.isArray(existingList) ? existingList.slice() : [];
+            const indexById = new Map();
+            result.forEach((item, idx) => {
+                if (item && item.id) indexById.set(String(item.id), idx);
+            });
+            incomingList.forEach((rawItem, idx) => {
+                if (!rawItem || typeof rawItem !== 'object') return;
+                const item = Object.assign({}, rawItem);
+                if (!item.id) item.id = `${prefix}_${Date.now()}_${idx}`;
+                const key = String(item.id);
+                if (indexById.has(key)) {
+                    result[indexById.get(key)] = item;
+                } else {
+                    indexById.set(key, result.length);
+                    result.push(item);
+                }
+            });
+            return result;
+        }
+
+        btnExport.addEventListener('click', async () => {
+            const prevHtml = btnExport.innerHTML;
+            btnExport.disabled = true;
+            btnExport.innerHTML = '<i class="ph ph-spinner-gap ph-spin"></i> جاري التصدير...';
+            try {
+                let products = [];
+                let categories = [];
+
+                try {
+                    const { ipcRenderer } = require('electron');
+                    const dbProds = await ipcRenderer.invoke('db-get-products');
+                    const dbCats  = await ipcRenderer.invoke('db-get-categories');
+                    if (Array.isArray(dbProds)) products = dbProds;
+                    if (Array.isArray(dbCats))  categories = dbCats;
+                } catch (_) {
+                    if (typeof window.dbRead === 'function') {
+                        const fullDb = await window.dbRead();
+                        if (fullDb && Array.isArray(fullDb.products)) products = fullDb.products;
+                        if (fullDb && Array.isArray(fullDb.categories)) categories = fullDb.categories;
+                    }
+                }
+
+                if (products.length === 0) {
+                    try {
+                        const lsProds = JSON.parse(localStorage.getItem('pos_products') || '[]');
+                        if (Array.isArray(lsProds)) products = lsProds;
+                    } catch (_) {}
+                }
+                if (categories.length === 0) {
+                    try {
+                        const lsCats = JSON.parse(localStorage.getItem('pos_categories') || '[]');
+                        if (Array.isArray(lsCats)) categories = lsCats;
+                    } catch (_) {}
+                }
+
+                if (products.length === 0 && categories.length === 0) {
+                    setStatus('لا توجد منتجات أو فئات لتصديرها حالياً.', true);
+                    return;
+                }
+
+                const payload = {
+                    format: 'mister-smart-products-export',
+                    version: 1,
+                    exportedAt: new Date().toISOString(),
+                    categoriesCount: categories.length,
+                    productsCount: products.length,
+                    categories: categories,
+                    products: products
+                };
+
+                const jsonStr = JSON.stringify(payload, null, 2);
+                const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const dateTag = new Date().toISOString().slice(0, 10);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `mister-smart-menu-${dateTag}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+                setStatus(`✅ تم تصدير ${products.length} منتج و ${categories.length} فئة بنجاح (مع الصور والأسعار).`, false);
+            } catch (err) {
+                console.error('Export products failed:', err);
+                setStatus('حدث خطأ أثناء التصدير: ' + (err && err.message ? err.message : String(err)), true);
+            } finally {
+                btnExport.disabled = false;
+                btnExport.innerHTML = prevHtml;
+            }
+        });
+
+        btnImport.addEventListener('click', () => {
+            fileInput.value = '';
+            fileInput.click();
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+
+            const prevHtml = btnImport.innerHTML;
+            btnImport.disabled = true;
+            btnImport.innerHTML = '<i class="ph ph-spinner-gap ph-spin"></i> جاري الاستيراد...';
+
+            const reader = new FileReader();
+            reader.onload = async (ev) => {
+                try {
+                    const parsed = JSON.parse(String(ev.target.result || ''));
+                    if (!parsed || typeof parsed !== 'object') {
+                        throw new Error('صيغة الملف غير صالحة.');
+                    }
+
+                    const incomingProducts = Array.isArray(parsed.products) ? parsed.products : [];
+                    const incomingCategories = Array.isArray(parsed.categories) ? parsed.categories : [];
+
+                    if (incomingProducts.length === 0 && incomingCategories.length === 0) {
+                        setStatus('الملف لا يحتوي على أي منتجات أو فئات صالحة للاستيراد.', true);
+                        return;
+                    }
+
+                    const confirmed = confirm(
+                        `تم العثور في الملف على:\n` +
+                        `• ${incomingCategories.length} فئة\n` +
+                        `• ${incomingProducts.length} منتج (مع صورها وأسعارها)\n\n` +
+                        `هل تريد استيرادها إلى هذا المطعم الآن؟`
+                    );
+                    if (!confirmed) {
+                        setStatus('تم إلغاء عملية الاستيراد.', false);
+                        return;
+                    }
+
+                    let savedOk = false;
+                    let finalCategories = incomingCategories;
+                    let finalProducts = incomingProducts;
+
+                    if (typeof window.dbRead === 'function' && typeof window.dbWrite === 'function') {
+                        const currentDb = (await window.dbRead()) || {};
+                        finalCategories = mergeById(currentDb.categories, incomingCategories, 'CAT');
+                        finalProducts   = mergeById(currentDb.products, incomingProducts, 'ITM');
+                        const updatedDb = Object.assign({}, currentDb, {
+                            categories: finalCategories,
+                            products: finalProducts
+                        });
+                        const ok = await window.dbWrite(updatedDb);
+                        if (!ok) throw new Error('فشل حفظ البيانات في قاعدة البيانات المحلية.');
+                        savedOk = true;
+                    } else {
+                        const { ipcRenderer } = require('electron');
+                        for (const cat of incomingCategories) {
+                            await ipcRenderer.invoke('db-save-category', cat);
+                        }
+                        for (const prod of incomingProducts) {
+                            await ipcRenderer.invoke('db-save-product', prod);
+                        }
+                        savedOk = true;
+                    }
+
+                    if (savedOk) {
+                        try {
+                            localStorage.setItem('pos_categories', JSON.stringify(finalCategories));
+                            localStorage.setItem('pos_products', JSON.stringify(finalProducts));
+                        } catch (_) {}
+
+                        const msg = `✅ تم استيراد ${incomingProducts.length} منتج و ${incomingCategories.length} فئة بنجاح!`;
+                        setStatus(msg, false);
+                        alert(msg + '\nيمكنك الآن فتح شاشة المنيو أو الكاشير لمشاهدة المنتجات.');
+                    }
+                } catch (err) {
+                    console.error('Import products failed:', err);
+                    setStatus('فشل استيراد الملف: ' + (err && err.message ? err.message : String(err)), true);
+                } finally {
+                    btnImport.disabled = false;
+                    btnImport.innerHTML = prevHtml;
+                    fileInput.value = '';
+                }
+            };
+            reader.onerror = () => {
+                setStatus('تعذر قراءة الملف المحدد.', true);
+                btnImport.disabled = false;
+                btnImport.innerHTML = prevHtml;
+                fileInput.value = '';
+            };
+            reader.readAsText(file, 'UTF-8');
+        });
+    })();
+
 });

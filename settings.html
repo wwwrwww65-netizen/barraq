@@ -700,6 +700,30 @@
                                     </div>
                                 </div>
 
+                                <!-- بطاقة تصدير واستيراد المنتجات والمنيو (المنتجات + الفئات + الصور + الأسعار) -->
+                                <div class="settings-card" style="grid-column: 1 / -1;">
+                                    <div class="sc-header">
+                                        <i class="ph-fill ph-package" style="color: #8b5cf6;"></i>
+                                        <h3>تصدير واستيراد المنتجات والمنيو</h3>
+                                    </div>
+                                    <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 16px;">
+                                        انقل جميع المنتجات والأصناف والفئات والأسعار والصور إلى أي جهاز أو مطعم جديد عبر ملف JSON واحد، دون نقل الفواتير أو إعدادات المطعم القديم.
+                                    </p>
+                                    <div class="form-group" style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
+                                        <button type="button" class="btn btn-primary" id="btn-export-products"
+                                            style="background: #8b5cf6; border: none; display: inline-flex; align-items: center; gap: 8px;">
+                                            <i class="ph-fill ph-export"></i> تصدير المنتجات والمنيو
+                                        </button>
+                                        <button type="button" class="btn btn-primary" id="btn-import-products"
+                                            style="background: #0ea5e9; border: none; display: inline-flex; align-items: center; gap: 8px;">
+                                            <i class="ph-fill ph-download-simple"></i> استيراد المنتجات والمنيو
+                                        </button>
+                                        <input type="file" id="input-import-products-file" accept=".json,application/json" style="display:none;">
+                                    </div>
+                                    <p id="products-transfer-status"
+                                        style="display:none; margin-top: 10px; font-size: 0.85rem; padding: 10px 12px; border-radius: 8px;"></p>
+                                </div>
+
                                 <!-- بطاقة المساعدة في جلب ونسخ قاعدة البيانات من النظام السابق -->
                                 <div id="backup-migration-help-card" class="settings-card"
                                     style="grid-column: 1 / -1; background: rgba(37, 211, 102, 0.07); border: 1px solid rgba(37, 211, 102, 0.35);">

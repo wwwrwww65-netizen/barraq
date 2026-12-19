@@ -314,9 +314,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             pwdInp.focus();
 
             const box = document.querySelector('.login-box');
-            box.style.animation = 'none';
-            setTimeout(() => { box.style.animation = 'slideUpFade 0.4s reverse forwards'; }, 10);
-            setTimeout(() => { box.style.animation = 'slideUpFade 0.4s forwards'; }, 400);
+            if (box) {
+                box.style.opacity = '1';
+                box.style.animation = 'none';
+            }
         }
     });
 
