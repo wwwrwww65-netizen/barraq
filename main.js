@@ -579,12 +579,193 @@ function scheduleSilentPrint(html, printerName) {
   });
 }
 
+let lastDiscoveredHubIp = '';
+let cloudRevokedByAdmin = false;
+let lastAutoEnrollAttemptAt = 0;
+let autoEnrollInProgress = false;
+const lanSeenNonces = new Map();
+
+function durableWriteJsonSync(targetPath, jsonText) {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const buf = Buffer.from(jsonText, 'utf8');
+  const temp = `${targetPath}.tmp.${process.pid}`;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const fd = fs.openSync(temp, 'w', 0o600);
+      try {
+        let written = 0;
+        while (written < buf.length) {
+          written += fs.writeSync(fd, buf, written, buf.length - written);
+        }
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(temp, targetPath);
+      return;
+    } catch (e) {
+      lastErr = e;
+      try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch (_) {}
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(e && e.code)) throw e;
+      const until = Date.now() + 20 * (attempt + 1);
+      while (Date.now() < until) {}
+    }
+  }
+  throw lastErr || new Error('durable_write_failed');
+}
+
+function getLanLinkPaths() {
+  const dir = app.getPath('userData');
+  return {
+    primary: path.join(dir, 'lan-link.json'),
+    backup: path.join(dir, 'lan-link.json.bak'),
+  };
+}
+
+function loadLanLink() {
+  const { primary, backup } = getLanLinkPaths();
+  const tryRead = (p) => {
+    try {
+      if (!fs.existsSync(p)) return null;
+      const raw = fs.readFileSync(p, 'utf8').replace(/\u0000+$/g, '').trim();
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (_) { return null; }
+  };
+  const decryptKey = (b64) => {
+    if (!b64 || typeof b64 !== 'string') return '';
+    try {
+      if (!safeStorage || !safeStorage.isEncryptionAvailable()) return '';
+      return safeStorage.decryptString(Buffer.from(b64, 'base64'));
+    } catch (_) { return ''; }
+  };
+  const pObj = tryRead(primary);
+  const bObj = pObj ? null : tryRead(backup);
+  for (const cand of [pObj, bObj]) {
+    if (!cand) continue;
+    const lanKey = decryptKey(cand.secret);
+    if (lanKey && /^[0-9a-f]{64}$/i.test(lanKey)) {
+      const result = {
+        lanKey,
+        hubDeviceId: String(cand.hubDeviceId || '').trim(),
+        hubIp: normalizeLanIp(cand.hubIp || ''),
+        updatedAt: Number(cand.updatedAt) || 0,
+      };
+      if (!pObj && bObj) {
+        try { saveLanLink(result); } catch (_) {}
+      }
+      return result;
+    }
+  }
+  return { lanKey: '', hubDeviceId: '', hubIp: '', updatedAt: 0 };
+}
+
+function saveLanLink(patch) {
+  const existing = loadLanLink();
+  const lanKey = String((patch && patch.lanKey) || existing.lanKey || '').trim();
+  if (!lanKey || !/^[0-9a-f]{64}$/i.test(lanKey)) return false;
+  if (!safeStorage || !safeStorage.isEncryptionAvailable()) return false;
+  const record = {
+    secret: safeStorage.encryptString(lanKey).toString('base64'),
+    hubDeviceId: String((patch && patch.hubDeviceId) !== undefined ? patch.hubDeviceId : existing.hubDeviceId || '').trim(),
+    hubIp: normalizeLanIp((patch && patch.hubIp) !== undefined ? patch.hubIp : existing.hubIp || ''),
+    updatedAt: Date.now(),
+  };
+  const json = JSON.stringify(record);
+  const { primary, backup } = getLanLinkPaths();
+  durableWriteJsonSync(primary, json);
+  try { durableWriteJsonSync(backup, json); } catch (_) {}
+  return true;
+}
+
+function getOrCreateHubLanKey() {
+  const current = loadLanLink();
+  if (current.lanKey) return current.lanKey;
+  const fresh = crypto.randomBytes(32).toString('hex');
+  try {
+    saveLanLink({ lanKey: fresh, hubDeviceId: licenseManager.getDeviceId(), hubIp: getLocalIP() });
+  } catch (e) {
+    console.warn('[LAN Auth] Could not persist Hub LAN key:', e.message);
+  }
+  return fresh;
+}
+
+function buildLanAuthHeaders(lanKey, deviceId, method, routePath) {
+  const ts = String(Date.now());
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const sig = crypto
+    .createHmac('sha256', Buffer.from(lanKey, 'hex'))
+    .update(`${String(method).toUpperCase()}\n${routePath}\n${deviceId}\n${ts}\n${nonce}`)
+    .digest('hex');
+  return {
+    'x-lan-device-id': deviceId,
+    'x-lan-ts': ts,
+    'x-lan-nonce': nonce,
+    'x-lan-sig': sig,
+  };
+}
+
+function verifyLanAuthHeaders(req, routePath) {
+  const expectedKey = licenseManager.isThisDeviceHub()
+    ? getOrCreateHubLanKey()
+    : loadLanLink().lanKey;
+  if (!expectedKey) return { ok: false, error: 'lan_key_unavailable' };
+  const deviceId = String(req.headers['x-lan-device-id'] || '').trim().slice(0, 200);
+  const tsRaw = String(req.headers['x-lan-ts'] || '').trim();
+  const nonce = String(req.headers['x-lan-nonce'] || '').trim();
+  const sig = String(req.headers['x-lan-sig'] || '').trim();
+  const ts = Number(tsRaw);
+  if (!deviceId || !Number.isFinite(ts) || !/^[0-9a-f]{16,64}$/i.test(nonce) || !/^[0-9a-f]{64}$/i.test(sig)) {
+    return { ok: false, error: 'lan_auth_required' };
+  }
+  const now = Date.now();
+  if (Math.abs(now - ts) > 5 * 60 * 1000) {
+    return { ok: false, error: 'lan_auth_expired' };
+  }
+  if (lanSeenNonces.size > 4000) {
+    for (const [k, exp] of lanSeenNonces) {
+      if (exp <= now) lanSeenNonces.delete(k);
+    }
+  }
+  const nonceKey = `${deviceId}|${nonce}`;
+  if (lanSeenNonces.has(nonceKey)) {
+    return { ok: false, error: 'lan_auth_replay' };
+  }
+  const expected = crypto
+    .createHmac('sha256', Buffer.from(expectedKey, 'hex'))
+    .update(`${String(req.method || 'GET').toUpperCase()}\n${routePath}\n${deviceId}\n${tsRaw}\n${nonce}`)
+    .digest();
+  const supplied = Buffer.from(sig, 'hex');
+  if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
+    return { ok: false, error: 'lan_auth_invalid' };
+  }
+  lanSeenNonces.set(nonceKey, now + 6 * 60 * 1000);
+  return { ok: true, deviceId };
+}
+
+function rememberDiscoveredHubIp(ip) {
+  const clean = normalizeLanIp(ip);
+  if (!clean) return;
+  lastDiscoveredHubIp = clean;
+  try {
+    const existing = loadLanLink();
+    if (existing.lanKey && existing.hubIp !== clean) {
+      saveLanLink({ hubIp: clean });
+    }
+  } catch (_) {}
+}
+
 // === Fetch pos_database.json from a peer device via HTTP ===
 // callback(err) — اختياري؛ يُستدعى بعد الكتابة الناجحة (err === null) أو عند الفشل
 function fetchDatabaseFromPeer(ip, callback) {
   const cb = typeof callback === 'function' ? callback : null;
-  const url = `http://${ip}:${HTTP_PORT}/database`;
-  http.get(url, (res) => {
+  const lan = loadLanLink();
+  const headers = lan.lanKey
+    ? buildLanAuthHeaders(lan.lanKey, licenseManager.getDeviceId(), 'GET', '/database')
+    : {};
+  http.get({ hostname: ip, port: HTTP_PORT, path: '/database', headers, timeout: 25000 }, (res) => {
     let body = '';
     res.on('data', d => body += d);
     res.on('end', async () => {
@@ -787,7 +968,37 @@ function setupHTTPServer() {
           const localSettings = sanitizeCloudLocalSettings(await collectLocalStorageSnapshot(BrowserWindow));
           const database = dbAPI.readFull();
           if (!grant || !Array.isArray(database.employees)) throw new Error('restaurant_data_unavailable');
-          const payload = Buffer.from(JSON.stringify({ database, localSettings, licenseGrant: grant }), 'utf8');
+          const lanSharedKey = getOrCreateHubLanKey();
+          let cloudPairingCode = '';
+          if (licenseManager.isCloudServiceEnabled()) {
+            try {
+              const withTimeout = (p, ms) => Promise.race([
+                p,
+                new Promise((_, reject) => setTimeout(() => reject(new Error('cloud_pair_timeout')), ms)),
+              ]);
+              await withTimeout((async () => {
+                if (!getCloudClient().load().accessToken) {
+                  await ensureCloudHubEnrollment();
+                }
+                if (getCloudClient().load().accessToken) {
+                  const pairing = await getCloudClient().createDevicePairingCode('LAN Auto-Pair', {
+                    targetDeviceId: deviceId,
+                    autoEnroll: true,
+                  });
+                  if (pairing && pairing.code) cloudPairingCode = String(pairing.code);
+                }
+              })(), 6000);
+            } catch (pairErr) {
+              console.warn('[LAN Join] Cloud auto-pair skipped (offline or deferred):', pairErr.message);
+            }
+          }
+          const payload = Buffer.from(JSON.stringify({
+            database,
+            localSettings,
+            licenseGrant: grant,
+            lanSharedKey,
+            ...(cloudPairingCode ? { cloudPairingCode } : {}),
+          }), 'utf8');
           if (payload.length > 150 * 1024 * 1024) throw new Error('join_snapshot_too_large');
           const salt = crypto.randomBytes(16);
           const iv = crypto.randomBytes(12);
@@ -797,12 +1008,56 @@ function setupHTTPServer() {
           const envelope = JSON.stringify({ encrypted: ciphertext.toString('base64'), salt: salt.toString('hex'), iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex') });
           res.writeHead(200, { 'cache-control': 'no-store', 'content-length': Buffer.byteLength(envelope, 'utf8') });
           res.end(envelope);
-          writeAuditLog('LAN_EMPLOYEE_DEVICE_JOINED', { peerIp: sourceIp, deviceId, employeeId: auth.employee.id });
+          writeAuditLog('LAN_EMPLOYEE_DEVICE_JOINED', { peerIp: sourceIp, deviceId, employeeId: auth.employee.id, cloudAutoPaired: Boolean(cloudPairingCode) });
         } catch (e) {
           console.error('[LAN Join] snapshot failed:', e.message);
           if (!res.headersSent) { res.writeHead(500); res.end(JSON.stringify({ error: e.message || 'join_failed' })); }
         }
       });
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/lan/request-cloud-pairing') {
+      const sourceIp = waRelayClientIp(req);
+      if (!allowWaRelaySource(sourceIp)) {
+        res.writeHead(403); res.end(JSON.stringify({ ok: false, error: 'private_network_only' })); return;
+      }
+      const lanAuth = verifyLanAuthHeaders(req, '/lan/request-cloud-pairing');
+      if (!lanAuth.ok) {
+        res.writeHead(401); res.end(JSON.stringify({ ok: false, error: lanAuth.error || 'lan_auth_required' })); return;
+      }
+      if (!licenseManager.isThisDeviceHub() || !licenseManager.isLicenseActive()) {
+        res.writeHead(403); res.end(JSON.stringify({ ok: false, error: 'hub_not_active' })); return;
+      }
+      if (!licenseManager.isCloudServiceEnabled()) {
+        res.writeHead(403); res.end(JSON.stringify({ ok: false, error: 'cloud_not_licensed' })); return;
+      }
+      (async () => {
+        try {
+          if (!getCloudClient().load().accessToken) {
+            cloudHubEnrollRetryAt = 0;
+            await ensureCloudHubEnrollment();
+          }
+          if (!getCloudClient().load().accessToken) {
+            res.writeHead(503); res.end(JSON.stringify({ ok: false, error: 'hub_cloud_not_ready' })); return;
+          }
+          const pairing = await getCloudClient().createDevicePairingCode('LAN Auto-Upgrade', {
+            targetDeviceId: lanAuth.deviceId,
+            autoEnroll: true,
+          });
+          res.writeHead(200, { 'cache-control': 'no-store' });
+          res.end(JSON.stringify({
+            ok: true,
+            code: pairing.code,
+            expiresAt: pairing.expiresAt,
+            hubDeviceId: licenseManager.getDeviceId(),
+          }));
+        } catch (e) {
+          const code = Number(e && e.statusCode) || 500;
+          res.writeHead(code >= 400 && code < 600 ? code : 500);
+          res.end(JSON.stringify({ ok: false, error: (e && e.message) || 'auto_pairing_failed' }));
+        }
+      })();
       return;
     }
 
@@ -839,6 +1094,12 @@ function setupHTTPServer() {
       if (!privateIPv4 && !loopbackIPv6) {
         res.writeHead(403);
         res.end(JSON.stringify({ ok: false, error: 'private_network_only' }));
+        return;
+      }
+      const lanAuth = verifyLanAuthHeaders(req, '/database');
+      if (!lanAuth.ok) {
+        res.writeHead(401);
+        res.end(JSON.stringify({ ok: false, error: lanAuth.error || 'lan_auth_required' }));
         return;
       }
       try {
@@ -933,8 +1194,15 @@ function setupNetworkSync() {
         if (licenseManager.isThisDeviceHub()) return;
         const expectedHubId = licenseManager.cache.hubDeviceId || '';
         if (expectedHubId && data.hubDeviceId === expectedHubId) {
+          rememberDiscoveredHubIp(rinfo.address);
           if (data.restored) {
-            licenseManager.restoreFromHubLan(data.reason || 'active', data.plan, data.endsAt);
+            licenseManager.restoreFromHubLan(data.reason || 'active', data.plan, data.endsAt, {
+              services: data.services,
+              offlineForever: data.offlineForever,
+              licenseType: data.licenseType,
+              allowedClients: data.allowedClients,
+              hubIp: normalizeLanIp(rinfo.address),
+            });
           } else {
             licenseManager.executeKillSwitch(data.reason || 'blocked', { fromUdp: true });
           }
@@ -943,6 +1211,10 @@ function setupNetworkSync() {
         }
 
       } else if (data.type === 'peer_pong') {
+        const expectedHubId = licenseManager.cache.hubDeviceId || '';
+        if (data.accepted === true && expectedHubId && String(data.hubDeviceId || '') === expectedHubId) {
+          rememberDiscoveredHubIp(rinfo.address);
+        }
         // A peer announced it has data — tell renderer (sync wizard)
         BrowserWindow.getAllWindows().forEach(win => {
           win.webContents.send('peer-discovered', {
@@ -968,6 +1240,10 @@ function setupNetworkSync() {
         handleSyncResponsePart(data, rinfo.address);
       } else if (data.type === 'peer_presence') {
         licenseManager.touchLanClient(data.deviceId, rinfo.address);
+        const expectedHubId = licenseManager.cache.hubDeviceId || '';
+        if (!licenseManager.isThisDeviceHub() && expectedHubId && String(data.deviceId || '') === expectedHubId) {
+          rememberDiscoveredHubIp(rinfo.address);
+        }
         BrowserWindow.getAllWindows().forEach((win) => {
           if (!win.isDestroyed()) {
             win.webContents.send('lan-peer-seen', {
@@ -1112,6 +1388,8 @@ function setupNetworkSync() {
         JSON.stringify({
           type: 'peer_presence',
           instanceId: myInstanceId,
+          deviceId: licenseManager.getDeviceId(),
+          isHub: licenseManager.isThisDeviceHub(),
           hostname: os.hostname(),
         })
       );
@@ -1536,8 +1814,16 @@ function getCloudSyncManager() {
       onStateChanged: (snapshot) => {
         try {
           const isHub = licenseManager.isThisDeviceHub();
+          const cloudLicensed = licenseManager.isCloudServiceEnabled();
           BrowserWindow.getAllWindows().forEach((win) => {
-            if (!win.isDestroyed()) win.webContents.send('cloud-sync-state-changed', { ...snapshot, isHub });
+            if (!win.isDestroyed()) {
+              win.webContents.send('cloud-sync-state-changed', {
+                ...snapshot,
+                isHub,
+                cloudLicensed,
+                revokedByAdmin: cloudRevokedByAdmin,
+              });
+            }
           });
         } catch (_) {}
       },
@@ -1676,17 +1962,28 @@ async function flushCloudOutbox() {
 
 let lastUnauthorizedLicenseCheckAt = 0;
 let cloudRelinkInProgress = false;
-function triggerImmediateLicenseCheck(reason) {
+function triggerImmediateLicenseCheck(reason, detail) {
   if (cloudRelinkInProgress) return;
+  const detailStr = String(detail || '');
+  if (/device_revoked_by_admin/i.test(detailStr) || /device_revoked_by_admin/i.test(String(reason || ''))) {
+    cloudRevokedByAdmin = true;
+    if (cloudEventWatcher) { cloudEventWatcher.stop(); cloudEventWatcher = null; }
+    emitCurrentCloudStateToRenderers();
+    return;
+  }
   const now = Date.now();
   if (now - lastUnauthorizedLicenseCheckAt < 2000 && reason !== 'license_changed') return;
   lastUnauthorizedLicenseCheckAt = now;
   cloudHubEnrollRetryAt = 0;
+  if (reason === 401 || reason === 403) {
+    emitCurrentCloudStateToRenderers();
+  }
   licenseManager.checkStatusFromCloud().then((res) => {
     if (res && res.found && ['active', 'trial', 'grace'].includes(res.status) && licenseManager.isCloudServiceEnabled()) {
       ensureCloudHubEnrollment().catch(() => {});
     } else if (res && res.found && !licenseManager.isCloudServiceEnabled()) {
       if (cloudEventWatcher) { cloudEventWatcher.stop(); cloudEventWatcher = null; }
+      emitCurrentCloudStateToRenderers();
     }
   }).catch(() => {});
 }
@@ -1923,6 +2220,8 @@ async function relinkAndMergeCloudPairing({ code, deviceName, mergeLocalData = f
       joinedRestaurant: true,
       hubDeviceId: result.licenseGrant.hubDeviceId,
     });
+    cloudRevokedByAdmin = false;
+    try { getCloudSyncManager().markRelinked(finalRemote.revision); } catch (_) {}
 
     return {
       success: true,
@@ -1941,6 +2240,7 @@ async function relinkAndMergeCloudPairing({ code, deviceName, mergeLocalData = f
     if (getCloudClient().load().accessToken) {
       broadcastDBChanged();
       ensureCloudEventWatcher();
+      emitCurrentCloudStateToRenderers();
       setTimeout(() => {
         getCloudSyncManager().verifyAndReconcile({ force: true, repairFailed: false }).catch(() => {});
       }, 800).unref?.();
@@ -2046,13 +2346,198 @@ ipcMain.handle('lan-join-restaurant', async (event, data) => {
     const response = JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.encrypted, 'base64')), decipher.final()]).toString('utf8'));
     if (!response.database || !response.licenseGrant) throw new Error('invalid_join_response');
     if (!dbAPI.writeFull(response.database, { replaceAll: true })) throw new Error('database_import_failed');
+    if (response.lanSharedKey) {
+      try {
+        saveLanLink({
+          lanKey: response.lanSharedKey,
+          hubDeviceId: response.licenseGrant.hubDeviceId || '',
+          hubIp: ip,
+        });
+      } catch (_) {}
+    }
+    rememberDiscoveredHubIp(ip);
     licenseManager.adoptLanJoinGrant(response.licenseGrant);
     licenseManager.markSetupComplete({ restaurantName: response.licenseGrant.restaurantName || '', joinedRestaurant: true, hubDeviceId: response.licenseGrant.hubDeviceId });
+    let cloudLinked = false;
+    if (response.cloudPairingCode && licenseManager.isCloudServiceEnabled()) {
+      try {
+        const claimed = await getCloudClient().claimDevicePairing(
+          CLOUD_API_ENDPOINT,
+          String(response.cloudPairingCode),
+          deviceId,
+          os.hostname() || 'POS'
+        );
+        if (claimed && claimed.restaurantId) {
+          cloudLinked = true;
+          cloudRevokedByAdmin = false;
+          ensureCloudEventWatcher();
+          setTimeout(() => {
+            getCloudSyncManager().runFullSyncCycle({ manual: false }).catch(() => {});
+          }, 1000).unref?.();
+        }
+      } catch (cloudJoinErr) {
+        console.warn('[LAN Join] Cloud auto-enroll deferred until online:', cloudJoinErr.message);
+      }
+    }
     broadcastDBChanged();
-    return { success: true, restaurantName: response.licenseGrant.restaurantName || '', localSettings: sanitizeCloudLocalSettings(response.localSettings || {}) };
+    return {
+      success: true,
+      restaurantName: response.licenseGrant.restaurantName || '',
+      cloudLinked,
+      localSettings: sanitizeCloudLocalSettings(response.localSettings || {}),
+    };
   } catch (e) {
     return { success: false, error: e.message || 'join_failed', statusCode: e.statusCode || 0 };
   }
+});
+
+function emitCurrentCloudStateToRenderers() {
+  try {
+    const snap = getCloudSyncManager().getStatusSnapshot();
+    const isHub = licenseManager.isThisDeviceHub();
+    const cloudLicensed = licenseManager.isCloudServiceEnabled();
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send('cloud-sync-state-changed', {
+          ...snap,
+          isHub,
+          cloudLicensed,
+          revokedByAdmin: cloudRevokedByAdmin,
+        });
+      }
+    });
+  } catch (_) {}
+}
+
+async function tryAutoEnrollCloudViaHub({ manual = false } = {}) {
+  if (autoEnrollInProgress || cloudRelinkInProgress) {
+    return { success: false, error: 'relink_in_progress' };
+  }
+  if (licenseManager.isThisDeviceHub()) {
+    if (!licenseManager.isCloudServiceEnabled()) return { success: false, error: 'cloud_not_licensed' };
+    cloudHubEnrollRetryAt = 0;
+    const ok = await ensureCloudHubEnrollment();
+    if (ok) {
+      ensureCloudEventWatcher();
+      emitCurrentCloudStateToRenderers();
+      return { success: true, reconnectedExisting: true };
+    }
+    return { success: false, error: 'hub_enroll_failed' };
+  }
+  if (!licenseManager.isCloudServiceEnabled()) {
+    return { success: false, error: 'cloud_not_licensed' };
+  }
+  if (!manual && cloudRevokedByAdmin) {
+    return { success: false, error: 'device_revoked_by_admin' };
+  }
+  const now = Date.now();
+  if (!manual && now - lastAutoEnrollAttemptAt < 45_000) {
+    return { success: false, skipped: true };
+  }
+  lastAutoEnrollAttemptAt = now;
+  autoEnrollInProgress = true;
+  try {
+    // 1. If we already have a stored token, test whether the server auto-reactivated it (e.g. after renewal!)
+    const currentCloud = getCloudClient().load();
+    if (currentCloud.accessToken) {
+      try {
+        const st = await getCloudClient().status();
+        if (st && st.configured) {
+          cloudRevokedByAdmin = false;
+          ensureCloudEventWatcher();
+          await getCloudSyncManager().runFullSyncCycle({ manual: true }).catch(() => {});
+          emitCurrentCloudStateToRenderers();
+          return { success: true, reconnectedExisting: true, revision: st.revision };
+        }
+      } catch (stErr) {
+        if (stErr && stErr.message === 'device_revoked_by_admin') {
+          cloudRevokedByAdmin = true;
+          emitCurrentCloudStateToRenderers();
+          return { success: false, error: 'device_revoked_by_admin' };
+        }
+      }
+    }
+
+    // 2. Ask our restaurant Hub over authenticated LAN HTTP for a device-pinned 2-min pairing code
+    const lan = loadLanLink();
+    if (!lan.lanKey) {
+      return { success: false, error: 'no_lan_key' };
+    }
+    let hubIp = lastDiscoveredHubIp || lan.hubIp;
+    if (!hubIp && manual && server) {
+      try {
+        const ping = Buffer.from(JSON.stringify({
+          type: 'peer_ping',
+          instanceId: myInstanceId,
+          deviceId: licenseManager.getDeviceId(),
+          hostname: os.hostname(),
+        }));
+        server.send(ping, 0, ping.length, PORT, BROADCAST_ADDR);
+        await new Promise((r) => setTimeout(r, 950));
+        hubIp = lastDiscoveredHubIp || lan.hubIp;
+      } catch (_) {}
+    }
+    if (!hubIp) {
+      return { success: false, error: 'hub_unreachable' };
+    }
+
+    const deviceId = licenseManager.getDeviceId();
+    const headers = {
+      'content-type': 'application/json',
+      ...buildLanAuthHeaders(lan.lanKey, deviceId, 'POST', '/lan/request-cloud-pairing'),
+    };
+    const hubRes = await new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: hubIp,
+        port: HTTP_PORT,
+        path: '/lan/request-cloud-pairing',
+        method: 'POST',
+        headers,
+        timeout: 12_000,
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          let parsed = {};
+          try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) {}
+          resolve({ statusCode: res.statusCode, body: parsed });
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('hub_unreachable')));
+      req.on('error', () => reject(new Error('hub_unreachable')));
+      req.end('{}');
+    });
+
+    if (hubRes.statusCode === 403 && hubRes.body && hubRes.body.error === 'device_revoked_by_admin') {
+      cloudRevokedByAdmin = true;
+      emitCurrentCloudStateToRenderers();
+      return { success: false, error: 'device_revoked_by_admin' };
+    }
+    if (hubRes.statusCode !== 200 || !hubRes.body || !hubRes.body.code) {
+      return { success: false, error: (hubRes.body && hubRes.body.error) || 'hub_pairing_unavailable' };
+    }
+
+    // 3. Relink & zero-loss merge all local invoices/records into Cloud automatically!
+    const merged = await relinkAndMergeCloudPairing({
+      code: hubRes.body.code,
+      deviceName: os.hostname() || 'POS',
+      mergeLocalData: true,
+    });
+    if (merged && merged.success) {
+      cloudRevokedByAdmin = false;
+      emitCurrentCloudStateToRenderers();
+    }
+    return merged;
+  } catch (e) {
+    return { success: false, error: (e && e.message) || 'hub_unreachable' };
+  } finally {
+    autoEnrollInProgress = false;
+  }
+}
+
+ipcMain.handle('cloud-auto-relink-via-hub', async (event) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  return tryAutoEnrollCloudViaHub({ manual: true });
 });
 
 ipcMain.handle('cloud-link-status', async (event) => {
@@ -2060,38 +2545,96 @@ ipcMain.handle('cloud-link-status', async (event) => {
   const mgr = getCloudSyncManager();
   const snap = mgr.getStatusSnapshot();
   const isHub = licenseManager.isThisDeviceHub();
+  const cloudLicensed = licenseManager.isCloudServiceEnabled();
+  if (!cloudLicensed) {
+    return {
+      ...snap,
+      configured: false,
+      online: false,
+      cloudLicensed: false,
+      revokedByAdmin: false,
+      outbox: dbAPI.getSyncOutboxSummary(),
+      isHub,
+    };
+  }
   try {
     const live = await getCloudClient().status();
-    return { ...snap, ...live, online: live.configured ? true : false, outbox: dbAPI.getSyncOutboxSummary(), isHub };
+    if (live && live.configured) cloudRevokedByAdmin = false;
+    return {
+      ...snap,
+      ...live,
+      online: live.configured ? true : false,
+      cloudLicensed: true,
+      revokedByAdmin: cloudRevokedByAdmin,
+      outbox: dbAPI.getSyncOutboxSummary(),
+      isHub,
+    };
   } catch (e) {
-    return { ...snap, configured: !!getCloudClient().load().accessToken, online: false, outbox: dbAPI.getSyncOutboxSummary(), isHub, error: e.message };
+    if (e && e.message === 'device_revoked_by_admin') cloudRevokedByAdmin = true;
+    return {
+      ...snap,
+      configured: !!getCloudClient().load().accessToken,
+      online: false,
+      cloudLicensed: true,
+      revokedByAdmin: cloudRevokedByAdmin,
+      outbox: dbAPI.getSyncOutboxSummary(),
+      isHub,
+      error: e.message,
+    };
   }
 });
 
 ipcMain.handle('cloud-sync-now', async (event) => {
   if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
   if (cloudRelinkInProgress) return { success: false, error: 'relink_in_progress' };
+  if (!licenseManager.isCloudServiceEnabled()) return { success: false, error: 'cloud_not_licensed' };
   const mgr = getCloudSyncManager();
   const { uploaded, downloaded, verified } = await mgr.runFullSyncCycle({ manual: true });
   try {
     const live = await getCloudClient().status();
     const outbox = dbAPI.getSyncOutboxSummary();
+    cloudRevokedByAdmin = false;
     return {
       success: true,
       uploaded,
       downloaded,
       verified,
-      status: { ...verified, ...live, online: true, outbox, isHub: licenseManager.isThisDeviceHub() },
+      status: { ...verified, ...live, online: true, cloudLicensed: true, revokedByAdmin: false, outbox, isHub: licenseManager.isThisDeviceHub() },
       outbox
     };
   } catch (e) {
-    return { success: false, uploaded, downloaded, verified, error: e.message, outbox: dbAPI.getSyncOutboxSummary() };
+    if (e && e.message === 'device_revoked_by_admin') cloudRevokedByAdmin = true;
+    const outbox = dbAPI.getSyncOutboxSummary();
+    return {
+      success: false,
+      uploaded,
+      downloaded,
+      verified,
+      error: e.message,
+      outbox,
+      status: {
+        ...verified,
+        configured: !!getCloudClient().load().accessToken,
+        online: false,
+        cloudLicensed: true,
+        revokedByAdmin: cloudRevokedByAdmin,
+        isHub: licenseManager.isThisDeviceHub(),
+        error: e.message,
+        lastError: e.message,
+        outbox,
+      },
+    };
   }
 });
 
 ipcMain.handle('cloud-sync-diagnostics', async (event) => {
   if (!isTrustedMainWindow(event)) return { configured: false, error: 'forbidden' };
-  return { ...getCloudSyncManager().getDiagnostics(), isHub: licenseManager.isThisDeviceHub() };
+  return {
+    ...getCloudSyncManager().getDiagnostics(),
+    isHub: licenseManager.isThisDeviceHub(),
+    cloudLicensed: licenseManager.isCloudServiceEnabled(),
+    revokedByAdmin: cloudRevokedByAdmin,
+  };
 });
 
 ipcMain.handle('cloud-import-local-settings', async (event, snapshot) => {
@@ -2280,6 +2823,25 @@ ipcMain.handle('auth-employee-login', async (event, credentials) => {
   const result = dbAPI.authenticateEmployee(credentials && credentials.username, credentials && credentials.password);
   if (!result || !result.success) return { success: false, hasOwnerAccount: Boolean(result && result.hasOwnerAccount) };
   return result;
+});
+
+ipcMain.handle('auth-validate-session', async (event, user) => {
+  if (!isTrustedMainWindow(event)) return { valid: true };
+  if (!user || typeof user !== 'object') return { valid: false, reason: 'missing_session' };
+  if (user.isOwner === true || user.role === 'المدير العام') return { valid: true };
+  const empId = String(user.empId || '').trim();
+  if (!empId) return { valid: true };
+  try {
+    const slice = dbAPI.readSlice(['employees']);
+    const employees = Array.isArray(slice && slice.employees) ? slice.employees : [];
+    const emp = employees.find((e) => e && String(e.id) === empId);
+    if (!emp || emp.status === 'end') {
+      return { valid: false, reason: 'employee_removed_or_disabled' };
+    }
+    return { valid: true, role: emp.role || user.role, name: emp.name || user.username };
+  } catch (_) {
+    return { valid: true };
+  }
 });
 
 ipcMain.handle('auth-get-owner-meta', async (event) => {
@@ -2508,6 +3070,10 @@ app.whenReady().then(async () => {
   }
   const cloudPollTimer = setInterval(() => {
     if (cloudRelinkInProgress) return;
+    if (!licenseManager.isCloudServiceEnabled()) {
+      if (cloudEventWatcher) { cloudEventWatcher.stop(); cloudEventWatcher = null; }
+      return;
+    }
     ensureCloudEventWatcher();
     getCloudSyncManager().runPollTick();
     try {
@@ -2517,13 +3083,20 @@ app.whenReady().then(async () => {
           if (e && (e.statusCode === 401 || e.statusCode === 403)) triggerImmediateLicenseCheck(e.statusCode);
           console.warn('[Cloud Sync] LAN seat refresh:', e.message);
         });
+      } else if (!cloudRevokedByAdmin) {
+        const snap = getCloudSyncManager().getStatusSnapshot();
+        const hasToken = Boolean(getCloudClient().load().accessToken);
+        const authBroken = snap && snap.online === false && /device_auth_required|401|unauthorized/i.test(String(snap.lastError || ''));
+        if (!hasToken || authBroken) {
+          tryAutoEnrollCloudViaHub({ manual: false }).catch(() => {});
+        }
       }
     } catch (_) {}
   }, 2500);
   if (cloudPollTimer.unref) cloudPollTimer.unref();
   // Immediate startup verification & self-healing reconciliation
   setTimeout(() => {
-    if (!cloudRelinkInProgress) {
+    if (!cloudRelinkInProgress && licenseManager.isCloudServiceEnabled()) {
       getCloudSyncManager().runFullSyncCycle({ manual: false }).catch(() => {});
     }
   }, 2000).unref?.();
@@ -3293,6 +3866,44 @@ function setupLicenseIpc() {
   const dbPathFn = () => path.join(app.getPath('userData'), 'pos_database.json');
 
   licenseManager.init(app, dbPathFn);
+  licenseManager.setLicenseChangeListener((ev) => {
+    if (!ev) return;
+    if (ev.hubIp) rememberDiscoveredHubIp(ev.hubIp);
+    const activeLike = ['active', 'trial', 'grace'].includes(ev.status);
+    if (!ev.cloudEnabled || !activeLike) {
+      if (cloudEventWatcher) { cloudEventWatcher.stop(); cloudEventWatcher = null; }
+      emitCurrentCloudStateToRenderers();
+      return;
+    }
+    if (licenseManager.isThisDeviceHub()) {
+      cloudHubEnrollRetryAt = 0;
+      ensureCloudHubEnrollment().then((ok) => {
+        if (ok) {
+          ensureCloudEventWatcher();
+          getCloudSyncManager().runFullSyncCycle({ manual: false }).catch(() => {});
+        }
+        emitCurrentCloudStateToRenderers();
+      }).catch(() => {});
+    } else {
+      if (cloudRevokedByAdmin) {
+        emitCurrentCloudStateToRenderers();
+        return;
+      }
+      lastAutoEnrollAttemptAt = 0;
+      const delayMs = ev.cloudChanged ? 2500 : 1200;
+      setTimeout(() => {
+        if (cloudRelinkInProgress || cloudRevokedByAdmin || !licenseManager.isCloudServiceEnabled()) return;
+        const hasToken = Boolean(getCloudClient().load().accessToken);
+        if (!hasToken) {
+          tryAutoEnrollCloudViaHub({ manual: false }).catch(() => {});
+        } else {
+          ensureCloudEventWatcher();
+          getCloudSyncManager().runFullSyncCycle({ manual: false }).catch(() => {});
+          emitCurrentCloudStateToRenderers();
+        }
+      }, delayMs).unref?.();
+    }
+  });
 
   ipcMain.handle('license-get-device-id', async () => licenseManager.getDeviceId());
   ipcMain.handle('license-get-info', async () =>

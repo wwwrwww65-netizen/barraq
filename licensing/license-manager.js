@@ -42,6 +42,17 @@ class LicenseManager {
     this._udpSend = null;
     this._udpPort = 41234;
     this._broadcastAddr = '255.255.255.255';
+    this._licenseChangeListener = null;
+  }
+
+  setLicenseChangeListener(fn) {
+    this._licenseChangeListener = typeof fn === 'function' ? fn : null;
+  }
+
+  _notifyLicenseChange(payload) {
+    if (typeof this._licenseChangeListener === 'function') {
+      try { this._licenseChangeListener(payload); } catch (_) {}
+    }
   }
 
   init(app, getDbPathFn) {
@@ -535,8 +546,9 @@ class LicenseManager {
   }
 
   offlineGraceExceeded() {
-    // النسخة المحلية الدائمة (offlineForever) أو الترخيص النشط أو التجربة الموثقة لا تتوقف بسبب عدم الاتصال
+    // النسخة المحلية الدائمة (offlineForever أو محلي فقط بدون تاريخ انتهاء) أو الترخيص النشط لا تتوقف بسبب عدم الاتصال
     if (this.cache.offlineForever === true) return false;
+    if (this.cache.services && this.cache.services.cloud === false && this.cache.status === 'active' && !this.cache.licenseEndsAt) return false;
     if (this.cache.status === 'active' || this.cache.status === 'grace') return false;
     if (this.cache.lastFirebaseSyncAt) return false;
     const anchor =
@@ -873,6 +885,8 @@ class LicenseManager {
     const prevStatus = this.cache.status;
     const prevPlan = this.cache.plan;
     const prevEndsAt = this.getEffectiveLicenseEndsAt();
+    const prevCloudEnabled = this.isCloudServiceEnabled();
+    const prevAllowed = Number(this.cache.allowedClients) || 1;
     const wasKilled = this.killed;
     const localDevId = getDeviceId();
 
@@ -919,11 +933,59 @@ class LicenseManager {
     });
 
     const nextEndsAt = this.getEffectiveLicenseEndsAt();
+    const nextCloudEnabled = this.isCloudServiceEnabled();
+    const cloudChanged = prevCloudEnabled !== nextCloudEnabled;
+    const allowedChanged = prevAllowed !== allowed;
     if (status === 'expired' || status === 'blocked') {
       this.executeKillSwitch(status);
-    } else if (wasKilled || prevStatus === 'blocked' || prevStatus === 'expired' || prevStatus !== status || prevPlan !== plan || prevEndsAt !== nextEndsAt) {
-      this.broadcastLanRestore(status, plan, nextEndsAt);
-      this.broadcastToRenderers('license-killed', { reason: status, restored: true, plan, licenseType, endsAt: nextEndsAt, inGracePeriod: status === 'grace' });
+      this._notifyLicenseChange({
+        status,
+        prevStatus,
+        cloudEnabled: nextCloudEnabled,
+        prevCloudEnabled,
+        cloudChanged,
+        services,
+        offlineForever,
+        licenseType,
+        allowedClients: allowed,
+      });
+    } else if (
+      wasKilled ||
+      prevStatus === 'blocked' ||
+      prevStatus === 'expired' ||
+      prevStatus !== status ||
+      prevPlan !== plan ||
+      prevEndsAt !== nextEndsAt ||
+      cloudChanged ||
+      allowedChanged
+    ) {
+      this.broadcastLanRestore(status, plan, nextEndsAt, {
+        services,
+        offlineForever,
+        licenseType,
+        allowedClients: allowed,
+      });
+      this.broadcastToRenderers('license-killed', {
+        reason: status,
+        restored: true,
+        plan,
+        licenseType,
+        endsAt: nextEndsAt,
+        inGracePeriod: status === 'grace',
+        services,
+        offlineForever,
+      });
+      this._notifyLicenseChange({
+        status,
+        prevStatus,
+        cloudEnabled: nextCloudEnabled,
+        prevCloudEnabled,
+        cloudChanged,
+        services,
+        offlineForever,
+        licenseType,
+        allowedClients: allowed,
+      });
     }
     return { success: true, found: true, status, plan, licenseType, offlineForever, allowedClients: allowed, endsAt: nextEndsAt, services };
   }
@@ -1095,9 +1157,15 @@ class LicenseManager {
     this.cache.hubDeviceId = hubId;
     this.cache.isHub = false;
     this.cache.allowedClients = allowed;
-    if (grant.services && typeof grant.services === 'object') this.cache.services = grant.services;
+    if (grant.services && typeof grant.services === 'object') {
+      this.cache.services = { lan: grant.services.lan !== false, cloud: grant.services.cloud !== false };
+    }
     if (grant.licenseType) this.cache.licenseType = String(grant.licenseType);
-    if (grant.offlineForever !== undefined) this.cache.offlineForever = Boolean(grant.offlineForever);
+    if (grant.offlineForever !== undefined) {
+      this.cache.offlineForever = Boolean(grant.offlineForever);
+    } else if (grant.status === 'active' && !grant.licenseEndsAt && this.cache.services && this.cache.services.cloud === false) {
+      this.cache.offlineForever = true;
+    }
     this.cache.restaurantName = String(grant.restaurantName || '');
     this.cache.lastFirebaseSyncAt = Date.now();
     this.saveCache();
@@ -1281,7 +1349,7 @@ class LicenseManager {
     this.localExpiryTimer = null;
   }
 
-  broadcastLanRestore(status = 'active', plan = null, endsAt = null) {
+  broadcastLanRestore(status = 'active', plan = null, endsAt = null, extra = {}) {
     try {
       if (this._udpSend && this.isThisDeviceHub()) {
         const msg = Buffer.from(
@@ -1291,6 +1359,10 @@ class LicenseManager {
             reason: status,
             plan: plan || this.cache.plan || (status === 'trial' ? 'trial' : 'permanent'),
             endsAt: endsAt !== undefined ? endsAt : this.getEffectiveLicenseEndsAt(),
+            services: extra.services || this.cache.services || { lan: true, cloud: true },
+            offlineForever: extra.offlineForever !== undefined ? Boolean(extra.offlineForever) : Boolean(this.cache.offlineForever),
+            licenseType: extra.licenseType || this.cache.licenseType || '',
+            allowedClients: Number(extra.allowedClients || this.cache.allowedClients) || 1,
             hubDeviceId: this.cache.hubDeviceId || getDeviceId(),
             senderDeviceId: getDeviceId(),
           })
@@ -1300,25 +1372,59 @@ class LicenseManager {
     } catch (_) {}
   }
 
-  restoreFromHubLan(status = 'active', plan = null, endsAt = null) {
-    const nextStatus = status === 'trial' ? 'trial' : 'active';
+  restoreFromHubLan(status = 'active', plan = null, endsAt = null, extra = {}) {
+    const nextStatus = status === 'trial' ? 'trial' : (status === 'grace' ? 'grace' : 'active');
     const localDevId = getDeviceId();
+    const prevStatus = this.cache.status;
+    const prevCloudEnabled = this.isCloudServiceEnabled();
     this.killed = false;
     this.cache.timeTamperDetected = false;
     this.cache.status = nextStatus;
-    if (nextStatus === 'active') {
+    if (extra && extra.services && typeof extra.services === 'object') {
+      this.cache.services = { lan: extra.services.lan !== false, cloud: extra.services.cloud !== false };
+    }
+    if (extra && extra.offlineForever !== undefined) {
+      this.cache.offlineForever = Boolean(extra.offlineForever);
+    }
+    if (extra && extra.licenseType) {
+      this.cache.licenseType = String(extra.licenseType);
+    }
+    if (extra && Number.isInteger(Number(extra.allowedClients)) && Number(extra.allowedClients) >= 1) {
+      this.cache.allowedClients = Number(extra.allowedClients);
+    }
+    if (nextStatus === 'active' || nextStatus === 'grace') {
       this.writeSubscriptionQuadruple(localDevId, {
         plan: plan || this.cache.plan || (endsAt ? 'custom' : 'permanent'),
         licenseStartedAt: this.cache.licenseStartedAt || Date.now(),
         licenseEndsAt: endsAt || null,
       });
+      if (nextStatus === 'grace' && endsAt) this.cache.graceEndsAt = Number(endsAt);
     } else if (endsAt && Number(endsAt) > Date.now()) {
       this.writeTrialTriple(localDevId, this.cache.trialStartedAt || Date.now(), Number(endsAt), { status: 'trial', plan: 'trial' });
     }
     this.cache.lastFirebaseSyncAt = Date.now();
     this.saveCache();
     this.invalidateTrialCache();
-    this.broadcastToRenderers('license-killed', { reason: nextStatus, restored: true });
+    const nextCloudEnabled = this.isCloudServiceEnabled();
+    this.broadcastToRenderers('license-killed', {
+      reason: nextStatus,
+      restored: true,
+      services: this.cache.services,
+      offlineForever: Boolean(this.cache.offlineForever),
+    });
+    this._notifyLicenseChange({
+      status: nextStatus,
+      prevStatus,
+      cloudEnabled: nextCloudEnabled,
+      prevCloudEnabled,
+      cloudChanged: prevCloudEnabled !== nextCloudEnabled,
+      services: this.cache.services,
+      offlineForever: Boolean(this.cache.offlineForever),
+      licenseType: this.cache.licenseType || '',
+      allowedClients: Number(this.cache.allowedClients) || 1,
+      fromLanHub: true,
+      hubIp: extra && extra.hubIp ? String(extra.hubIp) : '',
+    });
   }
 
   executeKillSwitch(reason, options = {}) {

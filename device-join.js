@@ -31,6 +31,8 @@ function friendlyError(code) {
     invalid_restaurant_license: 'تعذر التحقق من ترخيص المطعم. تحقق من حالة الجهاز الرئيسي.',
     invalid_or_expired_invitation: 'رمز الدعوة غير صحيح أو انتهت صلاحيته. اطلب رمزًا جديدًا من المدير.',
     invalid_or_expired_pairing_code: 'رمز ربط الجهاز غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزًا جديدًا من الجهاز الرئيسي.',
+    pairing_code_device_mismatch: 'هذا الرمز مخصص لجهاز آخر. اطلب رمزًا جديدًا من الجهاز الرئيسي.',
+    device_revoked_by_admin: 'تم فصل هذا الجهاز من لوحة الإدارة. اطلب رمز ربط جديد من الإدارة.',
     too_many_pairing_attempts: 'تجاوزت محاولات ربط الجهاز المسموحة مؤقتًا. حاول بعد قليل.',
     too_many_join_attempts: 'تجاوزت محاولات الانضمام المسموحة مؤقتًا. حاول بعد قليل.',
     device_limit_reached: 'اكتمل عدد الأجهزة المرخصة للمطعم.',
@@ -98,7 +100,14 @@ function setJoinMode(mode) {
   if (!cloud) startDiscovery();
 }
 
-modeLan.addEventListener('click', () => setJoinMode('lan'));
+    const inviteCodeInp = document.getElementById('invite-code');
+    if (inviteCodeInp) {
+      inviteCodeInp.addEventListener('input', () => {
+        const cleaned = inviteCodeInp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+        inviteCodeInp.value = cleaned.length > 4 ? cleaned.slice(0, 4) + '-' + cleaned.slice(4) : cleaned;
+      });
+    }
+    modeLan.addEventListener('click', () => setJoinMode('lan'));
 modeCloud.addEventListener('click', () => setJoinMode('cloud'));
 
 form.addEventListener('submit', async (event) => {
@@ -116,7 +125,10 @@ form.addEventListener('submit', async (event) => {
     if (!result || !result.success) throw new Error(friendlyError(result && result.error));
     for (const [key, value] of Object.entries(result.localSettings || {})) localStorage.setItem(key, String(value));
     document.getElementById('password').value = '';
-    setStatus(`تم ربط الجهاز بمطعم ${result.restaurantName || 'المطعم'} ونقل الحسابات والصلاحيات. انتقل الآن إلى تسجيل الدخول بحسابك.`, 'success');
+    const linkScope = result.cloudLinked
+      ? 'محلياً وسحابياً (LAN + Cloud)'
+      : 'على الشبكة المحلية (LAN)';
+    setStatus(`تم ربط الجهاز بمطعم ${result.restaurantName || 'المطعم'} ${linkScope} ونقل الحسابات والصلاحيات. انتقل الآن إلى تسجيل الدخول بأي حساب موظف.`, 'success');
     setTimeout(() => { window.location.href = 'login.html'; }, 1200);
   } catch (error) {
     setStatus(friendlyError(error.message), 'error');

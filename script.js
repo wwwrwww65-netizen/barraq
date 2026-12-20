@@ -248,6 +248,47 @@ if (!_isPublicAuthPage) {
         } catch(e) { console.error('Auth Guard Check Failed', e); }
     }
 
+    // التحقق الفوري من صلاحية جلسة الموظف (إذا حُذف أو أُوقف حسابه يُسجَّل خروجه فقط دون مساس بربط الجهاز)
+    let _empSessionValidating = false;
+    let _empSessionLastCheckAt = 0;
+    let _empSessionLoggedOut = false;
+    window.validateActiveEmployeeSession = async function(force) {
+        if (_empSessionLoggedOut || _empSessionValidating) return;
+        const now = Date.now();
+        if (!force && now - _empSessionLastCheckAt < 1500) return;
+        const raw = localStorage.getItem('currentUser');
+        if (!raw) return;
+        let user;
+        try { user = JSON.parse(raw); } catch (_) { return; }
+        if (!user || user.isOwner === true || user.role === 'المدير العام' || !user.empId) return;
+        let ipc;
+        try { ipc = require('electron').ipcRenderer; } catch (_) { return; }
+        if (!ipc) return;
+        _empSessionValidating = true;
+        _empSessionLastCheckAt = now;
+        try {
+            const res = await ipc.invoke('auth-validate-session', user);
+            if (res && res.valid === false && !_empSessionLoggedOut) {
+                _empSessionLoggedOut = true;
+                try { Object.getPrototypeOf(localStorage).removeItem.call(localStorage, 'currentUser'); }
+                catch (_) { localStorage.removeItem('currentUser'); }
+                const msg = 'تم إيقاف أو حذف حسابك من الإدارة — يرجى تسجيل الدخول بحساب آخر.\n(ربط الجهاز بالمطعم وفواتيره لم تتأثر)';
+                if (typeof window.mcasherAlert === 'function') {
+                    window.mcasherAlert(msg).finally(() => { window.location.href = 'login.html'; });
+                } else {
+                    try { alert(msg); } catch (_) {}
+                    window.location.href = 'login.html';
+                }
+            }
+        } catch (_) {
+        } finally {
+            _empSessionValidating = false;
+        }
+    };
+    document.addEventListener('DOMContentLoaded', () => {
+        setTimeout(() => { window.validateActiveEmployeeSession(true); }, 450);
+    });
+
     // إرسال معلومات المطعم للمدير الخلفي (لتحديث التراخيص) في حال تغيرت من الإعدادات
     try {
         const saved = localStorage.getItem('restaurant_settings');
@@ -596,6 +637,9 @@ try {
             window._invalidateDbSliceCache();
         }
         window.dispatchEvent(new CustomEvent('pos-db-updated'));
+        if (typeof window.validateActiveEmployeeSession === 'function') {
+            window.validateActiveEmployeeSession(false);
+        }
     });
 
     // ── Peer discovery: existing device announces itself when a new device pings ──
@@ -2234,7 +2278,7 @@ window.mcasherAlert = function(msg) {
 };
 
 // ══════════════════════════════════════════════════════════════════════
-// مؤشر حالة المزامنة السحابية الحي (يظهر في شاشة الكاشير والصفحات الرئيسية)
+// مؤشر حالة المزامنة السحابية / المحلية الذكي + نافذة إعادة الربط غير المدمّرة (2027 UX)
 // ══════════════════════════════════════════════════════════════════════
 (function initLiveCloudSyncBadge() {
     if (typeof window === 'undefined' || typeof window.require !== 'function') return;
@@ -2242,9 +2286,149 @@ window.mcasherAlert = function(msg) {
     try { ipcRenderer = window.require('electron').ipcRenderer; } catch (_) { return; }
     if (!ipcRenderer) return;
 
+    function ensureCloudPillStyles() {
+        if (document.getElementById('mc-cloud-pill-styles')) return;
+        const st = document.createElement('style');
+        st.id = 'mc-cloud-pill-styles';
+        st.textContent = `
+            @keyframes mc-cloud-pulse {
+                0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+                50% { transform: scale(1.18); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+            }
+            #mc-cloud-sync-pill.mc-pill-broken {
+                border-color: rgba(239, 68, 68, 0.78) !important;
+                background: rgba(220, 38, 38, 0.2) !important;
+                color: #fecaca !important;
+            }
+            #mc-cloud-sync-pill.mc-pill-broken .mc-pill-dot {
+                animation: mc-cloud-pulse 1.4s infinite;
+            }
+            body.light-theme #mc-cloud-sync-pill.mc-pill-broken {
+                background: rgba(239, 68, 68, 0.14) !important;
+                color: #b91c1c !important;
+            }
+            body.light-theme #mc-cloud-sync-pill.mc-pill-lan {
+                background: rgba(16, 185, 129, 0.12) !important;
+                color: #047857 !important;
+            }
+            .mc-relink-overlay {
+                position: fixed; inset: 0; z-index: 100050;
+                background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px);
+                display: flex; align-items: center; justify-content: center; padding: 18px;
+                direction: rtl; font-family: 'Cairo', sans-serif;
+            }
+            .mc-relink-card {
+                width: min(500px, 100%); border-radius: 20px; padding: 24px;
+                background: #0f172a; color: #f8fafc;
+                border: 1px solid rgba(148, 163, 184, 0.24);
+                box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+            }
+            body.light-theme .mc-relink-card {
+                background: #ffffff; color: #0f172a; border-color: #cbd5e1;
+                box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+            }
+            .mc-relink-head {
+                display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px;
+            }
+            .mc-relink-icon {
+                width: 44px; height: 44px; border-radius: 13px; flex-shrink: 0;
+                display: flex; align-items: center; justify-content: center;
+                background: rgba(239, 68, 68, 0.16); color: #f87171; font-size: 22px;
+            }
+            .mc-relink-title { margin: 0; font-size: 16.5px; font-weight: 800; line-height: 1.4; }
+            .mc-relink-close {
+                margin-right: auto; background: transparent; border: none; color: #94a3b8;
+                font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; border-radius: 8px;
+            }
+            .mc-relink-close:hover { background: rgba(148, 163, 184, 0.16); color: inherit; }
+            .mc-relink-banner {
+                padding: 11px 13px; border-radius: 12px; font-size: 13px; line-height: 1.65;
+                margin-bottom: 14px; background: rgba(239, 68, 68, 0.1);
+                border: 1px solid rgba(239, 68, 68, 0.3); color: #fecaca;
+            }
+            body.light-theme .mc-relink-banner {
+                background: rgba(254, 226, 226, 0.85); color: #991b1b;
+            }
+            .mc-relink-auto-btn {
+                width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+                padding: 12px 16px; border-radius: 12px; border: none; cursor: pointer;
+                background: linear-gradient(135deg, #0284c7, #06b6d4); color: #ffffff;
+                font-family: inherit; font-size: 14px; font-weight: 800; transition: opacity .18s;
+            }
+            .mc-relink-auto-btn:hover:not(:disabled) { opacity: 0.92; }
+            .mc-relink-auto-btn:disabled { opacity: 0.6; cursor: wait; }
+            .mc-relink-divider {
+                display: flex; align-items: center; gap: 10px; margin: 14px 0;
+                font-size: 12px; color: #94a3b8;
+            }
+            .mc-relink-divider::before, .mc-relink-divider::after {
+                content: ''; flex: 1; height: 1px; background: rgba(148, 163, 184, 0.24);
+            }
+            .mc-relink-row { display: flex; gap: 8px; flex-wrap: wrap; }
+            .mc-relink-input {
+                flex: 1; min-width: 165px; padding: 11px 12px; border-radius: 11px;
+                border: 1px solid rgba(148, 163, 184, 0.32); background: rgba(2, 6, 23, 0.55);
+                color: #ffffff; font-family: 'Cascadia Mono', Consolas, monospace;
+                font-size: 16px; font-weight: 800; letter-spacing: 0.16em;
+                text-align: center; text-transform: uppercase; outline: none;
+            }
+            .mc-relink-input:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2); }
+            body.light-theme .mc-relink-input {
+                background: #f8fafc; color: #0f172a; border-color: #cbd5e1;
+            }
+            .mc-relink-submit-btn {
+                padding: 11px 16px; border-radius: 11px; border: none; cursor: pointer;
+                background: linear-gradient(135deg, #dc2626, #ea580c); color: #ffffff;
+                font-family: inherit; font-size: 13.5px; font-weight: 800; white-space: nowrap;
+            }
+            .mc-relink-submit-btn:disabled { opacity: 0.6; cursor: wait; }
+            .mc-relink-result {
+                margin-top: 12px; padding: 10px 13px; border-radius: 11px;
+                font-size: 12.5px; font-weight: 600; line-height: 1.6; display: none;
+            }
+            .mc-relink-result.info { background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(96, 165, 250, 0.38); color: #bfdbfe; }
+            .mc-relink-result.error { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(248, 113, 113, 0.42); color: #fecaca; }
+            .mc-relink-result.success { background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(52, 211, 153, 0.42); color: #a7f3d0; }
+            body.light-theme .mc-relink-result.info { color: #1e40af; }
+            body.light-theme .mc-relink-result.error { color: #991b1b; }
+            body.light-theme .mc-relink-result.success { color: #065f46; }
+            .mc-relink-foot {
+                margin-top: 13px; font-size: 11.5px; color: #94a3b8;
+                display: flex; align-items: center; gap: 6px;
+            }
+        `;
+        document.head.appendChild(st);
+    }
+
+    function friendlyRelinkError(code) {
+        const map = {
+            device_revoked_by_admin: 'تم فصل هذا الجهاز من لوحة الإدارة — يلزم إدخال رمز ربط جديد (XXXX-XXXX) من الجهاز الرئيسي أو لوحة الإدارة.',
+            hub_unreachable: 'تعذر الوصول إلى الجهاز الرئيسي على الشبكة المحلية. تأكد أن الجهاز الرئيسي مفتوح ومتصل بنفس الشبكة، أو استخدم رمز الربط اليدوي أدناه.',
+            no_lan_key: 'لا يوجد مفتاح ربط محلي محفوظ على هذا الجهاز. أدخل رمز الربط (XXXX-XXXX) من الجهاز الرئيسي أو لوحة الإدارة.',
+            hub_pairing_unavailable: 'لم يتمكن الجهاز الرئيسي من إصدار رمز ربط حالياً (تحقق من اتصال الإنترنت على الجهاز الرئيسي).',
+            hub_not_licensed: 'الجهاز الرئيسي لا يملك اشتراكاً نشطاً حالياً.',
+            cloud_not_licensed: 'ميزة السحابة غير مفعّلة في باقة هذا المطعم.',
+            invalid_or_expired_pairing_code: 'رمز الربط غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزاً جديداً.',
+            pairing_code_device_mismatch: 'هذا الرمز مخصص لجهاز آخر. اطلب رمزاً جديداً من الجهاز الرئيسي أو لوحة الإدارة.',
+            device_limit_reached: 'اكتمل عدد الأجهزة المسموحة في الباقة.',
+            license_inactive: 'ترخيص المطعم غير نشط حالياً.',
+            too_many_pairing_attempts: 'محاولات كثيرة مؤقتاً. انتظر قليلاً ثم أعد المحاولة.',
+            relink_in_progress: 'توجد عملية إعادة ربط قيد التنفيذ حالياً… يرجى الانتظار لحظة.',
+        };
+        return map[code] || code || 'تعذر إتمام الربط. بياناتك وفواتيرك محفوظة بالكامل.';
+    }
+
+    function isBrokenCloudState(snap) {
+        if (!snap || snap.cloudLicensed === false) return false;
+        const errText = String(snap.error || snap.lastError || '');
+        const authBroken = /device_auth_required|device_revoked_by_admin|401|403|unauthorized/i.test(errText);
+        return Boolean(snap.revokedByAdmin || (!snap.configured && snap.isHub === false) || authBroken);
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         const anchor = document.querySelector('.pos-top-actions') || document.querySelector('.header-actions');
         if (!anchor || document.getElementById('mc-cloud-sync-pill')) return;
+        ensureCloudPillStyles();
 
         const pill = document.createElement('button');
         pill.id = 'mc-cloud-sync-pill';
@@ -2252,6 +2436,7 @@ window.mcasherAlert = function(msg) {
         pill.style.cssText = 'display:none;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid rgba(148,163,184,.28);background:rgba(15,23,42,.15);color:var(--text-primary,#e2e8f0);font-family:Cairo,sans-serif;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .2s ease;';
 
         const dot = document.createElement('span');
+        dot.className = 'mc-pill-dot';
         dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:#22c55e;flex-shrink:0;';
         const label = document.createElement('span');
         label.textContent = 'متزامن';
@@ -2259,11 +2444,253 @@ window.mcasherAlert = function(msg) {
 
         anchor.insertBefore(pill, anchor.firstChild);
 
+        let latestSnap = null;
+
+        const openCloudRelinkModal = (snap) => {
+            const existing = document.getElementById('mc-cloud-relink-modal');
+            if (existing) existing.remove();
+
+            const overlay = document.createElement('div');
+            overlay.id = 'mc-cloud-relink-modal';
+            overlay.className = 'mc-relink-overlay';
+
+            const card = document.createElement('div');
+            card.className = 'mc-relink-card';
+            card.setAttribute('role', 'dialog');
+            card.setAttribute('aria-modal', 'true');
+
+            const head = document.createElement('div');
+            head.className = 'mc-relink-head';
+            const iconBox = document.createElement('div');
+            iconBox.className = 'mc-relink-icon';
+            const iconI = document.createElement('i');
+            iconI.className = 'ph-fill ph-cloud-warning';
+            iconBox.appendChild(iconI);
+
+            const titleEl = document.createElement('h3');
+            titleEl.className = 'mc-relink-title';
+            titleEl.textContent = 'إعادة ربط الجهاز بالسحابة (دون فقدان السلة أو الفواتير)';
+
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'mc-relink-close';
+            closeBtn.setAttribute('aria-label', 'إغلاق');
+            closeBtn.textContent = '×';
+            head.append(iconBox, titleEl, closeBtn);
+
+            const banner = document.createElement('div');
+            banner.className = 'mc-relink-banner';
+            const revoked = Boolean(snap && snap.revokedByAdmin);
+            banner.textContent = revoked
+                ? 'تم فصل هذا الجهاز من لوحة الإدارة — لحماية المطعم تم إيقاف الربط التلقائي، ويلزم إدخال رمز ربط جديد (XXXX-XXXX) من الجهاز الرئيسي أو لوحة الإدارة.'
+                : 'انقطع الربط السحابي على هذا الجهاز، لكن البيع مستمر وجميع فواتيرك وسلتك المفتوحة محفوظة بأمان. جرّب إعادة الربط التلقائي أو أدخل رمز الربط (XXXX-XXXX).';
+
+            const autoBtn = document.createElement('button');
+            autoBtn.type = 'button';
+            autoBtn.className = 'mc-relink-auto-btn';
+            const autoIcon = document.createElement('i');
+            autoIcon.className = 'ph-bold ph-arrows-clockwise';
+            const autoText = document.createElement('span');
+            autoText.textContent = 'محاولة إعادة الربط التلقائي الآن';
+            autoBtn.append(autoIcon, autoText);
+            if (revoked) autoBtn.style.display = 'none';
+
+            const divider = document.createElement('div');
+            divider.className = 'mc-relink-divider';
+            divider.textContent = revoked
+                ? 'أدخل رمز الربط المؤقت (من الجهاز الرئيسي أو لوحة الإدارة)'
+                : 'أو أدخل رمز ربط مؤقت (XXXX-XXXX)';
+
+            const row = document.createElement('div');
+            row.className = 'mc-relink-row';
+            const codeInp = document.createElement('input');
+            codeInp.type = 'text';
+            codeInp.className = 'mc-relink-input';
+            codeInp.dir = 'ltr';
+            codeInp.placeholder = 'XXXX-XXXX';
+            codeInp.maxLength = 12;
+            codeInp.autocomplete = 'off';
+            codeInp.spellcheck = false;
+
+            const submitBtn = document.createElement('button');
+            submitBtn.type = 'button';
+            submitBtn.className = 'mc-relink-submit-btn';
+            submitBtn.textContent = 'ربط ودمج الفواتير بأمان';
+            row.append(codeInp, submitBtn);
+
+            const resultEl = document.createElement('div');
+            resultEl.className = 'mc-relink-result';
+
+            const foot = document.createElement('div');
+            foot.className = 'mc-relink-foot';
+            const lockI = document.createElement('i');
+            lockI.className = 'ph ph-shield-check';
+            const footSpan = document.createElement('span');
+            footSpan.textContent = 'يأخذ النظام نسخة احتياطية تلقائية قبل الدمج، ولن تُحذف أي فاتورة ولن تتأثر السلة الحالية.';
+            foot.append(lockI, footSpan);
+
+            card.append(head, banner, autoBtn, divider, row, resultEl, foot);
+            overlay.appendChild(card);
+            document.body.appendChild(overlay);
+
+            let busy = false;
+            const setResult = (kind, msg) => {
+                resultEl.className = 'mc-relink-result ' + kind;
+                resultEl.textContent = msg;
+                resultEl.style.display = 'block';
+            };
+            const closeModal = () => {
+                if (busy) return;
+                document.removeEventListener('keydown', onKeyDown);
+                overlay.remove();
+            };
+            const onKeyDown = (ev) => {
+                if (ev.key === 'Escape') closeModal();
+            };
+            document.addEventListener('keydown', onKeyDown);
+            closeBtn.addEventListener('click', closeModal);
+            overlay.addEventListener('click', (ev) => {
+                if (ev.target === overlay) closeModal();
+            });
+
+            codeInp.addEventListener('input', () => {
+                const cleaned = codeInp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+                codeInp.value = cleaned.length > 4 ? cleaned.slice(0, 4) + '-' + cleaned.slice(4) : cleaned;
+            });
+            codeInp.addEventListener('keydown', (ev) => {
+                if (ev.key !== 'Escape') ev.stopPropagation();
+                if (ev.key === 'Enter') {
+                    ev.preventDefault();
+                    submitBtn.click();
+                }
+            });
+
+            const applySuccess = async (res, fallbackLabel) => {
+                for (const [k, v] of Object.entries((res && res.localSettings) || {})) {
+                    try { localStorage.setItem(k, String(v)); } catch (_) {}
+                }
+                const st = (res && res.mergeStats) || {};
+                const msg = (res && res.reconnectedExisting)
+                    ? 'تمت استعادة الاتصال السحابي وتزامن الفواتير بنجاح ✓ — يمكنك إغلاق النافذة ومتابعة العمل.'
+                    : `تمت إعادة الربط والدمج بنجاح ✓ (${(res && res.restaurantName) || fallbackLabel}) · فواتير مرفوعة: ${Number(st.ordersUploaded) || 0} · محدّثة: ${Number(st.ordersUpdated) || 0} · إقفالات: ${Number(st.closuresUploaded) || 0} · سجلات مالية: ${Number(st.financialRecordsUploaded) || 0} · الإصدار #${Number(res && res.revision) || 0}`;
+                setResult('success', msg);
+                iconBox.style.background = 'rgba(16, 185, 129, 0.18)';
+                iconBox.style.color = '#10b981';
+                iconI.className = 'ph-fill ph-cloud-check';
+                autoBtn.style.display = 'none';
+                codeInp.value = '';
+                try {
+                    const fresh = await ipcRenderer.invoke('cloud-link-status');
+                    if (fresh) renderState(fresh);
+                } catch (_) {}
+            };
+
+            autoBtn.addEventListener('click', async () => {
+                if (busy) return;
+                busy = true;
+                autoBtn.disabled = true;
+                submitBtn.disabled = true;
+                autoText.textContent = 'جارٍ محاولة الربط التلقائي عبر الجهاز الرئيسي…';
+                setResult('info', 'جارٍ التحقق من الجهاز الرئيسي واستعادة الربط السحابي ودمج الفواتير بأمان…');
+                try {
+                    const res = await ipcRenderer.invoke('cloud-auto-relink-via-hub');
+                    if (!res || res.success !== true) {
+                        if (res && res.error === 'device_revoked_by_admin') {
+                            autoBtn.style.display = 'none';
+                            banner.textContent = friendlyRelinkError('device_revoked_by_admin');
+                        }
+                        throw new Error(friendlyRelinkError(res && res.error));
+                    }
+                    await applySuccess(res, 'المطعم');
+                } catch (err) {
+                    setResult('error', (err && err.message) || friendlyRelinkError(''));
+                } finally {
+                    busy = false;
+                    autoBtn.disabled = false;
+                    submitBtn.disabled = false;
+                    autoText.textContent = 'محاولة إعادة الربط التلقائي الآن';
+                }
+            });
+
+            submitBtn.addEventListener('click', async () => {
+                if (busy) return;
+                const rawCode = codeInp.value.trim().toUpperCase();
+                if (rawCode.replace(/[^A-Z0-9]/g, '').length < 6) {
+                    setResult('error', 'يرجى إدخال رمز ربط صحيح (مثال: XXXX-XXXX).');
+                    codeInp.focus();
+                    return;
+                }
+                busy = true;
+                autoBtn.disabled = true;
+                submitBtn.disabled = true;
+                codeInp.disabled = true;
+                submitBtn.textContent = 'جارٍ النسخ والدمج…';
+                setResult('info', 'جارٍ أخذ نسخة احتياطية تلقائية ورفع ودمج جميع الفواتير المحلية… لا تغلق التطبيق.');
+                try {
+                    const hostname = await ipcRenderer.invoke('get-hostname').catch(() => 'POS');
+                    const res = await ipcRenderer.invoke('cloud-relink-merge-pairing', {
+                        code: rawCode,
+                        deviceName: hostname,
+                    });
+                    if (!res || res.success !== true) {
+                        throw new Error(friendlyRelinkError(res && res.error));
+                    }
+                    await applySuccess(res, 'المطعم');
+                } catch (err) {
+                    setResult('error', `تعذر الدمج (فواتيرك وسلتك محفوظة بالكامل): ${(err && err.message) || 'خطأ غير متوقع'}`);
+                } finally {
+                    busy = false;
+                    autoBtn.disabled = false;
+                    submitBtn.disabled = false;
+                    codeInp.disabled = false;
+                    submitBtn.textContent = 'ربط ودمج الفواتير بأمان';
+                }
+            });
+
+            if (revoked) setTimeout(() => codeInp.focus(), 60);
+        };
+
         const renderState = (snap) => {
-            if (!snap || !snap.configured) {
-                pill.style.display = 'none';
+            if (!snap) return;
+            latestSnap = snap;
+            pill.classList.remove('mc-pill-broken', 'mc-pill-lan');
+            pill.style.color = 'var(--text-primary,#e2e8f0)';
+
+            // 1. باقة محلي فقط (LAN) — شارة خضراء هادئة بدون أي تحذير سحابي
+            if (snap.cloudLicensed === false) {
+                pill.style.display = 'inline-flex';
+                pill.classList.add('mc-pill-lan');
+                dot.style.background = '#10b981';
+                pill.style.borderColor = 'rgba(16,185,129,.38)';
+                pill.style.background = 'rgba(16,185,129,.12)';
+                label.textContent = 'وضع محلي (LAN)';
+                pill.title = 'المطعم يعمل بباقة الشبكة المحلية فقط (LAN).\nالبيانات محفوظة وتعمل بدون إنترنت — ويمكن لصاحب المطعم الترقية إلى السحابة في أي وقت من الإعدادات.';
                 return;
             }
+
+            // 2. باقة سحابية لكن الجهاز انقطع ربطه أو رُفض توثيقه أو فُصل من الإدارة — لا تختفي الشارة أبداً!
+            if (isBrokenCloudState(snap)) {
+                pill.style.display = 'inline-flex';
+                pill.classList.add('mc-pill-broken');
+                dot.style.background = '#ef4444';
+                label.textContent = 'السحابة غير مرتبطة';
+                pill.title = snap.revokedByAdmin
+                    ? 'تم فصل هذا الجهاز من لوحة الإدارة — انقر لإعادة الربط برمز جديد دون فقدان السلة أو الفواتير'
+                    : 'انقطع الربط السحابي — الفواتير محفوظة محلياً. انقر لإعادة الربط والدمج الفوري دون فقدان السلة';
+                return;
+            }
+
+            // 3. الجهاز الرئيسي بانتظار التفعيل السحابي الأولي
+            if (!snap.configured) {
+                pill.style.display = 'inline-flex';
+                dot.style.background = '#38bdf8';
+                pill.style.borderColor = 'rgba(56,189,248,.4)';
+                pill.style.background = 'rgba(56,189,248,.12)';
+                label.textContent = 'جارٍ تفعيل السحابة';
+                pill.title = 'بانتظار إكمال التفعيل السحابي للجهاز الرئيسي — انقر للتحقق والمحاولة الآن';
+                return;
+            }
+
             pill.style.display = 'inline-flex';
             const outbox = snap.outbox || {};
             const pending = Number(outbox.pending) || 0;
@@ -2282,7 +2709,7 @@ window.mcasherAlert = function(msg) {
                 dot.style.background = '#f59e0b';
                 pill.style.borderColor = 'rgba(245,158,11,.5)';
                 pill.style.background = 'rgba(245,158,11,.14)';
-                label.textContent = pending > 0 ? `غير متصل (${pending})` : 'غير متصل';
+                label.textContent = pending > 0 ? `وضع أوفلاين (${pending})` : 'وضع أوفلاين';
             } else if (snap.activePhase && snap.activePhase !== 'idle') {
                 dot.style.background = '#3b82f6';
                 pill.style.borderColor = 'rgba(59,130,246,.5)';
@@ -2308,6 +2735,7 @@ window.mcasherAlert = function(msg) {
             }
 
             const lines = [
+                !snap.online ? 'لا يوجد اتصال بالإنترنت حالياً — البيع مستمر والفواتير محفوظة وستُرفع تلقائياً عند عودة الشبكة' : '',
                 `الإصدار المحلي/السحابي: ${Number(snap.localRevision) || 0} / ${Number(snap.serverRevision) || 0}`,
                 `قيد الإرسال: ${pending} · فاشلة: ${failed}`,
                 `آخر تحقق ناجح: ${lastTime}`,
@@ -2320,13 +2748,34 @@ window.mcasherAlert = function(msg) {
 
         let syncing = false;
         pill.addEventListener('click', async () => {
+            if (latestSnap && latestSnap.cloudLicensed === false) {
+                if (typeof window.mcHasPerm === 'function' && window.mcHasPerm('sys_admin')) {
+                    if (window.location.pathname.endsWith('settings.html')) {
+                        const backupTab = document.querySelector('.settings-tab[data-target="page-backup"]');
+                        if (backupTab) backupTab.click();
+                    } else {
+                        window.location.href = 'settings.html?tab=page-backup';
+                    }
+                }
+                return;
+            }
+            if (isBrokenCloudState(latestSnap)) {
+                openCloudRelinkModal(latestSnap);
+                return;
+            }
             if (syncing) return;
             syncing = true;
             label.textContent = 'جارٍ التحقق…';
             try {
                 const res = await ipcRenderer.invoke('cloud-sync-now');
-                if (res && res.verified) renderState(res.verified);
-                else if (res && res.status) renderState(res.status);
+                const nextSnap = (res && res.status) || (res && res.verified) || null;
+                if (nextSnap) {
+                    renderState(nextSnap);
+                    if (isBrokenCloudState(nextSnap)) openCloudRelinkModal(nextSnap);
+                } else {
+                    const fresh = await ipcRenderer.invoke('cloud-link-status').catch(() => null);
+                    if (fresh) renderState(fresh);
+                }
             } catch (_) {
             } finally {
                 syncing = false;
@@ -2334,7 +2783,12 @@ window.mcasherAlert = function(msg) {
         });
 
         ipcRenderer.on('cloud-sync-state-changed', (_ev, snap) => renderState(snap));
-        ipcRenderer.invoke('cloud-sync-diagnostics').then(renderState).catch(() => {});
+        ipcRenderer.invoke('cloud-link-status')
+            .then((st) => {
+                if (st) renderState(st);
+                else return ipcRenderer.invoke('cloud-sync-diagnostics').then(renderState);
+            })
+            .catch(() => ipcRenderer.invoke('cloud-sync-diagnostics').then(renderState).catch(() => {}));
     });
 })();
 

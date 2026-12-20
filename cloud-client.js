@@ -366,12 +366,19 @@ class CloudClient {
       signedLicense: result.signedLicense || null,
     };
   }
-  async createDevicePairingCode(label) {
+  async createDevicePairingCode(label, options = {}) {
     const s = this.load();
     if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
-    return this.request(s.endpoint, '/v1/devices/pairing-codes', 'POST', s.accessToken, {
+    const payload = {
       label: String(label || '').trim().slice(0, 100),
-    });
+    };
+    if (options && options.targetDeviceId) {
+      payload.targetDeviceId = String(options.targetDeviceId).trim().slice(0, 200);
+    }
+    if (options && options.autoEnroll) {
+      payload.autoEnroll = true;
+    }
+    return this.request(s.endpoint, '/v1/devices/pairing-codes', 'POST', s.accessToken, payload);
   }
   async claimDevicePairing(endpoint, code, deviceId, deviceName) {
     endpoint = normalizeEndpoint(endpoint);

@@ -11,10 +11,10 @@
 <body>
   <main class="card">
     <h1>الانضمام إلى مطعم قائم</h1>
-    <p>اربط هذا الجهاز بمطعمك عبر الشبكة المحلية أو عبر الإنترنت برمز ربط سريع (15 دقيقة) من الجهاز الرئيسي — دون ربط الجهاز بموظف محدد.</p>
-    <div class="join-modes"><button id="mode-lan" class="mode-btn active" type="button">الشبكة المحلية (LAN)</button><button id="mode-cloud" class="mode-btn" type="button">الإنترنت برمز ربط الجهاز</button></div>
+    <p>اربط هذا الجهاز بمطعمك عبر الشبكة المحلية (ويُربط بالسحابة تلقائياً أيضاً إذا كانت باقة مطعمك تدعم السحابة) أو عبر الإنترنت برمز ربط سريع (15 دقيقة) من الجهاز الرئيسي — دون ربط الجهاز بموظف محدد.</p>
+    <div class="join-modes"><button id="mode-lan" class="mode-btn active" type="button">الشبكة المحلية (LAN)</button><button id="mode-cloud" class="mode-btn" type="button">الإنترنت برمز ربط (للباقات السحابية)</button></div>
     <section id="lan-pane" class="join-pane">
-    <div id="status" class="status">جارٍ البحث عن جهاز المطعم الرئيسي على الشبكة المحلية...</div>
+    <div id="status" class="status">جارٍ البحث عن جهاز المطعم الرئيسي على الشبكة المحلية... (مناسب للباقة المحلية والباقة السحابية معاً)</div>
     <div id="devices" class="devices"></div>
     <form id="join-form" class="fields" autocomplete="off">
       <label>اسم المستخدم الذي أنشأه مدير المطعم<input id="username" required autocomplete="username"></label>

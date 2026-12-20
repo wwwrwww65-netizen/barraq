@@ -214,6 +214,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
         refreshLicenseUi();
+        try {
+            const { ipcRenderer } = require('electron');
+            ipcRenderer.on('license-killed', (_ev, data) => {
+                if (data && data.restored) refreshLicenseUi();
+            });
+        } catch (_) {}
 
         btnWebPortal?.addEventListener('click', async () => {
             if (!isCurrentUserOwnerOrAdmin()) return;
@@ -585,9 +591,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const cloudInviteCreate = document.getElementById('cloud-invite-create');
     const cloudInviteResult = document.getElementById('cloud-invite-result');
     const cloudRelinkArea = document.getElementById('cloud-relink-area');
+    const cloudRelinkLabel = document.getElementById('cloud-relink-label');
+    const cloudRelinkDesc = document.getElementById('cloud-relink-desc');
+    const cloudRelinkAuto = document.getElementById('cloud-relink-auto');
     const cloudRelinkCode = document.getElementById('cloud-relink-code');
     const cloudRelinkSubmit = document.getElementById('cloud-relink-submit');
     const cloudRelinkResult = document.getElementById('cloud-relink-result');
+    const cloudUpgradeCtaArea = document.getElementById('cloud-upgrade-cta-area');
+    const cloudUpgradeBtn = document.getElementById('cloud-upgrade-btn');
+    const cloudUpgradeNote = document.getElementById('cloud-upgrade-note');
     let cloudSyncTimer = null;
 
     if (cloudSyncTitle && cloudSyncNow) {
@@ -664,14 +676,44 @@ document.addEventListener('DOMContentLoaded', () => {
                 container.appendChild(row);
             }
         };
+        const isSettingsOwnerOrAdmin = () => {
+            try {
+                const raw = JSON.parse(localStorage.getItem('currentUser') || 'null');
+                if (!raw) return false;
+                if (raw.isOwner === true || raw.role === 'المدير العام' || raw.role === '1' || raw.role === 'مدير نظام') return true;
+                const roles = JSON.parse(localStorage.getItem('system_roles') || '[]');
+                const matched = Array.isArray(roles) ? roles.find((r) => String(r.id) === String(raw.role) || r.name === raw.role) : null;
+                return Boolean(matched && matched.perms && matched.perms.sys_admin);
+            } catch (_) {
+                return false;
+            }
+        };
+        const friendlyCloudRelinkError = (code) => {
+            const errMap = {
+                device_revoked_by_admin: 'تم فصل هذا الجهاز من لوحة الإدارة — يلزم إدخال رمز ربط جديد (XXXX-XXXX) من الجهاز الرئيسي أو لوحة الإدارة.',
+                hub_unreachable: 'تعذر الوصول إلى الجهاز الرئيسي على الشبكة المحلية. تأكد أن الجهاز الرئيسي مفتوح ومتصل بنفس الشبكة، أو أدخل رمز الربط أدناه.',
+                no_lan_key: 'لا يوجد مفتاح ربط محلي محفوظ على هذا الجهاز. أدخل رمز الربط (XXXX-XXXX) أدناه.',
+                hub_pairing_unavailable: 'لم يتمكن الجهاز الرئيسي من إصدار رمز ربط حالياً (تحقق من اتصال الإنترنت على الجهاز الرئيسي).',
+                hub_not_licensed: 'الجهاز الرئيسي لا يملك اشتراكاً نشطاً حالياً.',
+                invalid_or_expired_pairing_code: 'رمز الربط غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزاً جديداً.',
+                pairing_code_device_mismatch: 'هذا الرمز مخصص لجهاز آخر. اطلب رمزاً جديداً من الجهاز الرئيسي أو لوحة الإدارة.',
+                device_limit_reached: 'اكتمل عدد الأجهزة المسموحة في الباقة.',
+                cloud_not_licensed: 'ميزة السحابة غير مفعلة لهذا المطعم.',
+                license_inactive: 'ترخيص المطعم غير نشط حالياً.',
+                too_many_pairing_attempts: 'محاولات كثيرة مؤقتاً. انتظر قليلاً ثم أعد المحاولة.',
+                relink_in_progress: 'توجد عملية إعادة ربط قيد التنفيذ حالياً… يرجى الانتظار.',
+            };
+            return errMap[code] || code || 'تعذر إعادة الربط بالسحابة';
+        };
         const refreshCloudStatus = async () => {
             try {
                 const [status, licInfo] = await Promise.all([
                     ipcRenderer.invoke('cloud-link-status'),
                     ipcRenderer.invoke('license-get-info').catch(() => null),
                 ]);
-                const cloudLicensed = !licInfo || !licInfo.services || licInfo.services.cloud !== false;
-                const authBroken = status.online === false && /device_auth_required|401|403|unauthorized/i.test(String(status.error || status.lastError || ''));
+                const cloudLicensed = status.cloudLicensed !== false && (!licInfo || !licInfo.services || licInfo.services.cloud !== false);
+                const revokedByAdmin = Boolean(status.revokedByAdmin) || /device_revoked_by_admin/i.test(String(status.error || status.lastError || ''));
+                const authBroken = revokedByAdmin || /device_auth_required|device_revoked_by_admin|401|403|unauthorized/i.test(String(status.error || status.lastError || ''));
                 const needsSafeRelink = cloudLicensed && ((!status.configured && !status.isHub) || authBroken);
                 if (cloudInviteArea) {
                     cloudInviteArea.style.display = cloudLicensed && status.configured && status.online !== false && status.isHub && status.hasSnapshot ? 'block' : 'none';
@@ -679,17 +721,49 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (cloudRelinkArea) {
                     cloudRelinkArea.style.display = needsSafeRelink ? 'block' : 'none';
                 }
+                if (cloudRelinkAuto) {
+                    cloudRelinkAuto.style.display = revokedByAdmin ? 'none' : 'inline-flex';
+                }
+                if (cloudRelinkLabel) {
+                    cloudRelinkLabel.textContent = revokedByAdmin
+                        ? 'تم فصل هذا الجهاز من لوحة الإدارة — أدخل رمز ربط جديد لإعادة ربطه بأمان'
+                        : 'إعادة ربط هذا الجهاز بالسحابة (مع حفظ ودمج جميع فواتيره المحلية بأمان)';
+                }
+                if (cloudRelinkDesc) {
+                    cloudRelinkDesc.textContent = revokedByAdmin
+                        ? 'لحماية المطعم تم إيقاف الربط التلقائي لهذا الجهاز. اطلب رمز ربط جديد (XXXX-XXXX) من الجهاز الرئيسي أو لوحة الإدارة لإعادة الربط ودمج أي فواتير محلية بأمان.'
+                        : 'جرّب الربط التلقائي من الجهاز الرئيسي بنقرة واحدة، أو أدخل رمز ربط الجهاز (XXXX-XXXX). سيأخذ النظام نسخة احتياطية تلقائية أولاً ثم يرفع ويدمج جميع الفواتير دون فقدان أي بيانات.';
+                }
+                if (cloudUpgradeCtaArea) {
+                    if (!cloudLicensed) {
+                        cloudUpgradeCtaArea.style.display = 'block';
+                        const canUpgradeHere = status.isHub !== false && isSettingsOwnerOrAdmin();
+                        if (cloudUpgradeBtn) cloudUpgradeBtn.style.display = canUpgradeHere ? 'inline-flex' : 'none';
+                        if (cloudUpgradeNote) {
+                            cloudUpgradeNote.textContent = canUpgradeHere
+                                ? 'فوراً عند الاشتراك أو الترقية إلى باقة (محلي + سحابي)، سترتبط جميع أجهزة مطعمك بالسحابة تلقائياً دون أي إعداد يدوي.'
+                                : 'يمكن لصاحب المطعم الاشتراك أو الترقية إلى السحابة من الجهاز الرئيسي، وسترتبط جميع الأجهزة تلقائياً فور التفعيل.';
+                        }
+                    } else {
+                        cloudUpgradeCtaArea.style.display = 'none';
+                    }
+                }
                 const outbox = status.outbox || {};
                 const pendingCount = Number(outbox.pending) || 0;
                 const failedCount = Number(outbox.failed) || 0;
                 if (!cloudLicensed) {
-                    cloudSyncTitle.textContent = 'النسخة المحلية الدائمة (LAN فقط)';
-                    cloudSyncSubtitle.textContent = 'المزامنة السحابية غير مشمولة في هذه الباقة — الشبكة المحلية (LAN) تعمل بالكامل بدون إنترنت.';
+                    cloudSyncTitle.textContent = 'النسخة المحلية (LAN فقط)';
+                    cloudSyncSubtitle.textContent = 'جميع أجهزة مطعمك تعمل على الشبكة المحلية بكفاءة وبدون حاجة للإنترنت.';
                     cloudSyncIcon.className = 'ph-fill ph-hard-drives'; cloudSyncIcon.style.color = '#10b981';
                     cloudSyncNow.style.display = 'none';
+                } else if (revokedByAdmin) {
+                    cloudSyncTitle.textContent = 'تم فصل هذا الجهاز من لوحة الإدارة';
+                    cloudSyncSubtitle.textContent = 'الفواتير الجديدة محفوظة محلياً بأمان — أدخل رمز ربط جديد (XXXX-XXXX) أدناه لإعادة الربط ودمج البيانات.';
+                    cloudSyncIcon.className = 'ph-fill ph-shield-warning'; cloudSyncIcon.style.color = '#ef4444';
+                    cloudSyncNow.style.display = '';
                 } else if (!status.configured && !status.isHub) {
                     cloudSyncTitle.textContent = 'تنبيه: انقطع الربط السحابي على هذا الجهاز الفرعي!';
-                    cloudSyncSubtitle.textContent = 'الفواتير الجديدة تُحفظ محلياً فقط حالياً — أدخل رمز ربط الجهاز (XXXX-XXXX) أدناه لإعادة الربط ودمج فواتير هذا الجهاز بأمان.';
+                    cloudSyncSubtitle.textContent = 'الفواتير الجديدة تُحفظ محلياً فقط حالياً — اضغط «الربط التلقائي» أو أدخل رمز الربط (XXXX-XXXX) أدناه لدمج فواتير هذا الجهاز بأمان.';
                     cloudSyncIcon.className = 'ph-fill ph-cloud-warning'; cloudSyncIcon.style.color = '#ef4444';
                     cloudSyncNow.style.display = '';
                 } else if (!status.configured) {
@@ -700,9 +774,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else if (status.online === false) {
                     cloudSyncTitle.textContent = authBroken
                         ? 'تنبيه: تعذر توثيق هذا الجهاز مع السحابة!'
-                        : 'المزامنة مؤجلة — البيانات محفوظة محليًا';
+                        : 'وضع أوفلاين — البيانات محفوظة محليًا';
                     cloudSyncSubtitle.textContent = authBroken
-                        ? 'أدخل رمز ربط جهاز جديد (XXXX-XXXX) أدناه لإعادة الربط ودمج البيانات المحلية بأمان.'
+                        ? 'اضغط «الربط التلقائي» أو أدخل رمز ربط جديد (XXXX-XXXX) أدناه لإعادة الربط ودمج البيانات بأمان.'
                         : (status.error || 'سيُعاد الإرسال والتحقق تلقائياً عند عودة الاتصال.');
                     cloudSyncIcon.className = 'ph-fill ph-cloud-slash'; cloudSyncIcon.style.color = (status.pendingAlert || authBroken) ? '#ef4444' : '#f59e0b';
                     cloudSyncNow.style.display = '';
@@ -710,27 +784,101 @@ document.addEventListener('DOMContentLoaded', () => {
                     cloudSyncTitle.textContent = 'تنبيه: توجد عمليات تحتاج متابعة وإصلاح';
                     cloudSyncSubtitle.textContent = status.lastError || 'اضغط "مزامنة الآن" لإعادة المحاولة والتحقق الشامل.';
                     cloudSyncIcon.className = 'ph-fill ph-cloud-warning'; cloudSyncIcon.style.color = '#ef4444';
+                    cloudSyncNow.style.display = '';
                 } else if (status.verifiedInSync && pendingCount === 0) {
                     cloudSyncTitle.textContent = status.allDevicesSynced
                         ? 'متطابق 100% مع الخادم وجميع الأجهزة'
                         : 'متطابق 100% مع الخادم';
                     cloudSyncSubtitle.textContent = `إصدار السحابة: ${Number(status.revision ?? status.serverRevision) || 0} · آخر تحقق: ${formatSyncTime(status.lastVerifiedAt || status.lastSuccessfulSyncAt)}`;
                     cloudSyncIcon.className = 'ph-fill ph-cloud-check'; cloudSyncIcon.style.color = '#22c55e';
+                    cloudSyncNow.style.display = '';
                 } else {
                     cloudSyncTitle.textContent = pendingCount > 0 ? `متصل — جارٍ رفع ${pendingCount} عملية` : 'متصل بخادم المطعم — جارٍ التحقق';
                     cloudSyncSubtitle.textContent = `إصدار محلي/سحابي: ${Number(status.localRevision) || 0} / ${Number(status.revision ?? status.serverRevision) || 0}`;
                     cloudSyncIcon.className = 'ph-fill ph-cloud-arrow-up'; cloudSyncIcon.style.color = '#3b82f6';
+                    cloudSyncNow.style.display = '';
                 }
-                const ordersCount = status.serverCounts && status.serverCounts.orders != null ? ` · الفواتير بالسحابة: ${status.serverCounts.orders}` : '';
-                const healedInfo = Number(status.autoHealedCount) > 0 ? ` · إصلاح تلقائي: ${status.autoHealedCount}` : '';
-                cloudSyncCounts.textContent = `قيد الإرسال: ${pendingCount} · فاشلة: ${failedCount} · تعارضات: ${Number(outbox.conflict) || 0}${ordersCount}${healedInfo}`;
-                renderPeerDevices(status.peerDevices);
+                if (!cloudLicensed) {
+                    cloudSyncCounts.textContent = '';
+                    renderPeerDevices([]);
+                } else {
+                    const ordersCount = status.serverCounts && status.serverCounts.orders != null ? ` · الفواتير بالسحابة: ${status.serverCounts.orders}` : '';
+                    const healedInfo = Number(status.autoHealedCount) > 0 ? ` · إصلاح تلقائي: ${status.autoHealedCount}` : '';
+                    cloudSyncCounts.textContent = `قيد الإرسال: ${pendingCount} · فاشلة: ${failedCount} · تعارضات: ${Number(outbox.conflict) || 0}${ordersCount}${healedInfo}`;
+                    renderPeerDevices(status.peerDevices);
+                }
                 await renderCloudConflicts();
             } catch (error) {
                 cloudSyncTitle.textContent = 'تعذر قراءة حالة المزامنة';
                 cloudSyncSubtitle.textContent = error.message || 'ستبقى البيانات المحلية محفوظة.';
             }
         };
+        if (cloudUpgradeBtn) cloudUpgradeBtn.addEventListener('click', async () => {
+            if (!isSettingsOwnerOrAdmin()) return;
+            const origHtml = cloudUpgradeBtn.innerHTML;
+            cloudUpgradeBtn.disabled = true;
+            cloudUpgradeBtn.innerHTML = '<i class="ph-bold ph-spinner-gap ph-spin"></i> جاري فتح بوابة الترقية…';
+            try {
+                const res = await ipcRenderer.invoke('license-open-web-portal', { intent: 'upgrade', locale: 'ar' });
+                if (res && res.success) {
+                    if (cloudUpgradeNote) cloudUpgradeNote.textContent = 'تم فتح بوابة الاشتراك في المتصفح تلقائياً بحساب مطعمك! فور التفعيل ستتصل جميع الأجهزة بالسحابة تلقائياً خلال ثوانٍ.';
+                } else if (cloudUpgradeNote) {
+                    cloudUpgradeNote.textContent = (res && res.error) || 'تعذر فتح بوابة الترقية. تحقق من الاتصال بالإنترنت.';
+                }
+            } catch (e) {
+                if (cloudUpgradeNote) cloudUpgradeNote.textContent = (e && e.message) || 'تعذر فتح بوابة الترقية.';
+            } finally {
+                cloudUpgradeBtn.disabled = false;
+                cloudUpgradeBtn.innerHTML = origHtml;
+            }
+        });
+        if (cloudRelinkCode) cloudRelinkCode.addEventListener('input', () => {
+            const cleaned = cloudRelinkCode.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+            cloudRelinkCode.value = cleaned.length > 4 ? cleaned.slice(0, 4) + '-' + cleaned.slice(4) : cleaned;
+        });
+        if (cloudRelinkAuto) cloudRelinkAuto.addEventListener('click', async () => {
+            const origHtml = cloudRelinkAuto.innerHTML;
+            cloudRelinkAuto.disabled = true;
+            if (cloudRelinkSubmit) cloudRelinkSubmit.disabled = true;
+            cloudRelinkAuto.innerHTML = '<i class="ph-bold ph-spinner-gap ph-spin"></i> جارٍ الربط التلقائي عبر الجهاز الرئيسي…';
+            if (cloudRelinkResult) {
+                cloudRelinkResult.style.display = 'block';
+                cloudRelinkResult.style.background = 'rgba(59,130,246,.12)';
+                cloudRelinkResult.style.color = 'var(--text-primary)';
+                cloudRelinkResult.textContent = 'جارٍ التواصل مع الجهاز الرئيسي واستعادة الربط السحابي ودمج الفواتير بأمان…';
+            }
+            try {
+                const result = await ipcRenderer.invoke('cloud-auto-relink-via-hub');
+                if (!result || result.success !== true) {
+                    throw new Error(friendlyCloudRelinkError(result && result.error));
+                }
+                for (const [k, v] of Object.entries(result.localSettings || {})) {
+                    try { localStorage.setItem(k, String(v)); } catch (_) {}
+                }
+                const st = result.mergeStats || {};
+                if (cloudRelinkResult) {
+                    cloudRelinkResult.style.display = 'block';
+                    cloudRelinkResult.style.background = 'rgba(34,197,94,.12)';
+                    cloudRelinkResult.style.color = '#4ade80';
+                    cloudRelinkResult.textContent = result.reconnectedExisting
+                        ? 'تمت استعادة الربط السحابي وتزامن الفواتير بنجاح ✓'
+                        : `تم الربط التلقائي والدمج بنجاح مع "${result.restaurantName || 'المطعم'}" ✓ — فواتير مرفوعة: ${Number(st.ordersUploaded) || 0} · محدّثة: ${Number(st.ordersUpdated) || 0} · الإصدار الموحد #${Number(result.revision) || 0}`;
+                }
+                await refreshCloudStatus();
+            } catch (error) {
+                if (cloudRelinkResult) {
+                    cloudRelinkResult.style.display = 'block';
+                    cloudRelinkResult.style.background = 'rgba(239,68,68,.12)';
+                    cloudRelinkResult.style.color = '#fca5a5';
+                    cloudRelinkResult.textContent = (error && error.message) || 'تعذر الربط التلقائي.';
+                }
+                await refreshCloudStatus();
+            } finally {
+                cloudRelinkAuto.disabled = false;
+                if (cloudRelinkSubmit) cloudRelinkSubmit.disabled = false;
+                cloudRelinkAuto.innerHTML = origHtml;
+            }
+        });
         cloudSyncNow.addEventListener('click', async () => {
             cloudSyncNow.disabled = true; cloudSyncNow.textContent = 'جارٍ التزامن…';
             try {
@@ -769,14 +917,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     deviceName: hostname,
                 });
                 if (!result || result.success !== true) {
-                    const errMap = {
-                        invalid_or_expired_pairing_code: 'رمز الربط غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزاً جديداً.',
-                        device_limit_reached: 'اكتمل عدد الأجهزة المسموحة في الباقة.',
-                        cloud_not_licensed: 'ميزة السحابة غير مفعلة لهذا المطعم.',
-                        license_inactive: 'ترخيص المطعم غير نشط حالياً.',
-                        too_many_pairing_attempts: 'محاولات كثيرة مؤقتاً. انتظر قليلاً ثم أعد المحاولة.',
-                    };
-                    throw new Error(errMap[result && result.error] || (result && result.error) || 'تعذر إعادة الربط بالسحابة');
+                    throw new Error(friendlyCloudRelinkError(result && result.error));
                 }
                 for (const [k, v] of Object.entries(result.localSettings || {})) {
                     try { localStorage.setItem(k, String(v)); } catch (_) {}
@@ -843,6 +984,7 @@ document.addEventListener('DOMContentLoaded', () => {
             finally { cloudInviteCreate.disabled = false; cloudInviteCreate.textContent = 'إنشاء رمز ربط جهاز'; }
         });
         refreshCloudStatus();
+        ipcRenderer.on('cloud-sync-state-changed', () => { refreshCloudStatus(); });
         cloudSyncTimer = setInterval(refreshCloudStatus, 15000);
         window.addEventListener('beforeunload', () => { if (cloudSyncTimer) clearInterval(cloudSyncTimer); }, { once: true });
     }

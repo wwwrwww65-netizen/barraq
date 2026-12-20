@@ -97,6 +97,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const card = document.getElementById('login-relink-card');
         const toggleBtn = document.getElementById('login-relink-toggle');
         const panel = document.getElementById('login-relink-panel');
+        const autoBtn = document.getElementById('login-relink-auto');
+        const dividerEl = document.getElementById('login-relink-divider');
         const codeInp = document.getElementById('login-relink-code');
         const submitBtn = document.getElementById('login-relink-submit');
         const resultEl = document.getElementById('login-relink-result');
@@ -110,18 +112,68 @@ document.addEventListener('DOMContentLoaded', async () => {
             resultEl.hidden = false;
         };
 
+        const friendlyLoginRelinkError = (code) => {
+            const errMap = {
+                device_revoked_by_admin: 'تم فصل هذا الجهاز من لوحة الإدارة — يلزم إدخال رمز ربط جديد (XXXX-XXXX) من الجهاز الرئيسي أو لوحة الإدارة.',
+                hub_unreachable: 'تعذر الوصول إلى الجهاز الرئيسي على الشبكة المحلية. تأكد أن الجهاز الرئيسي مفتوح ومتصل بنفس الشبكة، أو استخدم رمز الربط أدناه.',
+                no_lan_key: 'لا يوجد مفتاح ربط محلي محفوظ على هذا الجهاز. أدخل رمز الربط (XXXX-XXXX) أدناه.',
+                hub_pairing_unavailable: 'لم يتمكن الجهاز الرئيسي من إصدار رمز ربط حالياً (تحقق من اتصال الإنترنت على الجهاز الرئيسي).',
+                hub_not_licensed: 'الجهاز الرئيسي لا يملك اشتراكاً نشطاً حالياً.',
+                invalid_or_expired_pairing_code: 'رمز الربط غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزاً جديداً من لوحة الإدارة أو الجهاز الرئيسي.',
+                pairing_code_device_mismatch: 'هذا الرمز مخصص لجهاز آخر. اطلب رمزاً جديداً.',
+                device_limit_reached: 'اكتمل عدد الأجهزة المسموحة في الباقة.',
+                cloud_not_licensed: 'ميزة السحابة غير مفعلة لهذا المطعم.',
+                license_inactive: 'ترخيص المطعم غير نشط حالياً.',
+                too_many_pairing_attempts: 'محاولات كثيرة مؤقتاً. انتظر قليلاً ثم أعد المحاولة.',
+                relink_in_progress: 'توجد عملية إعادة ربط قيد التنفيذ حالياً… يرجى الانتظار.',
+            };
+            return errMap[code] || code || 'تعذر إعادة الربط بالسحابة';
+        };
+
+        const handleRelinkSuccess = async (result) => {
+            for (const [k, v] of Object.entries(result.localSettings || {})) {
+                try { localStorage.setItem(k, String(v)); } catch (_) {}
+            }
+            await syncLegacyOwnerAccount();
+            const st = result.mergeStats || {};
+            card.classList.add('is-success');
+            panel.hidden = true;
+            toggleBtn.hidden = true;
+            if (titleEl) titleEl.textContent = 'تمت إعادة الربط والدمج بنجاح ✓';
+            if (descEl) descEl.textContent = 'يمكنك الآن تسجيل الدخول بأي حساب تابع للمطعم.';
+            setRelinkResult(
+                'success',
+                result.reconnectedExisting
+                    ? 'تمت استعادة الاتصال السحابي وتزامن الفواتير بنجاح ✓ — يمكنك الآن تسجيل الدخول.'
+                    : `المطعم: "${result.restaurantName || 'المطعم'}" · ` +
+                      `فواتير جديدة مرفوعة: ${Number(st.ordersUploaded) || 0} · ` +
+                      `محدّثة: ${Number(st.ordersUpdated) || 0} · ` +
+                      `إقفالات يومية: ${Number(st.closuresUploaded) || 0} · ` +
+                      `سجلات مالية/مخزنية: ${Number(st.financialRecordsUploaded) || 0} · ` +
+                      `الإصدار الموحد #${Number(result.revision) || 0}`
+            );
+            codeInp.value = '';
+        };
+
         try {
             const [status, licInfo] = await Promise.all([
                 ipc.invoke('cloud-link-status').catch(() => null),
                 ipc.invoke('license-get-info').catch(() => null),
             ]);
             if (!status) return;
-            const cloudLicensed = !licInfo || !licInfo.services || licInfo.services.cloud !== false;
+            const cloudLicensed = status.cloudLicensed !== false && (!licInfo || !licInfo.services || licInfo.services.cloud !== false);
+            if (!cloudLicensed) return;
             const isSecondary = status.isHub === false;
-            const authBroken = status.online === false && /device_auth_required|401|403|unauthorized/i.test(String(status.error || status.lastError || ''));
-            const needsSafeRelink = cloudLicensed && ((isSecondary && !status.configured) || authBroken);
+            const revokedByAdmin = Boolean(status.revokedByAdmin) || /device_revoked_by_admin/i.test(String(status.error || status.lastError || ''));
+            const authBroken = revokedByAdmin || /device_auth_required|device_revoked_by_admin|401|403|unauthorized/i.test(String(status.error || status.lastError || ''));
+            const needsSafeRelink = (isSecondary && !status.configured) || authBroken;
             if (!needsSafeRelink) return;
-            if (authBroken && titleEl) {
+            if (revokedByAdmin) {
+                if (titleEl) titleEl.textContent = 'تم فصل هذا الجهاز من لوحة الإدارة';
+                if (descEl) descEl.textContent = 'لإعادة ربط الجهاز ودمج أي فواتير محلية بأمان، أدخل رمز ربط جديد (XXXX-XXXX) من الجهاز الرئيسي أو لوحة الإدارة.';
+                if (autoBtn) autoBtn.hidden = true;
+                if (dividerEl) dividerEl.hidden = true;
+            } else if (authBroken && titleEl) {
                 titleEl.textContent = 'تعذر توثيق هذا الجهاز مع السحابة';
             }
             card.hidden = false;
@@ -134,6 +186,34 @@ document.addEventListener('DOMContentLoaded', async () => {
             panel.hidden = !nextOpen;
             toggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
             if (nextOpen) setTimeout(() => codeInp.focus(), 60);
+        });
+
+        if (autoBtn) autoBtn.addEventListener('click', async () => {
+            const origAutoHtml = autoBtn.innerHTML;
+            autoBtn.disabled = true;
+            submitBtn.disabled = true;
+            codeInp.disabled = true;
+            autoBtn.innerHTML = '<i class="ph-bold ph-spinner-gap ph-spin"></i> جارٍ الربط التلقائي…';
+            setRelinkResult('info', 'جارٍ التواصل مع الجهاز الرئيسي واستعادة الربط السحابي ودمج الفواتير بأمان…');
+            try {
+                const result = await ipc.invoke('cloud-auto-relink-via-hub');
+                if (!result || result.success !== true) {
+                    if (result && result.error === 'device_revoked_by_admin') {
+                        autoBtn.hidden = true;
+                        if (dividerEl) dividerEl.hidden = true;
+                        if (titleEl) titleEl.textContent = 'تم فصل هذا الجهاز من لوحة الإدارة';
+                    }
+                    throw new Error(friendlyLoginRelinkError(result && result.error));
+                }
+                await handleRelinkSuccess(result);
+            } catch (err) {
+                setRelinkResult('error', (err && err.message) || 'تعذر الربط التلقائي.');
+            } finally {
+                autoBtn.disabled = false;
+                submitBtn.disabled = false;
+                codeInp.disabled = false;
+                autoBtn.innerHTML = origAutoHtml;
+            }
         });
 
         codeInp.addEventListener('input', () => {
@@ -157,6 +237,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             const origSubmitHtml = submitBtn.innerHTML;
             submitBtn.disabled = true;
+            if (autoBtn) autoBtn.disabled = true;
             codeInp.disabled = true;
             submitBtn.innerHTML = '<i class="ph-bold ph-spinner-gap ph-spin"></i> جارٍ الدمج…';
             setRelinkResult('info', 'جارٍ أخذ نسخة احتياطية تلقائية ورفع ودمج جميع الفواتير المحلية مع السحابة… يرجى عدم إغلاق التطبيق.');
@@ -167,39 +248,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                     deviceName: hostname,
                 });
                 if (!result || result.success !== true) {
-                    const errMap = {
-                        invalid_or_expired_pairing_code: 'رمز الربط غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزاً جديداً من لوحة الإدارة.',
-                        device_limit_reached: 'اكتمل عدد الأجهزة المسموحة في الباقة.',
-                        cloud_not_licensed: 'ميزة السحابة غير مفعلة لهذا المطعم.',
-                        license_inactive: 'ترخيص المطعم غير نشط حالياً.',
-                        too_many_pairing_attempts: 'محاولات كثيرة مؤقتاً. انتظر قليلاً ثم أعد المحاولة.',
-                    };
-                    throw new Error(errMap[result && result.error] || (result && result.error) || 'تعذر إعادة الربط بالسحابة');
+                    throw new Error(friendlyLoginRelinkError(result && result.error));
                 }
-                for (const [k, v] of Object.entries(result.localSettings || {})) {
-                    try { localStorage.setItem(k, String(v)); } catch (_) {}
-                }
-                await syncLegacyOwnerAccount();
-                const st = result.mergeStats || {};
-                card.classList.add('is-success');
-                panel.hidden = true;
-                toggleBtn.hidden = true;
-                if (titleEl) titleEl.textContent = 'تمت إعادة الربط والدمج بنجاح ✓';
-                if (descEl) descEl.textContent = 'يمكنك الآن تسجيل الدخول بأي حساب تابع للمطعم.';
-                setRelinkResult(
-                    'success',
-                    `المطعم: "${result.restaurantName || 'المطعم'}" · ` +
-                    `فواتير جديدة مرفوعة: ${Number(st.ordersUploaded) || 0} · ` +
-                    `محدّثة: ${Number(st.ordersUpdated) || 0} · ` +
-                    `إقفالات يومية: ${Number(st.closuresUploaded) || 0} · ` +
-                    `سجلات مالية/مخزنية: ${Number(st.financialRecordsUploaded) || 0} · ` +
-                    `الإصدار الموحد #${Number(result.revision) || 0}`
-                );
-                codeInp.value = '';
+                await handleRelinkSuccess(result);
             } catch (err) {
                 setRelinkResult('error', `تعذر الدمج (بياناتك المحلية محفوظة بالكامل ولم تُمس): ${err && err.message ? err.message : 'خطأ غير متوقع'}`);
             } finally {
                 submitBtn.disabled = false;
+                if (autoBtn) autoBtn.disabled = false;
                 codeInp.disabled = false;
                 submitBtn.innerHTML = origSubmitHtml;
             }

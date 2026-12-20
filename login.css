@@ -178,6 +178,49 @@
     padding-top: 12px;
     border-top: 1px dashed rgba(248, 113, 113, 0.28);
 }
+.login-relink-auto {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: none;
+    background: linear-gradient(135deg, #0284c7, #06b6d4);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: opacity 0.18s ease, transform 0.15s ease;
+}
+.login-relink-auto:hover:not(:disabled) {
+    opacity: 0.94;
+    transform: translateY(-1px);
+}
+.login-relink-auto:disabled {
+    opacity: 0.62;
+    cursor: wait;
+}
+.login-relink-divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0;
+    font-size: 11px;
+    color: rgba(203, 213, 225, 0.72);
+}
+.login-relink-divider::before,
+.login-relink-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: rgba(148, 163, 184, 0.25);
+}
+body.light-theme .login-relink-divider {
+    color: #475569;
+}
 .login-relink-row {
     display: flex;
     gap: 8px;

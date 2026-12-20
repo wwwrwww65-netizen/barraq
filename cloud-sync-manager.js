@@ -447,10 +447,11 @@ function createCloudSyncManager(deps) {
 
               // 1. Auth / License errors -> refresh entitlement, retain pending
               if (status === 401 || status === 403) {
-                onLicenseAuthError(status);
-                dbAPI.recordSyncAttemptFailure(entry.operation_id, msg, Date.now() + 15_000);
+                state.online = false;
                 state.lastError = msg;
                 state.lastErrorAt = Date.now();
+                onLicenseAuthError(status, msg);
+                dbAPI.recordSyncAttemptFailure(entry.operation_id, msg, Date.now() + 15_000);
                 allDrained = false;
                 hitStopError = true;
                 logEvent('warn', 'OUTBOX_AUTH_DEFERRED', msg, { operationId: entry.operation_id, status });
@@ -677,13 +678,15 @@ function createCloudSyncManager(deps) {
     } catch (e) {
       if (refreshGen !== myGen) return false;
       const status = Number(e && e.statusCode) || 0;
+      const msg = String((e && e.message) || 'pull_failed');
+      state.lastError = msg;
+      state.lastErrorAt = Date.now();
       if (status === 401 || status === 403) {
-        onLicenseAuthError(status);
+        state.online = false;
+        onLicenseAuthError(status, msg);
       } else if (!status) {
         state.online = false;
       }
-      state.lastError = String((e && e.message) || 'pull_failed');
-      state.lastErrorAt = Date.now();
       logEvent('warn', 'PULL_SKIPPED', state.lastError, { status });
       return false;
     } finally {
@@ -879,13 +882,15 @@ function createCloudSyncManager(deps) {
     } catch (e) {
       if (verifyGen !== myGen) return getStatusSnapshot();
       const status = Number(e && e.statusCode) || 0;
+      const msg = String((e && e.message) || 'verify_failed');
+      state.lastError = msg;
+      state.lastErrorAt = Date.now();
       if (status === 401 || status === 403) {
-        onLicenseAuthError(status);
+        state.online = false;
+        onLicenseAuthError(status, msg);
       } else if (!status) {
         state.online = false;
       }
-      state.lastError = String((e && e.message) || 'verify_failed');
-      state.lastErrorAt = Date.now();
       logEvent('warn', 'VERIFY_FAILED', state.lastError, { status });
       emitState(true);
       return getStatusSnapshot();
@@ -965,6 +970,19 @@ function createCloudSyncManager(deps) {
     };
   }
 
+  function markRelinked(revision) {
+    const rev = Number(revision) || 0;
+    state.online = true;
+    state.lastError = '';
+    state.lastErrorAt = 0;
+    if (rev > 0) {
+      state.localRevision = rev;
+      state.serverRevision = Math.max(state.serverRevision, rev);
+    }
+    state.lastSuccessfulSyncAt = Date.now();
+    emitState(true);
+  }
+
   return {
     flushOutbox,
     pullAndVerify,
@@ -972,6 +990,7 @@ function createCloudSyncManager(deps) {
     runFullSyncCycle,
     runPollTick,
     checkWatchdog,
+    markRelinked,
     getStatusSnapshot,
     getDiagnostics,
     logEvent
