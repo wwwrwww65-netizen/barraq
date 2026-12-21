@@ -1183,20 +1183,19 @@ class LicenseManager {
     return n;
   }
 
-  handlePeerPingLicense(data, rinfo, instanceId, server) {
+  admitLanClient(clientDeviceId, sourceIp, hostname = '') {
     if (!this.isThisDeviceHub() || !this.isLicenseActive()) return null;
-
-    const clientDeviceId = data.deviceId;
-    if (!clientDeviceId) return null;
+    const cid = String(clientDeviceId || '').trim();
+    const cleanIp = String(sourceIp || '').replace(/^::ffff:/, '').trim();
+    if (!cid || !cleanIp) return null;
 
     const allowed = Number(this.cache.allowedClients) || 1;
     const hubId = getDeviceId();
-
-    const previousClient = this.lanClients.get(clientDeviceId);
-    this.lanClients.set(clientDeviceId, {
-      ip: rinfo.address,
+    const previousClient = this.lanClients.get(cid);
+    this.lanClients.set(cid, {
+      ip: cleanIp,
       lastSeen: Date.now(),
-      hostname: data.hostname || '',
+      hostname: String(hostname || '').slice(0, 120),
       admitted: true,
     });
 
@@ -1206,35 +1205,67 @@ class LicenseManager {
       if (v.admitted && now - v.lastSeen < 30 * 60 * 1000) activeIds.add(id);
     }
 
-    const total = activeIds.size;
+    if (activeIds.size > allowed) {
+      if (!previousClient) this.lanClients.delete(cid);
+      return {
+        accepted: false,
+        rejected: true,
+        hubDeviceId: hubId,
+        clientDeviceId: cid,
+        reason: 'max_clients',
+        allowedClients: allowed,
+      };
+    }
+
+    return {
+      accepted: true,
+      rejected: false,
+      hubDeviceId: hubId,
+      hostname: require('os').hostname(),
+      hasData: true,
+      allowedClients: allowed,
+    };
+  }
+
+  handlePeerPingLicense(data, rinfo, instanceId, server) {
+    const decision = this.admitLanClient(data && data.deviceId, rinfo && rinfo.address, data && data.hostname);
+    if (!decision) return null;
+
     const send = (payload) => {
       try {
         const msg = Buffer.from(JSON.stringify({ ...payload, instanceId }));
-        server.send(msg, 0, msg.length, this._udpPort, this._broadcastAddr);
+        // Direct unicast to requester first (works even on MikroTik / Proxy-ARP where broadcast drops)
+        if (rinfo && rinfo.address) {
+          try { server.send(msg, 0, msg.length, this._udpPort, rinfo.address); } catch (_) {}
+        }
+        if (typeof this._udpSend === 'function') {
+          this._udpSend(msg, 0, msg.length, this._udpPort, this._broadcastAddr);
+        } else {
+          server.send(msg, 0, msg.length, this._udpPort, this._broadcastAddr);
+        }
       } catch (e) {
         console.error('[License] UDP send:', e.message);
       }
     };
 
-    if (total > allowed) {
-      if (!previousClient) this.lanClients.delete(clientDeviceId);
+    if (decision.rejected) {
       send({
         type: 'peer_rejected',
-        hubDeviceId: hubId,
-        clientDeviceId,
-        reason: 'max_clients',
-        allowedClients: allowed,
+        hubDeviceId: decision.hubDeviceId,
+        clientDeviceId: decision.clientDeviceId,
+        reason: decision.reason,
+        allowedClients: decision.allowedClients,
       });
       return { rejected: true };
     }
 
     send({
       type: 'peer_pong',
-      hostname: require('os').hostname(),
+      hostname: decision.hostname,
       hasData: true,
-      hubDeviceId: hubId,
+      hubDeviceId: decision.hubDeviceId,
       accepted: true,
-      allowedClients: allowed,
+      allowedClients: decision.allowedClients,
     });
     return { accepted: true };
   }

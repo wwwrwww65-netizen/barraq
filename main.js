@@ -152,7 +152,17 @@ const licenseManager = require('./licensing/license-manager');
 const { LICENSE_KICK_UDP_TYPE } = require('./licensing/constants');
 const { CloudClient } = require('./cloud-client');
 const { createCloudSyncManager, canonicalStable } = require('./cloud-sync-manager');
-const { createLanMeshCoordinator } = require('./lan-sync-engine');
+const {
+  LAN_MULTICAST_ADDR,
+  computeLanGroupTag,
+  getLocalIpv4Interfaces,
+  isPrivateIpv4,
+  readArpNeighbors,
+  buildRadarCandidates,
+  probeHostHttp,
+  runBoundedPool,
+  createLanMeshCoordinator,
+} = require('./lan-sync-engine');
 
 const PORT = 41234;
 const HTTP_PORT = 41235;
@@ -284,8 +294,12 @@ function handleSyncResponsePart(data, sourceIp) {
   tryApplyAssembledFullSync(buf.parts.join(''), buf.sourceIp || '');
 }
 
-// === Get LAN IP ===
+// === Get LAN IP (always prefers physical Wi-Fi/Ethernet over virtual WSL/Hyper-V adapters) ===
 function getLocalIP() {
+  try {
+    const ranked = getLocalIpv4Interfaces();
+    if (ranked.length > 0 && ranked[0].address) return ranked[0].address;
+  } catch (_) {}
   const ifaces = os.networkInterfaces();
   for (const name of Object.keys(ifaces)) {
     for (const iface of ifaces[name]) {
@@ -293,6 +307,66 @@ function getLocalIP() {
     }
   }
   return '127.0.0.1';
+}
+
+let cachedFirewallDiag = { blockedOnPublic: false, blockedOnPrivate: false, checkedAt: 0 };
+let firewallDiagInFlight = null;
+
+function parseNetshFirewallBlocks(stdout) {
+  let blockedOnPublic = false;
+  let blockedOnPrivate = false;
+  if (!stdout) return { blockedOnPublic, blockedOnPrivate };
+  const blocks = String(stdout).split(/\r?\n\s*\r?\n/);
+  for (const block of blocks) {
+    if (!block || !block.trim()) continue;
+    const enabledYes = /^\s*(?:Enabled|مُمكّن|ممكّن|ممكن)\s*:\s*(?:Yes|نعم)\b/im.test(block);
+    const dirIn = /^\s*(?:Direction|الاتجاه)\s*:\s*(?:In|داخلي|وارد)\b/im.test(block);
+    const actionBlock = /^\s*(?:Action|الإجراء|الاجراء)\s*:\s*(?:Block|حظر)\b/im.test(block);
+    if (!enabledYes || !dirIn || !actionBlock) continue;
+    const profMatch = block.match(/^\s*(?:Profiles|ملفات التعريف)\s*:\s*(.+)$/im);
+    const prof = profMatch ? profMatch[1] : '';
+    if (/\bPublic\b|عام|عامة/i.test(prof)) blockedOnPublic = true;
+    if (/\bPrivate\b|خاص|خاصة/i.test(prof)) blockedOnPrivate = true;
+  }
+  return { blockedOnPublic, blockedOnPrivate };
+}
+
+function checkWindowsFirewallLanBlock(force = false) {
+  if (process.platform !== 'win32') return Promise.resolve(cachedFirewallDiag);
+  const now = Date.now();
+  if (!force && cachedFirewallDiag.checkedAt > 0 && (now - cachedFirewallDiag.checkedAt) < 30_000) {
+    return Promise.resolve(cachedFirewallDiag);
+  }
+  if (firewallDiagInFlight) return firewallDiagInFlight;
+  const { execFile } = require('child_process');
+  firewallDiagInFlight = new Promise((resolve) => {
+    execFile(
+      'netsh',
+      ['advfirewall', 'firewall', 'show', 'rule', 'name=Mister Smart', 'verbose'],
+      { timeout: 2500, windowsHide: true, maxBuffer: 256 * 1024 },
+      (err, stdout) => {
+        if (!err && stdout) {
+          const parsed = parseNetshFirewallBlocks(stdout);
+          cachedFirewallDiag = { ...parsed, checkedAt: Date.now() };
+        } else {
+          cachedFirewallDiag = { blockedOnPublic: false, blockedOnPrivate: false, checkedAt: Date.now() };
+        }
+        firewallDiagInFlight = null;
+        resolve(cachedFirewallDiag);
+      }
+    );
+  });
+  return firewallDiagInFlight;
+}
+
+function enrichLanMeshSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return snap;
+  return {
+    ...snap,
+    firewallBlockWarning: (cachedFirewallDiag.blockedOnPublic || cachedFirewallDiag.blockedOnPrivate)
+      ? { blockedOnPublic: cachedFirewallDiag.blockedOnPublic, blockedOnPrivate: cachedFirewallDiag.blockedOnPrivate }
+      : null,
+  };
 }
 
 function normalizeLanIp(ip) {
@@ -650,10 +724,14 @@ function loadLanLink() {
     if (!cand) continue;
     const lanKey = decryptKey(cand.secret);
     if (lanKey && /^[0-9a-f]{64}$/i.test(lanKey)) {
+      const manualPeerIps = Array.isArray(cand.manualPeerIps)
+        ? [...new Set(cand.manualPeerIps.map((x) => normalizeLanIp(x)).filter((x) => x && isPrivateIpv4(x)))].slice(0, 16)
+        : [];
       const result = {
         lanKey,
         hubDeviceId: String(cand.hubDeviceId || '').trim(),
         hubIp: normalizeLanIp(cand.hubIp || ''),
+        manualPeerIps,
         updatedAt: Number(cand.updatedAt) || 0,
       };
       if (!pObj && bObj) {
@@ -662,7 +740,7 @@ function loadLanLink() {
       return result;
     }
   }
-  return { lanKey: '', hubDeviceId: '', hubIp: '', updatedAt: 0 };
+  return { lanKey: '', hubDeviceId: '', hubIp: '', manualPeerIps: [], updatedAt: 0 };
 }
 
 function saveLanLink(patch) {
@@ -670,10 +748,17 @@ function saveLanLink(patch) {
   const lanKey = String((patch && patch.lanKey) || existing.lanKey || '').trim();
   if (!lanKey || !/^[0-9a-f]{64}$/i.test(lanKey)) return false;
   if (!safeStorage || !safeStorage.isEncryptionAvailable()) return false;
+  const rawManual = (patch && patch.manualPeerIps !== undefined)
+    ? patch.manualPeerIps
+    : (existing.manualPeerIps || []);
+  const manualPeerIps = Array.isArray(rawManual)
+    ? [...new Set(rawManual.map((x) => normalizeLanIp(x)).filter((x) => x && isPrivateIpv4(x)))].slice(0, 16)
+    : [];
   const record = {
     secret: safeStorage.encryptString(lanKey).toString('base64'),
     hubDeviceId: String((patch && patch.hubDeviceId) !== undefined ? patch.hubDeviceId : existing.hubDeviceId || '').trim(),
     hubIp: normalizeLanIp((patch && patch.hubIp) !== undefined ? patch.hubIp : existing.hubIp || ''),
+    manualPeerIps,
     updatedAt: Date.now(),
   };
   const json = JSON.stringify(record);
@@ -914,6 +999,28 @@ function setupHTTPServer() {
       return;
     }
 
+    if (req.method === 'POST' && req.url === '/device-join/ping') {
+      const sourceIp = waRelayClientIp(req);
+      if (!allowWaRelaySource(sourceIp)) {
+        res.writeHead(403); res.end(JSON.stringify({ ok: false, error: 'private_network_only' })); return;
+      }
+      readHttpJsonBody(req, res, 8 * 1024, (err, data) => {
+        if (err) return;
+        const deviceId = String((data && data.deviceId) || '').trim().slice(0, 200);
+        const hostname = String((data && data.hostname) || '').trim().slice(0, 120);
+        if (!deviceId || !licenseManager.isThisDeviceHub() || !licenseManager.isLicenseActive()) {
+          res.writeHead(403); res.end(JSON.stringify({ ok: false, accepted: false, error: 'not_joinable_hub' })); return;
+        }
+        const decision = licenseManager.admitLanClient(deviceId, sourceIp, hostname);
+        if (!decision) {
+          res.writeHead(403); res.end(JSON.stringify({ ok: false, accepted: false, error: 'not_joinable_hub' })); return;
+        }
+        res.writeHead(200, { 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, ...decision }));
+      });
+      return;
+    }
+
     if (req.method === 'POST' && req.url === '/device-join/challenge') {
       const sourceIp = waRelayClientIp(req);
       if (!allowWaRelaySource(sourceIp)) { res.writeHead(403); res.end(JSON.stringify({ error: 'private_network_only' })); return; }
@@ -1136,13 +1243,17 @@ function setupHTTPServer() {
         res.end(JSON.stringify({ error: e.message }));
       }
     } else {
+      const ownHubId = licenseManager.cache.hubDeviceId || (licenseManager.isThisDeviceHub() ? licenseManager.getDeviceId() : '');
       res.writeHead(200);
       res.end(
         JSON.stringify({
           ok: true,
+          app: 'mister-smart',
           instanceId: myInstanceId,
           ip: getLocalIP(),
           hostname: os.hostname() || 'POS',
+          isHub: Boolean(licenseManager.isThisDeviceHub()),
+          lanGroup: computeLanGroupTag(ownHubId),
           waReady: isLocalWaAvailable(),
           waLive: isLocalWaLive(),
         })
@@ -1157,8 +1268,155 @@ function setupHTTPServer() {
   licenseManager.setHttpServer(httpServer);
 }
 
+const joinedMulticastInterfaces = new Set();
+let joinRadarScanInFlight = null;
+let joinRadarLastAt = 0;
+
+function joinMulticastOnAllInterfaces(udpSocket) {
+  if (!udpSocket) return;
+  try { udpSocket.setMulticastTTL(2); } catch (_) {}
+  try { udpSocket.setMulticastLoopback(false); } catch (_) {}
+  const activeAddrs = new Set(getLocalIpv4Interfaces().map((i) => i.address));
+  for (const prevAddr of [...joinedMulticastInterfaces]) {
+    if (!activeAddrs.has(prevAddr)) {
+      try { udpSocket.dropMembership(LAN_MULTICAST_ADDR, prevAddr); } catch (_) {}
+      joinedMulticastInterfaces.delete(prevAddr);
+    }
+  }
+  for (const addr of activeAddrs) {
+    if (joinedMulticastInterfaces.has(addr)) continue;
+    try {
+      udpSocket.addMembership(LAN_MULTICAST_ADDR, addr);
+      joinedMulticastInterfaces.add(addr);
+    } catch (_) {}
+  }
+}
+
+function sendUdpMultiTarget(payloadOrBuffer, extraUnicastIps = [], targetPort = PORT) {
+  if (!server) return;
+  let buf;
+  try {
+    buf = Buffer.isBuffer(payloadOrBuffer)
+      ? payloadOrBuffer
+      : Buffer.from(JSON.stringify(payloadOrBuffer), 'utf8');
+  } catch (_) {
+    return;
+  }
+  const targets = new Set([BROADCAST_ADDR, LAN_MULTICAST_ADDR]);
+  try {
+    for (const iface of getLocalIpv4Interfaces()) {
+      if (iface && iface.broadcast) targets.add(iface.broadcast);
+    }
+  } catch (_) {}
+  if (Array.isArray(extraUnicastIps)) {
+    for (const ip of extraUnicastIps) {
+      const clean = normalizeLanIp(ip);
+      if (clean && isPrivateIpv4(clean)) targets.add(clean);
+    }
+  }
+  if (lastDiscoveredHubIp && isPrivateIpv4(lastDiscoveredHubIp)) {
+    targets.add(lastDiscoveredHubIp);
+  }
+  for (const addr of targets) {
+    try {
+      server.send(buf, 0, buf.length, targetPort, addr, () => {});
+    } catch (_) {}
+  }
+}
+
+async function scanLanForJoinableHubs(clientDeviceId, clientHostname = '') {
+  const cid = String(clientDeviceId || licenseManager.getDeviceId() || '').trim();
+  if (!cid) return;
+  if (joinRadarScanInFlight) return joinRadarScanInFlight;
+  if (Date.now() - joinRadarLastAt < 4000) return;
+  joinRadarLastAt = Date.now();
+  joinRadarScanInFlight = (async () => {
+    try {
+      const ifaces = getLocalIpv4Interfaces();
+      const ownIps = new Set(ifaces.map((i) => i.address));
+      const arpIps = await readArpNeighbors(ifaces).catch(() => []);
+      const lan = loadLanLink();
+      const candidates = buildRadarCandidates({
+        ifaces,
+        ownIps,
+        rememberedIps: [lastDiscoveredHubIp, lan.hubIp].filter(Boolean),
+        manualIps: lan.manualPeerIps || [],
+        arpIps,
+        maxCandidates: 300,
+      });
+      await runBoundedPool(candidates, 32, async (ip) => {
+        const probe = await probeHostHttp(ip, HTTP_PORT, 420);
+        if (!probe || !probe.ok || !probe.data) return;
+        const info = probe.data;
+        if (info.instanceId && String(info.instanceId) === String(myInstanceId)) return;
+        if (info.app && info.app !== 'mister-smart') return;
+        if (info.isHub === false) return;
+        const body = Buffer.from(JSON.stringify({
+          deviceId: cid,
+          hostname: String(clientHostname || os.hostname() || 'POS').slice(0, 120),
+        }));
+        const decision = await new Promise((resolve) => {
+          const req = http.request({
+            hostname: ip,
+            port: HTTP_PORT,
+            path: '/device-join/ping',
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'content-length': body.length },
+            timeout: 2500,
+            agent: false,
+          }, (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => {
+              try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+              catch (_) { resolve(null); }
+            });
+          });
+          req.on('timeout', () => { req.destroy(); resolve(null); });
+          req.on('error', () => resolve(null));
+          req.end(body);
+        });
+        if (!decision) return;
+        if (decision.rejected) {
+          BrowserWindow.getAllWindows().forEach((win) => {
+            if (!win.isDestroyed()) {
+              win.webContents.send('license-peer-rejected', {
+                hubDeviceId: decision.hubDeviceId,
+                clientDeviceId: cid,
+                allowedClients: decision.allowedClients,
+                reason: decision.reason,
+              });
+            }
+          });
+        } else if (decision.accepted === true && decision.hubDeviceId) {
+          const expectedHubId = licenseManager.cache.hubDeviceId || '';
+          if (expectedHubId && String(decision.hubDeviceId) === expectedHubId) {
+            rememberDiscoveredHubIp(ip);
+          }
+          BrowserWindow.getAllWindows().forEach((win) => {
+            if (!win.isDestroyed()) {
+              win.webContents.send('peer-discovered', {
+                ip,
+                hostname: decision.hostname || info.hostname || ip,
+                hasData: true,
+                hubDeviceId: String(decision.hubDeviceId),
+                accepted: true,
+                allowedClients: Number(decision.allowedClients) || 0,
+              });
+            }
+          });
+        }
+      });
+    } catch (_) {
+    } finally {
+      joinRadarScanInFlight = null;
+    }
+  })();
+  return joinRadarScanInFlight;
+}
+
 function setupNetworkSync() {
-  server = dgram.createSocket('udp4');
+  server = dgram.createSocket({ type: 'udp4', reuseAddr: true });
 
   server.on('error', (err) => {
     console.error(`UDP error:\n${err.stack}`);
@@ -1384,16 +1642,16 @@ function setupNetworkSync() {
   server.on('listening', () => {
     try {
       server.setBroadcast(true);
-      console.log('Network Sync listening on ' + PORT);
+      joinMulticastOnAllInterfaces(server);
+      console.log('Network Sync listening on ' + PORT + ' (Broadcast + Multicast ' + LAN_MULTICAST_ADDR + ')');
       const announceLicensePresence = () => {
         if (!server || !server.address()) return;
-        const packet = Buffer.from(JSON.stringify({
+        sendUdpMultiTarget({
           type: 'peer_presence',
           instanceId: myInstanceId,
           deviceId: licenseManager.getDeviceId(),
           hostname: os.hostname(),
-        }));
-        try { server.send(packet, 0, packet.length, PORT, BROADCAST_ADDR); } catch (_) {}
+        });
       };
       announceLicensePresence();
       const licensePresenceTimer = setInterval(announceLicensePresence, 60_000);
@@ -1426,10 +1684,12 @@ function setupNetworkSync() {
       } else {
         syncRendererSettingToCloud(data);
       }
+      if (data.type === 'peer_ping') {
+        scanLanForJoinableHubs(data.deviceId, data.hostname).catch(() => {});
+      }
       if (!server) return;
       data.instanceId = myInstanceId;
-      const message = Buffer.from(JSON.stringify(data));
-      server.send(message, 0, message.length, PORT, BROADCAST_ADDR);
+      sendUdpMultiTarget(data);
     } catch (e) {
       console.error(e);
     }
@@ -1438,16 +1698,13 @@ function setupNetworkSync() {
   function broadcastPeerPresence() {
     try {
       if (!server) return;
-      const msg = Buffer.from(
-        JSON.stringify({
-          type: 'peer_presence',
-          instanceId: myInstanceId,
-          deviceId: licenseManager.getDeviceId(),
-          isHub: licenseManager.isThisDeviceHub(),
-          hostname: os.hostname(),
-        })
-      );
-      server.send(msg, 0, msg.length, PORT, BROADCAST_ADDR);
+      sendUdpMultiTarget({
+        type: 'peer_presence',
+        instanceId: myInstanceId,
+        deviceId: licenseManager.getDeviceId(),
+        isHub: licenseManager.isThisDeviceHub(),
+        hostname: os.hostname(),
+      });
     } catch (e) { }
   }
 
@@ -1460,7 +1717,12 @@ function setupNetworkSync() {
   licenseManager.setNetworkRefs(
     (msg, off, len, port, addr) => {
       try {
-        server.send(msg, off, len, port, addr);
+        const slice = Buffer.isBuffer(msg) ? msg.subarray(off, off + len) : Buffer.from(String(msg || ''));
+        if (addr && addr !== BROADCAST_ADDR) {
+          server.send(slice, 0, slice.length, port || PORT, addr, () => {});
+        } else {
+          sendUdpMultiTarget(slice, [], port || PORT);
+        }
       } catch (e) {
         console.error('[License] UDP relay:', e.message);
       }
@@ -1824,8 +2086,7 @@ function broadcastDBChanged() {
     // 2. Broadcast to LAN peers via UDP if available
     try {
       if (server) {
-        const msg = Buffer.from(JSON.stringify({ type: 'db_changed', instanceId: myInstanceId }));
-        server.send(msg, 0, msg.length, PORT, BROADCAST_ADDR, () => {});
+        sendUdpMultiTarget({ type: 'db_changed', instanceId: myInstanceId });
       }
     } catch (e) { }
   }, debounceMs);
@@ -1908,11 +2169,30 @@ function getLanMeshCoordinator() {
       },
       getWaReady: () => isLocalWaAvailable(),
       getWaLive: () => isLocalWaLive(),
-      sendUdp: (obj) => {
+      getRememberedIps: () => {
+        const list = [];
+        if (lastDiscoveredHubIp) list.push(lastDiscoveredHubIp);
+        try {
+          const link = loadLanLink();
+          if (link && link.hubIp) list.push(link.hubIp);
+        } catch (_) {}
+        return list;
+      },
+      getManualPeerIps: () => {
+        try {
+          const link = loadLanLink();
+          return Array.isArray(link && link.manualPeerIps) ? link.manualPeerIps : [];
+        } catch (_) {
+          return [];
+        }
+      },
+      onNetworkChanged: () => {
+        try { joinMulticastOnAllInterfaces(server); } catch (_) {}
+      },
+      sendUdp: (obj, unicastIps) => {
         try {
           if (!server) return;
-          const buf = Buffer.from(JSON.stringify(obj));
-          server.send(buf, 0, buf.length, PORT, BROADCAST_ADDR, () => {});
+          sendUdpMultiTarget(obj, unicastIps);
         } catch (_) {}
       },
       buildLanAuthHeaders,
@@ -1925,9 +2205,10 @@ function getLanMeshCoordinator() {
       },
       onStateChanged: (snapshot) => {
         try {
+          const enriched = enrichLanMeshSnapshot(snapshot);
           BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) {
-              win.webContents.send('lan-mesh-state-changed', snapshot);
+              win.webContents.send('lan-mesh-state-changed', enriched);
             }
           });
         } catch (_) {}
@@ -1958,6 +2239,8 @@ async function ensureCloudLanKeySynced(force = false) {
         try {
           const mesh = getLanMeshCoordinator();
           mesh.recomputeLeader();
+          mesh.broadcastBeacon();
+          mesh.triggerRadarScan('lan_key_ready', { force: true }).catch(() => {});
           mesh.syncNow().catch(() => {});
         } catch (_) {}
       }
@@ -2552,6 +2835,11 @@ ipcMain.handle('lan-join-restaurant', async (event, data) => {
     rememberDiscoveredHubIp(ip);
     licenseManager.adoptLanJoinGrant(response.licenseGrant);
     licenseManager.markSetupComplete({ restaurantName: response.licenseGrant.restaurantName || '', joinedRestaurant: true, hubDeviceId: response.licenseGrant.hubDeviceId });
+    try {
+      const mesh = getLanMeshCoordinator();
+      mesh.recomputeLeader();
+      mesh.probeAndConnectPeer(ip, HTTP_PORT, { force: true }).catch(() => {});
+    } catch (_) {}
     let cloudLinked = false;
     if (response.cloudPairingCode && licenseManager.isCloudServiceEnabled()) {
       try {
@@ -2662,17 +2950,23 @@ async function tryAutoEnrollCloudViaHub({ manual = false } = {}) {
       return { success: false, error: 'no_lan_key' };
     }
     let hubIp = lastDiscoveredHubIp || lan.hubIp;
-    if (!hubIp && manual && server) {
+    if (!hubIp && manual) {
       try {
-        const ping = Buffer.from(JSON.stringify({
-          type: 'peer_ping',
-          instanceId: myInstanceId,
-          deviceId: licenseManager.getDeviceId(),
-          hostname: os.hostname(),
-        }));
-        server.send(ping, 0, ping.length, PORT, BROADCAST_ADDR);
-        await new Promise((r) => setTimeout(r, 950));
-        hubIp = lastDiscoveredHubIp || lan.hubIp;
+        if (server) {
+          sendUdpMultiTarget({
+            type: 'peer_ping',
+            instanceId: myInstanceId,
+            deviceId: licenseManager.getDeviceId(),
+            hostname: os.hostname(),
+          });
+        }
+        const mesh = getLanMeshCoordinator();
+        if (mesh && typeof mesh.triggerRadarScan === 'function') {
+          await mesh.triggerRadarScan('cloud_relink', { force: true }).catch(() => {});
+        }
+        const snap = mesh ? mesh.getStatusSnapshot() : null;
+        const hubPeer = snap && Array.isArray(snap.peers) ? snap.peers.find((p) => p.isHub && p.ip) : null;
+        hubIp = (hubPeer && hubPeer.ip) || lastDiscoveredHubIp || loadLanLink().hubIp;
       } catch (_) {}
     }
     if (!hubIp) {
@@ -2740,18 +3034,83 @@ ipcMain.handle('cloud-auto-relink-via-hub', async (event) => {
 
 ipcMain.handle('lan-mesh-status', async (event) => {
   if (!isTrustedMainWindow(event)) return { ready: false, role: 'solo', peerCount: 0, totalDevices: 1, peers: [] };
-  try { return getLanMeshCoordinator().getStatusSnapshot(); }
-  catch (_) { return { ready: false, role: 'solo', peerCount: 0, totalDevices: 1, peers: [] }; }
+  try {
+    await checkWindowsFirewallLanBlock(false).catch(() => {});
+    return enrichLanMeshSnapshot(getLanMeshCoordinator().getStatusSnapshot());
+  } catch (_) {
+    return { ready: false, role: 'solo', peerCount: 0, totalDevices: 1, peers: [] };
+  }
 });
 
 ipcMain.handle('lan-mesh-sync-now', async (event) => {
   if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
   try {
     const mesh = getLanMeshCoordinator();
-    const res = await mesh.syncNow();
-    return { success: true, result: res, status: mesh.getStatusSnapshot() };
+    const res = await mesh.syncNow({ force: true, scanIfNeeded: true });
+    await checkWindowsFirewallLanBlock(false).catch(() => {});
+    return { success: true, result: res, status: enrichLanMeshSnapshot(mesh.getStatusSnapshot()) };
   } catch (e) {
     return { success: false, error: (e && e.message) || 'lan_sync_failed' };
+  }
+});
+
+ipcMain.handle('lan-mesh-scan-now', async (event) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const mesh = getLanMeshCoordinator();
+    mesh.broadcastBeacon();
+    const scanRes = await mesh.triggerRadarScan('manual', { force: true });
+    const syncRes = await mesh.syncNow({ force: true }).catch(() => null);
+    await checkWindowsFirewallLanBlock(true).catch(() => {});
+    return { success: true, scan: scanRes, sync: syncRes, status: enrichLanMeshSnapshot(mesh.getStatusSnapshot()) };
+  } catch (e) {
+    return { success: false, error: (e && e.message) || 'lan_scan_failed' };
+  }
+});
+
+ipcMain.handle('lan-mesh-add-manual-ip', async (event, rawIp) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const cleanIp = normalizeLanIp(rawIp);
+    if (!cleanIp || !isPrivateIpv4(cleanIp)) {
+      return { success: false, error: 'invalid_private_ip' };
+    }
+    const mesh = getLanMeshCoordinator();
+    const probeResult = await mesh.probeAndConnectPeer(cleanIp, HTTP_PORT, { force: true, timeoutMs: 2500 });
+    const rejectedReasons = new Set(['self', 'wrong_restaurant', 'not_mister_smart', 'not_private', 'invalid_state']);
+    if (probeResult && (probeResult.ok || !rejectedReasons.has(probeResult.reason))) {
+      const lanKey = licenseManager.isThisDeviceHub() ? getOrCreateHubLanKey() : loadLanLink().lanKey;
+      const existing = loadLanLink();
+      const nextList = [...new Set([...(existing.manualPeerIps || []), cleanIp])].slice(0, 16);
+      if (lanKey) {
+        saveLanLink({ lanKey, manualPeerIps: nextList });
+      }
+    }
+    return {
+      success: Boolean(probeResult && probeResult.ok),
+      probeResult,
+      error: (probeResult && !probeResult.ok) ? (probeResult.reason || 'unreachable') : '',
+      status: enrichLanMeshSnapshot(mesh.getStatusSnapshot()),
+    };
+  } catch (e) {
+    return { success: false, error: (e && e.message) || 'add_manual_ip_failed' };
+  }
+});
+
+ipcMain.handle('lan-mesh-remove-manual-ip', async (event, rawIp) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const cleanIp = normalizeLanIp(rawIp);
+    const existing = loadLanLink();
+    if (existing.lanKey) {
+      const nextList = (existing.manualPeerIps || []).filter((x) => x !== cleanIp);
+      saveLanLink({ manualPeerIps: nextList });
+    }
+    const mesh = getLanMeshCoordinator();
+    mesh.recomputeLeader();
+    return { success: true, status: enrichLanMeshSnapshot(mesh.getStatusSnapshot()) };
+  } catch (e) {
+    return { success: false, error: (e && e.message) || 'remove_manual_ip_failed' };
   }
 });
 
@@ -3577,10 +3936,7 @@ ipcMain.on('broadcast-lan-factory-reset', () => {
       console.warn('[Factory reset LAN] لا يوجد عنوان LAN صالح للبث');
       return;
     }
-    const msg = Buffer.from(
-      JSON.stringify({ type: 'lan_factory_reset_ls', instanceId: myInstanceId, hubIp })
-    );
-    server.send(msg, 0, msg.length, PORT, BROADCAST_ADDR);
+    sendUdpMultiTarget({ type: 'lan_factory_reset_ls', instanceId: myInstanceId, hubIp });
     console.log('[Factory reset LAN] بث تصفير الشبكة، المركز:', hubIp);
   } catch (e) {
     console.error('[Factory reset LAN] broadcast error:', e);
@@ -4630,6 +4986,9 @@ function notifyWaMeshStateChanged() {
     if (lanMeshCoordinator) {
       if (typeof lanMeshCoordinator.broadcastBeacon === 'function') lanMeshCoordinator.broadcastBeacon();
       if (typeof lanMeshCoordinator.recomputeLeader === 'function') lanMeshCoordinator.recomputeLeader();
+      if (typeof lanMeshCoordinator.syncNow === 'function') {
+        lanMeshCoordinator.syncNow({ force: true }).catch(() => {});
+      }
     }
   } catch (_) {}
 }

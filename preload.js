@@ -13,7 +13,7 @@ const allowedChannels = new Set([
   'export-pdf','export-html-pdf','get-db-path','get-hostname','get-printers','google-drive-auth-start',
   'google-drive-auto-backup','google-drive-backup','google-drive-disconnect','google-drive-get-auto',
   'google-drive-restore','google-drive-save-auto','google-drive-status','lan-broadcast-presence',
-  'lan-factory-reset-clear-localstorage','lan-mesh-state-changed','lan-mesh-status','lan-mesh-sync-now','lan-peer-seen','lan-sync-bootstrap-settings','lan-sync-hub-ip','license-check-status',
+  'lan-factory-reset-clear-localstorage','lan-mesh-add-manual-ip','lan-mesh-remove-manual-ip','lan-mesh-scan-now','lan-mesh-state-changed','lan-mesh-status','lan-mesh-sync-now','lan-peer-seen','lan-sync-bootstrap-settings','lan-sync-hub-ip','license-check-status',
   'license-evaluate-access','license-get-device-id','license-get-info','license-killed',
   'license-mark-setup-complete','license-open-web-portal','license-peer-rejected','license-refresh-manual','lan-join-restaurant',
   'license-request-extra-devices','license-request-permanent','license-request-upgrade',

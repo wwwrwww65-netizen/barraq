@@ -585,8 +585,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const lanIcon = document.getElementById('lan-icon');
         const lanTitle = document.getElementById('lan-mesh-title');
         const lanSubtitle = document.getElementById('lan-status-text');
+        const lanMetaEl = document.getElementById('lan-mesh-meta');
         const lanPeersEl = document.getElementById('lan-mesh-peers');
+        const lanDiagEl = document.getElementById('lan-mesh-diagnostic');
+        const lanScanBtn = document.getElementById('lan-scan-now-btn');
         const lanSyncBtn = document.getElementById('lan-sync-now-btn');
+        const manualIpInput = document.getElementById('lan-manual-ip-input');
+        const manualIpAddBtn = document.getElementById('lan-manual-ip-add');
+        const manualIpFeedback = document.getElementById('lan-manual-ip-feedback');
+        const manualIpList = document.getElementById('lan-manual-ip-list');
         if (!lanTitle || !lanSubtitle) return;
         let ipc;
         try { ipc = require('electron').ipcRenderer; } catch (_) { return; }
@@ -595,6 +602,27 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!ts) return '—';
             try { return new Date(ts).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
             catch (_) { return '—'; }
+        };
+
+        const showManualFeedback = (text, isError) => {
+            if (!manualIpFeedback) return;
+            manualIpFeedback.style.display = text ? 'block' : 'none';
+            manualIpFeedback.textContent = text || '';
+            manualIpFeedback.style.background = isError ? 'rgba(239,68,68,.12)' : 'rgba(16,185,129,.12)';
+            manualIpFeedback.style.border = isError ? '1px solid rgba(239,68,68,.35)' : '1px solid rgba(16,185,129,.35)';
+            manualIpFeedback.style.color = isError ? '#f87171' : '#34d399';
+        };
+
+        const friendlyManualIpError = (code) => {
+            const map = {
+                invalid_private_ip: 'أدخل عنوان شبكة محلية صحيحاً (مثل 192.168.1.50 أو 10.0.255.133).',
+                wrong_restaurant: 'الجهاز على هذا العنوان يتبع مطعماً آخر (مفتاح التشفير غير متطابق).',
+                not_mister_smart: 'العنوان لا يشغّل نظام مستر سمارت على المنفذ 41235.',
+                self: 'هذا هو عنوان جهازك الحالي نفسه.',
+                timeout: 'تعذر الوصول للجهاز (تحقق أن التطبيق مفتوح وأن جدار الحماية أو الراوتر لا يعزل الأجهزة).',
+                unreachable: 'تعذر الاتصال بالعنوان — تأكد من فتح البرنامج على الجهاز الآخر والسماح بالمنفذ 41235.',
+            };
+            return map[code] || `تعذر الاتصال بالجهاز (${code || 'غير متاح'}).`;
         };
 
         const renderLanMesh = (snap) => {
@@ -620,9 +648,32 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (lanIcon) { lanIcon.className = 'ph-fill ph-broadcast'; lanIcon.style.color = 'var(--accent-green)'; }
                 lanTitle.textContent = total > 1
                     ? `المزامنة المحلية المشفّرة نشطة (${total} أجهزة متصلة)`
-                    : 'المزامنة المحلية المشفّرة جاهزة (جهاز واحد متصل حالياً)';
+                    : (snap.scanning ? 'جارٍ فحص الشبكة المحلية تلقائياً…' : 'المزامنة المحلية المشفّرة جاهزة (جهاز واحد متصل حالياً)');
                 const lastStr = snap.lastSyncAt ? ` · آخر مزامنة: ${formatTime(snap.lastSyncAt)}` : '';
                 lanSubtitle.textContent = `الفواتير والأصناف والمخزون والموظفون تتزامن محلياً بدون إنترنت (تشفير AES-256-GCM)${lastStr}`;
+            }
+
+            if (lanMetaEl) {
+                lanMetaEl.replaceChildren();
+                const ips = Array.isArray(snap.localIps) ? snap.localIps : [];
+                if (ips.length > 0) {
+                    const ipChip = document.createElement('span');
+                    ipChip.dir = 'ltr';
+                    ipChip.style.cssText = 'padding:2px 8px;border-radius:6px;background:rgba(148,163,184,.12);font-family:monospace;';
+                    ipChip.textContent = `IP: ${ips.join(', ')}`;
+                    lanMetaEl.appendChild(ipChip);
+                }
+                if (snap.diagnosticHint === 'tcp_radar_active') {
+                    const radarBadge = document.createElement('span');
+                    radarBadge.style.cssText = 'padding:2px 8px;border-radius:6px;background:rgba(16,185,129,.14);color:#34d399;border:1px solid rgba(16,185,129,.28);';
+                    radarBadge.textContent = 'رادار TCP المشفّر نشط (تجاوز حظر البث في الراوتر تلقائياً) ✓';
+                    lanMetaEl.appendChild(radarBadge);
+                } else if (snap.scanning) {
+                    const scanBadge = document.createElement('span');
+                    scanBadge.style.cssText = 'padding:2px 8px;border-radius:6px;background:rgba(56,189,248,.14);color:#38bdf8;';
+                    scanBadge.textContent = 'جاري مسح الشبكة المحلية…';
+                    lanMetaEl.appendChild(scanBadge);
+                }
             }
 
             if (lanPeersEl) {
@@ -630,19 +681,88 @@ document.addEventListener('DOMContentLoaded', () => {
                 const peers = Array.isArray(snap.peers) ? snap.peers : [];
                 for (const p of peers) {
                     const row = document.createElement('div');
-                    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:8px;background:rgba(148,163,184,.08);font-size:.76rem;';
+                    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:8px;background:rgba(148,163,184,.08);font-size:.76rem;flex-wrap:wrap;';
                     const left = document.createElement('span');
                     const roleText = p.isHub ? 'الجهاز الرئيسي' : (p.role === 'standby_leader' ? 'منسّق مؤقت' : 'جهاز فرعي');
-                    left.textContent = `${roleText} — ${p.hostname || p.ip}`;
+                    const waTag = p.waReady ? ' · واتساب جاهز' : '';
+                    left.textContent = `${roleText} — ${p.hostname || p.ip}${waTag}`;
                     const right = document.createElement('span');
                     right.style.color = p.isHub ? '#10b981' : '#38bdf8';
                     right.dir = 'ltr';
-                    right.textContent = `${p.ip} · متصل ✓`;
+                    const transportTag = p.transport === 'tcp' ? 'TCP مشفّر ✓' : 'متصل ✓';
+                    right.textContent = `${p.ip} · ${transportTag}`;
                     row.append(left, right);
                     lanPeersEl.appendChild(row);
                 }
             }
+
+            if (lanDiagEl) {
+                const fwWarn = snap.firewallBlockWarning;
+                if (fwWarn && (fwWarn.blockedOnPublic || fwWarn.blockedOnPrivate)) {
+                    lanDiagEl.style.display = 'block';
+                    lanDiagEl.style.background = 'rgba(239,68,68,.12)';
+                    lanDiagEl.style.border = '1px solid rgba(239,68,68,.38)';
+                    lanDiagEl.style.color = '#fca5a5';
+                    const scopeTxt = fwWarn.blockedOnPublic && fwWarn.blockedOnPrivate
+                        ? 'الشبكات الخاصة والعامة'
+                        : (fwWarn.blockedOnPublic ? 'الشبكات العامة (والمودمات بدون إنترنت)' : 'الشبكات الخاصة');
+                    lanDiagEl.textContent = `تنبيه مهم: توجد قاعدة حظر (Block) في جدار حماية ويندوز على ملف البرنامج لـ ${scopeTxt}، وهذا يمنع المزامنة المحلية عند انقطاع الإنترنت. أعد تثبيت آخر نسخة من البرنامج كمسؤول ليقوم بإزالة الحظر تلقائياً.`;
+                } else if (snap.diagnosticHint === 'no_network_interface') {
+                    lanDiagEl.style.display = 'block';
+                    lanDiagEl.style.background = 'rgba(245,158,11,.1)';
+                    lanDiagEl.style.border = '1px solid rgba(245,158,11,.35)';
+                    lanDiagEl.style.color = '#fbbf24';
+                    lanDiagEl.textContent = 'لا يوجد اتصال شبكة محلية (Wi-Fi أو Ethernet) نشط حالياً على هذا الجهاز.';
+                } else if (snap.diagnosticHint === 'no_peers_check_firewall_or_isolation') {
+                    lanDiagEl.style.display = 'block';
+                    lanDiagEl.style.background = 'rgba(245,158,11,.08)';
+                    lanDiagEl.style.border = '1px solid rgba(245,158,11,.28)';
+                    lanDiagEl.style.color = 'var(--text-secondary)';
+                    lanDiagEl.textContent = 'لم يتم العثور على أجهزة أخرى بعد فحص الشبكة المحلية. تأكد من فتح البرنامج على الجهاز الآخر وعلى نفس الشبكة. إذا كان الراوتر يفعّل عزل أجهزة الواي فاي (AP / Client Isolation) أو جدار حماية ويندوز يحظر المنفذ 41235، فاسمح بتواصل الأجهزة أو أضف الـ IP يدوياً من الخيار أدناه.';
+                } else {
+                    lanDiagEl.style.display = 'none';
+                    lanDiagEl.textContent = '';
+                }
+            }
+
+            if (manualIpList) {
+                manualIpList.replaceChildren();
+                const savedIps = Array.isArray(snap.manualPeerIps) ? snap.manualPeerIps : [];
+                for (const ip of savedIps) {
+                    const pill = document.createElement('span');
+                    pill.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.3);font-size:.74rem;font-family:monospace;';
+                    pill.dir = 'ltr';
+                    const txt = document.createElement('span');
+                    txt.textContent = ip;
+                    const rm = document.createElement('button');
+                    rm.type = 'button';
+                    rm.textContent = '×';
+                    rm.title = 'إزالة العنوان';
+                    rm.style.cssText = 'background:none;border:none;color:#f87171;cursor:pointer;font-size:.95rem;line-height:1;padding:0 2px;';
+                    rm.addEventListener('click', async () => {
+                        const r = await ipc.invoke('lan-mesh-remove-manual-ip', ip).catch(() => null);
+                        if (r && r.status) renderLanMesh(r.status);
+                    });
+                    pill.append(txt, rm);
+                    manualIpList.appendChild(pill);
+                }
+            }
         };
+
+        if (lanScanBtn) {
+            lanScanBtn.addEventListener('click', async () => {
+                lanScanBtn.disabled = true;
+                lanScanBtn.textContent = 'جارٍ الفحص…';
+                try {
+                    const res = await ipc.invoke('lan-mesh-scan-now');
+                    if (res && res.status) renderLanMesh(res.status);
+                } catch (_) {
+                } finally {
+                    lanScanBtn.disabled = false;
+                    lanScanBtn.textContent = 'فحص الشبكة';
+                }
+            });
+        }
 
         if (lanSyncBtn) {
             lanSyncBtn.addEventListener('click', async () => {
@@ -657,6 +777,34 @@ document.addEventListener('DOMContentLoaded', () => {
                     lanSyncBtn.textContent = 'مزامنة محلية';
                 }
             });
+        }
+
+        if (manualIpAddBtn && manualIpInput) {
+            const doAddManualIp = async () => {
+                const val = manualIpInput.value.trim();
+                if (!val) return showManualFeedback('أدخل عنوان IP أولاً.', true);
+                manualIpAddBtn.disabled = true;
+                manualIpAddBtn.textContent = 'جارٍ الاتصال…';
+                showManualFeedback('', false);
+                try {
+                    const res = await ipc.invoke('lan-mesh-add-manual-ip', val);
+                    if (res && res.status) renderLanMesh(res.status);
+                    if (res && res.success) {
+                        manualIpInput.value = '';
+                        const name = (res.probeResult && res.probeResult.hostname) || val;
+                        showManualFeedback(`تم الاتصال والمزامنة المشفّرة مع (${name}) بنجاح ✓`, false);
+                    } else {
+                        showManualFeedback(friendlyManualIpError(res && res.error), true);
+                    }
+                } catch (err) {
+                    showManualFeedback(friendlyManualIpError(err && err.message), true);
+                } finally {
+                    manualIpAddBtn.disabled = false;
+                    manualIpAddBtn.textContent = 'إضافة واتصال';
+                }
+            };
+            manualIpAddBtn.addEventListener('click', doAddManualIp);
+            manualIpInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAddManualIp(); } });
         }
 
         ipc.on('lan-mesh-state-changed', (_ev, snap) => renderLanMesh(snap));

@@ -2,8 +2,11 @@
 
 const crypto = require('crypto');
 const http = require('http');
+const os = require('os');
 const zlib = require('zlib');
+const { execFile } = require('child_process');
 
+const LAN_MULTICAST_ADDR = '239.255.41.234';
 const MAX_LAN_SYNC_BODY_BYTES = 80 * 1024 * 1024;
 const ALLOWED_LAN_OPERATIONS = new Set([
   'saveOrder',
@@ -63,7 +66,7 @@ function sanitizeLanSettingValue(key, value) {
           return clean;
         }));
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   return text;
 }
@@ -540,6 +543,313 @@ function readJsonRequestBody(req, maxBytes = MAX_LAN_SYNC_BODY_BYTES) {
   });
 }
 
+function computeLanGroupTag(hubDeviceId) {
+  const clean = String(hubDeviceId || '').trim();
+  if (!clean) return '';
+  return shaHex('mister-smart-lan-group-v1:' + clean).slice(0, 16);
+}
+
+function ipv4ToInt(ip) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip || '').trim());
+  if (!m) return null;
+  const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+  if (a > 255 || b > 255 || c > 255 || d > 255) return null;
+  return (((a << 24) | (b << 16) | (c << 8) | d) >>> 0);
+}
+
+function intToIpv4(num) {
+  const n = (Number(num) >>> 0);
+  return `${(n >>> 24) & 255}.${(n >>> 16) & 255}.${(n >>> 8) & 255}.${n & 255}`;
+}
+
+function isPrivateIpv4(ip) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip || '').trim());
+  if (!m) return false;
+  const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+  if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 169 && b === 254) return true;
+  return false;
+}
+
+function isVirtualInterfaceName(name) {
+  return /(vethernet|hyper-v|vmware|virtualbox|vbox|wsl|docker|loopback|npcap|bluetooth|tailscale|zerotier|radmin|hamachi|tun|tap|wg\d|utun)/i.test(String(name || ''));
+}
+
+function getLocalIpv4Interfaces(osModule = os) {
+  const list = [];
+  try {
+    const raw = osModule.networkInterfaces();
+    for (const [name, entries] of Object.entries(raw || {})) {
+      for (const iface of (entries || [])) {
+        if (!iface || iface.internal) continue;
+        const fam = iface.family;
+        if (fam !== 'IPv4' && fam !== 4) continue;
+        const address = String(iface.address || '').trim();
+        const netmask = String(iface.netmask || '').trim();
+        if (!isPrivateIpv4(address)) continue;
+        const ipInt = ipv4ToInt(address);
+        const maskInt = ipv4ToInt(netmask);
+        if (ipInt === null || maskInt === null) continue;
+        const networkInt = ((ipInt & maskInt) >>> 0);
+        const broadcastInt = ((networkInt | (~maskInt >>> 0)) >>> 0);
+        const parts = address.split('.').map(Number);
+        list.push({
+          name,
+          address,
+          netmask,
+          cidr: iface.cidr || `${address}/${netmask}`,
+          ipInt,
+          maskInt,
+          networkInt,
+          broadcast: intToIpv4(broadcastInt),
+          prefix24: `${parts[0]}.${parts[1]}.${parts[2]}`,
+          lastOctet: parts[3],
+          isVirtual: isVirtualInterfaceName(name),
+        });
+      }
+    }
+  } catch (_) { }
+  list.sort((a, b) => (Number(a.isVirtual) - Number(b.isVirtual)) || a.address.localeCompare(b.address));
+  return list;
+}
+
+function isIpInInterfaceSubnet(ip, iface) {
+  if (!iface || typeof iface.maskInt !== 'number' || typeof iface.networkInt !== 'number') return false;
+  const n = ipv4ToInt(ip);
+  if (n === null) return false;
+  return ((n & iface.maskInt) >>> 0) === iface.networkInt;
+}
+
+function isIpInAnyInterfaceSubnet(ip, ifaces) {
+  if (!Array.isArray(ifaces) || ifaces.length === 0) return false;
+  return ifaces.some((iface) => isIpInInterfaceSubnet(ip, iface));
+}
+
+function computeNetworkFingerprint(ifaces) {
+  if (!Array.isArray(ifaces) || ifaces.length === 0) return 'none';
+  return ifaces
+    .map((i) => `${i.address}/${i.netmask}`)
+    .sort()
+    .join('|');
+}
+
+function parseArpTableOutput(stdout, ifaces) {
+  const activeIfaces = Array.isArray(ifaces) ? ifaces : getLocalIpv4Interfaces();
+  if (!stdout || activeIfaces.length === 0) return [];
+  const ownIps = new Set(activeIfaces.map((i) => i.address));
+  const broadcasts = new Set(activeIfaces.map((i) => i.broadcast));
+  const entries = [];
+  const seenIps = new Set();
+  const macCounts = new Map();
+
+  for (const rawLine of String(stdout).split(/\r?\n/)) {
+    const ipMatch = rawLine.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
+    if (!ipMatch) continue;
+    const ip = ipMatch[0];
+    if (seenIps.has(ip) || ownIps.has(ip) || broadcasts.has(ip)) continue;
+    if (!isPrivateIpv4(ip)) continue;
+    const last = Number(ip.split('.')[3]);
+    if (last === 0 || last === 255) continue;
+    if (!isIpInAnyInterfaceSubnet(ip, activeIfaces)) continue;
+
+    const macMatch = rawLine.match(/\b(?:[0-9a-f]{1,2}[:-]){5}[0-9a-f]{1,2}\b/i);
+    if (!macMatch) continue;
+    const mac = macMatch[0]
+      .toLowerCase()
+      .split(/[:-]/)
+      .map((part) => part.padStart(2, '0'))
+      .join('-');
+    if (mac === 'ff-ff-ff-ff-ff-ff' || mac === '00-00-00-00-00-00' || mac.startsWith('01-00-5e-')) {
+      continue;
+    }
+    seenIps.add(ip);
+    entries.push({ ip, mac });
+    macCounts.set(mac, (macCounts.get(mac) || 0) + 1);
+  }
+
+  // Filter out Proxy-ARP router MACs (e.g. MikroTik replying with its own MAC for 200+ ghost IPs)
+  return entries
+    .filter((entry) => (macCounts.get(entry.mac) || 0) < 6)
+    .map((entry) => entry.ip);
+}
+
+function readArpNeighbors(ifaces) {
+  return new Promise((resolve) => {
+    const activeIfaces = Array.isArray(ifaces) ? ifaces : getLocalIpv4Interfaces();
+    if (activeIfaces.length === 0) return resolve([]);
+    try {
+      execFile('arp', ['-a'], { timeout: 1500, windowsHide: true, maxBuffer: 512 * 1024 }, (err, stdout) => {
+        if (err || !stdout) return resolve([]);
+        resolve(parseArpTableOutput(stdout, activeIfaces));
+      });
+    } catch (_) {
+      resolve([]);
+    }
+  });
+}
+
+function buildRadarCandidates({
+  ifaces = [],
+  ownIps = new Set(),
+  rememberedIps = [],
+  manualIps = [],
+  arpIps = [],
+  skipIps = new Set(),
+  maxCandidates = 320,
+} = {}) {
+  const out = [];
+  const seen = new Set();
+  const broadcasts = new Set(ifaces.map((i) => i.broadcast));
+  const ownSet = ownIps instanceof Set ? ownIps : new Set(ownIps || []);
+  const skipSet = skipIps instanceof Set ? skipIps : new Set(skipIps || []);
+  for (const iface of ifaces) ownSet.add(iface.address);
+
+  const pushIfValid = (rawIp, allowOutsideSubnet = false) => {
+    if (out.length >= maxCandidates) return false;
+    const ip = String(rawIp || '').replace(/^::ffff:/, '').trim();
+    if (!ip || seen.has(ip) || ownSet.has(ip) || skipSet.has(ip) || broadcasts.has(ip)) return false;
+    if (!isPrivateIpv4(ip)) return false;
+    if (!allowOutsideSubnet && ifaces.length > 0 && !isIpInAnyInterfaceSubnet(ip, ifaces)) return false;
+    seen.add(ip);
+    out.push(ip);
+    return true;
+  };
+
+  // Tier 1A: Explicitly configured manual VLAN IPs (allowed across private VLANs)
+  for (const ip of (manualIps || [])) pushIfValid(ip, true);
+
+  // Tier 1B: Remembered peer IPs ONLY if inside one of our current active subnets
+  for (const ip of (rememberedIps || [])) pushIfValid(ip, false);
+
+  // Choose physical interfaces first; fallback to all interfaces only if none are physical
+  const physicalIfaces = ifaces.filter((i) => !i.isVirtual);
+  const scanIfaces = physicalIfaces.length > 0 ? physicalIfaces : ifaces.slice(0, 2);
+
+  // Tier 2 (HIGHEST PRIORITY LOCAL SWEEP): Spiral ±24 DHCP neighborhood around our own IP
+  // Placed BEFORE bulk ARP lists so adjacent shop PCs (e.g. .133 next to .134) are ALWAYS probed in < 15ms!
+  for (const iface of scanIfaces) {
+    for (let d = 1; d <= 24; d++) {
+      if (iface.lastOctet - d >= 1) pushIfValid(`${iface.prefix24}.${iface.lastOctet - d}`, false);
+      if (iface.lastOctet + d <= 254) pushIfValid(`${iface.prefix24}.${iface.lastOctet + d}`, false);
+    }
+  }
+
+  // Tier 2B: Genuine unique-MAC OS ARP table neighbors inside our current active subnets
+  for (const ip of (arpIps || [])) pushIfValid(ip, false);
+
+  // Tier 3A: If subnet is wider than /24 (e.g. /16) and we have remembered/ARP peers in another /24
+  // of the same subnet, also check their immediate ±8 DHCP neighborhood
+  for (const iface of scanIfaces) {
+    if (iface.maskInt !== 0xffffff00) {
+      const altPrefixes = new Set();
+      for (const ip of [...(rememberedIps || []), ...(arpIps || [])]) {
+        const clean = String(ip || '').trim();
+        if (!isPrivateIpv4(clean) || !isIpInInterfaceSubnet(clean, iface)) continue;
+        const p = clean.split('.');
+        const pref = `${p[0]}.${p[1]}.${p[2]}`;
+        if (pref !== iface.prefix24) altPrefixes.add(`${pref}|${Number(p[3])}`);
+      }
+      for (const entry of altPrefixes) {
+        const [pref, octStr] = entry.split('|');
+        const oct = Number(octStr) || 1;
+        for (let d = 1; d <= 8; d++) {
+          if (oct - d >= 1) pushIfValid(`${pref}.${oct - d}`, false);
+          if (oct + d <= 254) pushIfValid(`${pref}.${oct + d}`, false);
+        }
+      }
+    }
+  }
+
+  // Tier 3B: Remaining hosts in each active physical interface's /24 (bounded by maxCandidates)
+  for (const iface of scanIfaces) {
+    for (let host = 1; host <= 254; host++) {
+      if (out.length >= maxCandidates) break;
+      pushIfValid(`${iface.prefix24}.${host}`, false);
+    }
+  }
+
+  return out;
+}
+
+function probeHostHttp(ip, port = 41235, timeoutMs = 420) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
+    let req;
+    try {
+      req = http.request({
+        hostname: ip,
+        port: Number(port) || 41235,
+        path: '/',
+        method: 'GET',
+        timeout: timeoutMs,
+        agent: false,
+      }, (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          return finish({ ok: false, ip, error: `http_${res.statusCode}` });
+        }
+        const chunks = [];
+        let size = 0;
+        res.on('data', (c) => {
+          size += c.length;
+          if (size > 8192) {
+            res.destroy();
+            return finish({ ok: false, ip, error: 'probe_too_large' });
+          }
+          chunks.push(c);
+        });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            if (parsed && typeof parsed === 'object' && parsed.ok === true) {
+              return finish({ ok: true, ip, port: Number(port) || 41235, data: parsed });
+            }
+            finish({ ok: false, ip, error: 'invalid_probe_body' });
+          } catch (_) {
+            finish({ ok: false, ip, error: 'invalid_probe_json' });
+          }
+        });
+        res.on('error', (err) => finish({ ok: false, ip, error: (err && err.code) || 'res_error' }));
+      });
+      req.on('timeout', () => {
+        req.destroy();
+        finish({ ok: false, ip, error: 'timeout' });
+      });
+      req.on('error', (err) => finish({ ok: false, ip, error: (err && (err.code || err.message)) || 'connect_error' }));
+      req.end();
+    } catch (e) {
+      finish({ ok: false, ip, error: (e && e.message) || 'request_error' });
+    }
+  });
+}
+
+async function runBoundedPool(items, concurrency, workerFn, shouldAbort = () => false) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return [];
+  const limit = Math.max(1, Math.min(Number(concurrency) || 24, list.length));
+  const results = [];
+  let cursor = 0;
+  const runWorker = async () => {
+    while (cursor < list.length && !shouldAbort()) {
+      const idx = cursor++;
+      try {
+        const res = await workerFn(list[idx], idx);
+        results.push(res);
+      } catch (_) { }
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, () => runWorker()));
+  return results;
+}
+
 function createLanMeshCoordinator(deps) {
   const {
     dbAPI,
@@ -554,31 +864,51 @@ function createLanMeshCoordinator(deps) {
     isCloudRelayEnabled = () => false,
     getWaReady = () => false,
     getWaLive = () => false,
-    sendUdp = () => {},
+    getRememberedIps = () => [],
+    getManualPeerIps = () => [],
+    getLocalInterfaces = () => getLocalIpv4Interfaces(),
+    getArpNeighbors = (ifaces) => readArpNeighbors(ifaces),
+    probeHost = (ip, port, timeoutMs) => probeHostHttp(ip, port, timeoutMs),
+    sendUdp = () => { },
     buildLanAuthHeaders,
     verifyLanAuthHeaders,
-    onDatabaseChanged = () => {},
-    onSettingsChanged = () => {},
-    onStateChanged = () => {},
-    onHubIpDiscovered = () => {},
-    onCloudRelayQueued = () => {},
+    onDatabaseChanged = () => { },
+    onSettingsChanged = () => { },
+    onStateChanged = () => { },
+    onHubIpDiscovered = () => { },
+    onCloudRelayQueued = () => { },
+    onNetworkChanged = () => { },
     options = {},
   } = deps;
 
   const beaconIntervalMs = Number(options.beaconIntervalMs) || 2500;
-  const peerTimeoutMs = Number(options.peerTimeoutMs) || 9500;
-  const antiEntropyIntervalMs = Number(options.antiEntropyIntervalMs) || 10000;
+  const peerTimeoutMs = Number(options.peerTimeoutMs) || 20000;
+  const antiEntropyIntervalMs = Number(options.antiEntropyIntervalMs) || 5000;
   const syncBatchLimit = Number(options.syncBatchLimit) || 150;
   const requestTimeoutMs = Number(options.requestTimeoutMs) || 12000;
+  const radarCooldownMs = options.radarCooldownMs !== undefined ? Number(options.radarCooldownMs) : 15000;
+  const radarProbeTimeoutMs = Number(options.radarProbeTimeoutMs) || 420;
+  const radarConcurrency = Number(options.radarConcurrency) || 32;
+  const enableRadar = options.enableRadar !== false;
 
-  const peers = new Map(); // deviceId -> { deviceId, ip, httpPort, isHub, hostname, lastSeen, vectorDigest, totalOps, lastKnownVector, lastSyncAt }
+  const peers = new Map(); // deviceId -> { deviceId, ip, httpPort, isHub, hostname, lastSeen, lastUdpSeen, lastTcpSeen, vectorDigest, totalOps, lastKnownVector, lastSyncAt, waReady, waLive, consecutiveFailures }
   const peerSyncInFlight = new Set();
   const peerSyncPending = new Set();
+  const rememberedPeerIps = new Set();
+  const foreignHosts = new Map(); // ip -> expiresAt
 
   let running = false;
   let beaconTimer = null;
   let antiEntropyTimer = null;
   let localPushTimer = null;
+  let radarInFlight = null;
+  let pendingForceScan = false;
+  let pendingForceScanReason = '';
+  let scanGeneration = 0;
+  let lastScanAt = 0;
+  let lastScanProbed = 0;
+  let lastScanFound = 0;
+  let lastNetworkFingerprint = '';
   let role = 'solo'; // 'hub' | 'standby_leader' | 'follower' | 'solo'
   let leaderDeviceId = '';
   let leaderIp = '';
@@ -599,6 +929,102 @@ function createLanMeshCoordinator(deps) {
     return /^[0-9a-f]{64}$/i.test(k);
   }
 
+  function getActivePeerIps() {
+    const out = new Set();
+    for (const p of peers.values()) {
+      if (p && p.ip) out.add(p.ip);
+    }
+    try {
+      for (const ip of (getManualPeerIps() || [])) if (ip) out.add(normalizeIp(ip));
+      for (const ip of (getRememberedIps() || [])) if (ip) out.add(normalizeIp(ip));
+    } catch (_) { }
+    return [...out].filter(Boolean);
+  }
+
+  function buildGossipPeerList(excludeDeviceId = '') {
+    const now = Date.now();
+    const maxGossipAge = Math.floor(peerTimeoutMs * 0.85);
+    const out = [];
+    for (const p of peers.values()) {
+      if (!p || !p.deviceId || p.deviceId === excludeDeviceId || !p.ip) continue;
+      const ageMs = Math.max(0, now - (p.lastSeen || 0));
+      if (ageMs > maxGossipAge) continue;
+      out.push({
+        deviceId: p.deviceId,
+        ip: p.ip,
+        httpPort: Number(p.httpPort) || 41235,
+        isHub: Boolean(p.isHub),
+        hostname: String(p.hostname || p.ip).slice(0, 120),
+        waReady: Boolean(p.waReady),
+        waLive: Boolean(p.waLive),
+        ageMs,
+      });
+    }
+    return out.slice(0, 32);
+  }
+
+  function ingestGossipPeers(list, viaPeerId) {
+    if (!Array.isArray(list) || list.length === 0) return false;
+    const now = Date.now();
+    const myId = String(getDeviceId() || '');
+    const myHubId = String(getHubDeviceId() || '');
+    let changed = false;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const pid = String(item.deviceId || '').trim();
+      const pip = normalizeIp(item.ip);
+      const pport = Number(item.httpPort) || 41235;
+      if (!pid || pid === myId || pid === viaPeerId || !pip) continue;
+      if (!allowPrivateSource(pip)) continue;
+      const ageMs = Math.max(0, Math.min(peerTimeoutMs, Number(item.ageMs) || 0));
+      const inferredSeen = now - ageMs;
+      if (now - inferredSeen > peerTimeoutMs) continue;
+      rememberedPeerIps.add(pip);
+      const isItemHub = Boolean(item.isHub) || (Boolean(myHubId) && pid === myHubId);
+      const prev = peers.get(pid);
+      if (!prev) {
+        peers.set(pid, {
+          deviceId: pid,
+          ip: pip,
+          httpPort: pport,
+          isHub: isItemHub,
+          hostname: String(item.hostname || pip).slice(0, 120),
+          lastSeen: inferredSeen,
+          lastUdpSeen: 0,
+          lastTcpSeen: 0,
+          vectorDigest: '',
+          totalOps: 0,
+          lastKnownVector: null,
+          lastSyncAt: 0,
+          waReady: Boolean(item.waReady),
+          waLive: Boolean(item.waLive),
+          consecutiveFailures: 0,
+          learnedViaGossip: true,
+        });
+        if (isItemHub) {
+          try { onHubIpDiscovered(pip); } catch (_) { }
+        }
+        changed = true;
+      } else if (inferredSeen > (prev.lastSeen || 0)) {
+        prev.lastSeen = inferredSeen;
+        if (pip && pip !== prev.ip) {
+          prev.ip = pip;
+          prev.httpPort = pport;
+          changed = true;
+        }
+        if (item.hostname && (!prev.hostname || prev.hostname === prev.ip)) {
+          prev.hostname = String(item.hostname).slice(0, 120);
+        }
+        if (prev.waReady !== Boolean(item.waReady) || prev.waLive !== Boolean(item.waLive)) {
+          prev.waReady = Boolean(item.waReady);
+          prev.waLive = Boolean(item.waLive);
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
   function getStatusSnapshot() {
     const now = Date.now();
     const myId = String(getDeviceId() || '');
@@ -606,8 +1032,17 @@ function createLanMeshCoordinator(deps) {
     const myIsHub = Boolean(isThisDeviceHub());
     const ready = hasValidLanKey() && Boolean(myHubId);
     const activePeers = [];
+    let udpPeersCount = 0;
+    let tcpOnlyPeersCount = 0;
     for (const p of peers.values()) {
       if (now - p.lastSeen <= peerTimeoutMs) {
+        const hasRecentUdp = Boolean(p.lastUdpSeen && (now - p.lastUdpSeen <= peerTimeoutMs));
+        const hasRecentTcp = Boolean(p.lastTcpSeen && (now - p.lastTcpSeen <= peerTimeoutMs));
+        const transport = hasRecentUdp && hasRecentTcp
+          ? 'udp+tcp'
+          : (hasRecentUdp ? 'udp' : (hasRecentTcp ? 'tcp' : 'gossip'));
+        if (hasRecentUdp) udpPeersCount++;
+        else if (hasRecentTcp) tcpOnlyPeersCount++;
         activePeers.push({
           deviceId: p.deviceId,
           hostname: p.hostname || p.ip,
@@ -619,7 +1054,24 @@ function createLanMeshCoordinator(deps) {
           totalOps: Number(p.totalOps) || 0,
           waReady: Boolean(p.waReady),
           waLive: Boolean(p.waLive),
+          transport,
         });
+      }
+    }
+    const ifaces = (() => { try { return getLocalInterfaces() || []; } catch (_) { return []; } })();
+    const physical = ifaces.filter((i) => !i.isVirtual);
+    const primaryIfaces = physical.length > 0 ? physical : ifaces;
+    const localIps = primaryIfaces.map((i) => i.address);
+    const subnetInfo = primaryIfaces.map((i) => i.cidr || `${i.address}/${i.netmask}`).join(', ');
+    const manualPeerIps = (() => { try { return Array.isArray(getManualPeerIps()) ? getManualPeerIps() : []; } catch (_) { return []; } })();
+    let diagnosticHint = '';
+    if (ready) {
+      if (primaryIfaces.length === 0) {
+        diagnosticHint = 'no_network_interface';
+      } else if (activePeers.length > 0 && udpPeersCount === 0 && tcpOnlyPeersCount > 0) {
+        diagnosticHint = 'tcp_radar_active';
+      } else if (activePeers.length === 0 && lastScanAt > 0 && !radarInFlight) {
+        diagnosticHint = 'no_peers_check_firewall_or_isolation';
       }
     }
     const stats = dbAPI.getLanOpStats ? dbAPI.getLanOpStats() : { totalOps: 0, maxSeq: 0, vector: {} };
@@ -641,6 +1093,15 @@ function createLanMeshCoordinator(deps) {
       localOpCount: stats.totalOps,
       lastSyncAt,
       lastError,
+      localIps,
+      subnetInfo,
+      udpPeersCount,
+      tcpOnlyPeersCount,
+      scanning: Boolean(radarInFlight),
+      lastScanAt,
+      lastScanProbed,
+      manualPeerIps,
+      diagnosticHint,
     };
   }
 
@@ -695,11 +1156,14 @@ function createLanMeshCoordinator(deps) {
       snap.hubOnline,
       snap.peerCount,
       snap.lastError,
-      snap.peers.map((p) => `${p.deviceId}:${p.ip}:${p.role}:${p.waReady?1:0}:${p.waLive?1:0}`).sort(),
+      snap.scanning,
+      snap.diagnosticHint,
+      snap.subnetInfo,
+      snap.peers.map((p) => `${p.deviceId}:${p.ip}:${p.role}:${p.transport}:${p.waReady ? 1 : 0}:${p.waLive ? 1 : 0}`).sort(),
     ]);
     if (!force && sig === lastEmittedSig) return;
     lastEmittedSig = sig;
-    try { onStateChanged(snap); } catch (_) {}
+    try { onStateChanged(snap); } catch (_) { }
   }
 
   function prunePeers() {
@@ -777,7 +1241,7 @@ function createLanMeshCoordinator(deps) {
     emitState(transitioned);
     if (transitioned) {
       // Immediately synchronize after leadership transitions (e.g. Standby elected or Hub returned!)
-      setImmediate(() => { syncNow().catch(() => {}); });
+      setImmediate(() => { syncNow({ force: true }).catch(() => { }); });
     }
     return transitioned;
   }
@@ -802,8 +1266,8 @@ function createLanMeshCoordinator(deps) {
         vectorDigest: computeVectorDigest(stats.vector),
         waReady: Boolean(getWaReady()),
         waLive: Boolean(getWaLive()),
-      });
-    } catch (_) {}
+      }, getActivePeerIps());
+    } catch (_) { }
   }
 
   function broadcastOpsHint() {
@@ -820,11 +1284,22 @@ function createLanMeshCoordinator(deps) {
         senderDeviceId: myId,
         httpPort: getHttpPort(),
         vectorDigest: computeVectorDigest(vector),
-      });
-    } catch (_) {}
+      }, getActivePeerIps());
+    } catch (_) { }
   }
 
-  function postEncryptedJson(ip, port, routePath, payloadObj) {
+  function notifyPeersOfNewOps(excludeDeviceId = '') {
+    if (!running || !hasValidLanKey()) return;
+    broadcastOpsHint();
+    // Pure-TCP instant fan-out push so MikroTik / UDP-blocked networks STILL sync in ~100ms!
+    for (const peer of peers.values()) {
+      if (!peer || !peer.deviceId || peer.deviceId === excludeDeviceId || !peer.ip) continue;
+      if (Date.now() - (peer.lastSeen || 0) > peerTimeoutMs) continue;
+      syncWithPeer(peer).catch(() => { });
+    }
+  }
+
+  function postEncryptedJson(ip, port, routePath, payloadObj, customTimeoutMs) {
     const lanKey = String(getLanKey() || '').trim();
     if (!/^[0-9a-f]{64}$/i.test(lanKey)) {
       return Promise.reject(new Error('lan_key_unavailable'));
@@ -843,14 +1318,15 @@ function createLanMeshCoordinator(deps) {
         path: routePath,
         method: 'POST',
         headers,
-        timeout: requestTimeoutMs,
+        timeout: Number(customTimeoutMs) || requestTimeoutMs,
+        agent: false,
       }, (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
           const raw = Buffer.concat(chunks).toString('utf8');
           let parsed = {};
-          try { parsed = raw ? JSON.parse(raw) : {}; } catch (_) {}
+          try { parsed = raw ? JSON.parse(raw) : {}; } catch (_) { }
           if (res.statusCode !== 200) {
             const err = new Error((parsed && parsed.error) || `http_${res.statusCode}`);
             err.statusCode = res.statusCode;
@@ -888,6 +1364,7 @@ function createLanMeshCoordinator(deps) {
     let totalDbChanged = 0;
     let totalPushed = 0;
     let relayedToCloud = false;
+    let gossipChanged = false;
     const changedSettings = {};
     let settingsCleared = false;
 
@@ -909,11 +1386,37 @@ function createLanMeshCoordinator(deps) {
 
         const resp = await postEncryptedJson(peer.ip, peer.httpPort, '/lan/ops/sync', {
           senderDeviceId: myId,
+          senderHostname: getHostname(),
+          senderIsHub: Boolean(isThisDeviceHub()),
           senderHttpPort: getHttpPort(),
+          senderWaReady: Boolean(getWaReady()),
+          senderWaLive: Boolean(getWaLive()),
           vector: localVector,
           operations: opsToPush,
           wantOps: true,
+          knownPeers: buildGossipPeerList(peerId),
         });
+
+        const nowRound = Date.now();
+        peer.lastSeen = nowRound;
+        peer.lastTcpSeen = nowRound;
+        peer.consecutiveFailures = 0;
+        peer.learnedViaGossip = false;
+        rememberedPeerIps.add(peer.ip);
+
+        if (resp && typeof resp === 'object') {
+          if (resp.responderHostname) peer.hostname = String(resp.responderHostname).slice(0, 120);
+          if (resp.responderIsHub !== undefined) peer.isHub = Boolean(resp.responderIsHub);
+          if (resp.responderHttpPort) peer.httpPort = Number(resp.responderHttpPort) || peer.httpPort;
+          if (resp.responderWaReady !== undefined) peer.waReady = Boolean(resp.responderWaReady);
+          if (resp.responderWaLive !== undefined) peer.waLive = Boolean(resp.responderWaLive);
+          if (peer.isHub) {
+            try { onHubIpDiscovered(peer.ip); } catch (_) { }
+          }
+          if (Array.isArray(resp.knownPeers) && ingestGossipPeers(resp.knownPeers, peerId)) {
+            gossipChanged = true;
+          }
+        }
 
         totalPushed += opsToPush.length;
         if (resp && resp.vector && typeof resp.vector === 'object') {
@@ -921,12 +1424,10 @@ function createLanMeshCoordinator(deps) {
         }
 
         const incoming = Array.isArray(resp && resp.operations) ? resp.operations : [];
-        let roundApplied = 0;
         for (const op of incoming) {
           try {
             const r = applyRemoteLanOperation(dbAPI, op, { queueForCloud: relayCloud });
             if (r && r.applied) {
-              roundApplied++;
               totalApplied++;
               if (r.dbDataChanged !== false) totalDbChanged++;
               if (r.clearedSettings) settingsCleared = true;
@@ -980,31 +1481,50 @@ function createLanMeshCoordinator(deps) {
         }
       }
 
-      peer.lastSyncAt = Date.now();
+      const nowDone = Date.now();
+      peer.lastSeen = nowDone;
+      peer.lastTcpSeen = nowDone;
+      peer.lastSyncAt = nowDone;
       peer.vectorDigest = computeVectorDigest(peer.lastKnownVector || {});
-      lastSyncAt = Date.now();
+      lastSyncAt = nowDone;
       lastError = '';
 
       if (totalApplied > 0) {
         if (totalDbChanged > 0) {
-          try { onDatabaseChanged(); } catch (_) {}
+          try { onDatabaseChanged(); } catch (_) { }
         }
         if (settingsCleared || Object.keys(changedSettings).length > 0) {
-          try { onSettingsChanged(changedSettings, { cleared: settingsCleared }); } catch (_) {}
+          try { onSettingsChanged(changedSettings, { cleared: settingsCleared }); } catch (_) { }
         }
         if (role === 'hub' || role === 'standby_leader') {
-          broadcastOpsHint();
+          notifyPeersOfNewOps(peerId);
         }
         if (relayedToCloud) {
-          try { onCloudRelayQueued(); } catch (_) {}
+          try { onCloudRelayQueued(); } catch (_) { }
         }
       }
 
+      if (gossipChanged) recomputeLeader();
       emitState(false);
       return { synced: true, applied: totalApplied, pushed: totalPushed };
     } catch (e) {
       lastError = (e && e.message) || 'lan_sync_failed';
-      emitState(false);
+      peer.consecutiveFailures = (peer.consecutiveFailures || 0) + 1;
+      const errCode = (e && e.code) || '';
+      const isHardRefuse = errCode === 'ECONNREFUSED' || errCode === 'EHOSTUNREACH' || errCode === 'ENETUNREACH';
+      if (e && e.statusCode === 401) {
+        foreignHosts.set(peer.ip, Date.now() + 90_000);
+        if (!peer.lastSyncAt) peers.delete(peerId);
+        recomputeLeader();
+      } else if ((isHardRefuse && peer.consecutiveFailures >= 2) || peer.consecutiveFailures >= 3) {
+        peers.delete(peerId);
+        recomputeLeader();
+        if (running && enableRadar && (peers.size === 0 || (!isThisDeviceHub() && !hubOnline))) {
+          setImmediate(() => { triggerRadarScan('peer_lost').catch(() => { }); });
+        }
+      } else {
+        emitState(false);
+      }
       return { synced: false, error: lastError };
     } finally {
       peerSyncInFlight.delete(peerId);
@@ -1012,25 +1532,321 @@ function createLanMeshCoordinator(deps) {
         peerSyncPending.delete(peerId);
         const latestPeer = peers.get(peerId);
         if (latestPeer && running) {
-          setTimeout(() => { syncWithPeer(latestPeer).catch(() => {}); }, 120).unref?.();
+          setTimeout(() => { syncWithPeer(latestPeer).catch(() => { }); }, 120).unref?.();
         }
       }
     }
   }
 
-  async function syncNow() {
+  async function probeAndConnectPeer(ip, port = getHttpPort(), opts = {}) {
+    const cleanIp = normalizeIp(ip);
+    const targetPort = Number(port) || getHttpPort() || 41235;
+    if (!cleanIp || !hasValidLanKey()) return { ok: false, reason: 'invalid_state' };
+    if (!allowPrivateSource(cleanIp)) return { ok: false, reason: 'not_private' };
+
+    const myId = String(getDeviceId() || '');
+    const myHubId = String(getHubDeviceId() || '');
+    const myPort = Number(getHttpPort()) || 41235;
+    if (!opts.allowLoopback) {
+      const ownIfaces = (() => { try { return getLocalInterfaces() || []; } catch (_) { return []; } })();
+      const ownSet = new Set(ownIfaces.map((i) => i.address));
+      if (ownSet.has(cleanIp) && targetPort === myPort) {
+        return { ok: false, reason: 'self' };
+      }
+    }
+
+    if (!opts.force) {
+      const blockedUntil = foreignHosts.get(cleanIp);
+      if (blockedUntil && Date.now() < blockedUntil) {
+        return { ok: false, reason: 'foreign_cached' };
+      }
+    }
+
+    // Step 1: Fast lightweight GET / probe + Zero-Trust lanGroup filter
+    const probe = await probeHost(cleanIp, targetPort, opts.timeoutMs || radarProbeTimeoutMs);
+    if (!probe || !probe.ok || !probe.data) {
+      return { ok: false, reason: (probe && probe.error) || 'unreachable' };
+    }
+    const info = probe.data;
+    if (info.instanceId && getInstanceId() && String(info.instanceId) === String(getInstanceId())) {
+      return { ok: false, reason: 'self' };
+    }
+    if (info.app && info.app !== 'mister-smart') {
+      foreignHosts.set(cleanIp, Date.now() + 90_000);
+      return { ok: false, reason: 'not_mister_smart' };
+    }
+    const myGroup = computeLanGroupTag(myHubId);
+    if (info.lanGroup && myGroup && String(info.lanGroup) !== myGroup) {
+      foreignHosts.set(cleanIp, Date.now() + 90_000);
+      return { ok: false, reason: 'wrong_restaurant' };
+    }
+
+    // Step 2: Authenticated AES-256-GCM + HMAC-SHA256 handshake via /lan/ops/sync
+    try {
+      const localVector = dbAPI.getLanOpVector();
+      const resp = await postEncryptedJson(cleanIp, targetPort, '/lan/ops/sync', {
+        senderDeviceId: myId,
+        senderHostname: getHostname(),
+        senderIsHub: Boolean(isThisDeviceHub()),
+        senderHttpPort: myPort,
+        senderWaReady: Boolean(getWaReady()),
+        senderWaLive: Boolean(getWaLive()),
+        vector: localVector,
+        operations: [],
+        wantOps: true,
+        knownPeers: buildGossipPeerList(''),
+      }, opts.handshakeTimeoutMs || Math.min(requestTimeoutMs, 6000));
+
+      const peerId = String((resp && resp.responderDeviceId) || '').trim();
+      if (!peerId || peerId === myId) return { ok: false, reason: 'self' };
+
+      const now = Date.now();
+      const prev = peers.get(peerId) || {};
+      const peerIsHub = resp.responderIsHub !== undefined
+        ? Boolean(resp.responderIsHub)
+        : (Boolean(info.isHub) || (Boolean(myHubId) && peerId === myHubId));
+
+      const peer = {
+        deviceId: peerId,
+        ip: cleanIp,
+        httpPort: Number(resp.responderHttpPort) || targetPort,
+        isHub: peerIsHub,
+        hostname: String(resp.responderHostname || info.hostname || prev.hostname || cleanIp).slice(0, 120),
+        lastSeen: now,
+        lastUdpSeen: prev.lastUdpSeen || 0,
+        lastTcpSeen: now,
+        vectorDigest: computeVectorDigest((resp && resp.vector) || {}),
+        totalOps: prev.totalOps || 0,
+        lastKnownVector: (resp && resp.vector && typeof resp.vector === 'object') ? resp.vector : (prev.lastKnownVector || null),
+        lastSyncAt: now,
+        waReady: resp.responderWaReady !== undefined ? Boolean(resp.responderWaReady) : Boolean(info.waReady),
+        waLive: resp.responderWaLive !== undefined ? Boolean(resp.responderWaLive) : Boolean(info.waLive),
+        consecutiveFailures: 0,
+        learnedViaGossip: false,
+      };
+      peers.set(peerId, peer);
+      rememberedPeerIps.add(cleanIp);
+      foreignHosts.delete(cleanIp);
+      if (peer.isHub) {
+        try { onHubIpDiscovered(cleanIp); } catch (_) { }
+      }
+
+      // Apply any operations returned immediately in handshake round 1
+      const incoming = Array.isArray(resp && resp.operations) ? resp.operations : [];
+      const relayCloud = shouldRelayToCloud();
+      let applied = 0;
+      let dbChanged = 0;
+      let relayed = false;
+      const changedSettings = {};
+      let settingsCleared = false;
+      for (const op of incoming) {
+        try {
+          const r = applyRemoteLanOperation(dbAPI, op, { queueForCloud: relayCloud });
+          if (r && r.applied) {
+            applied++;
+            if (r.dbDataChanged !== false) dbChanged++;
+            if (r.clearedSettings) settingsCleared = true;
+            if (r.changedSetting && r.changedSetting.key) {
+              changedSettings[r.changedSetting.key] = r.changedSetting.value;
+            }
+            if (relayCloud) relayed = true;
+          }
+        } catch (opErr) {
+          console.warn('[LAN Radar] Apply op error:', op && op.operation_id, opErr.message);
+        }
+      }
+
+      if (Array.isArray(resp && resp.knownPeers)) {
+        ingestGossipPeers(resp.knownPeers, peerId);
+      }
+
+      lastSyncAt = now;
+      lastError = '';
+
+      if (applied > 0) {
+        if (dbChanged > 0) { try { onDatabaseChanged(); } catch (_) { } }
+        if (settingsCleared || Object.keys(changedSettings).length > 0) {
+          try { onSettingsChanged(changedSettings, { cleared: settingsCleared }); } catch (_) { }
+        }
+        if (role === 'hub' || role === 'standby_leader') {
+          notifyPeersOfNewOps(peerId);
+        }
+        if (relayed) { try { onCloudRelayQueued(); } catch (_) { } }
+      }
+
+      const transitioned = recomputeLeader();
+      emitState(true);
+
+      // Push any local ops this peer is missing or pull remaining batches/snapshot
+      const needsFollowUp = Boolean(resp && (resp.hasMore || resp.gapDetected)) ||
+        (peer.lastKnownVector && dbAPI.getLanOperationsMissingForVector(peer.lastKnownVector, 1).operations.length > 0);
+      if (!transitioned && needsFollowUp) {
+        syncWithPeer(peer).catch(() => { });
+      }
+
+      return {
+        ok: true,
+        deviceId: peerId,
+        hostname: peer.hostname,
+        ip: cleanIp,
+        httpPort: peer.httpPort,
+        isHub: peer.isHub,
+        applied,
+      };
+    } catch (e) {
+      if (e && (e.statusCode === 401 || e.message === 'invalid_lan_envelope' || /auth/i.test(e.message || ''))) {
+        foreignHosts.set(cleanIp, Date.now() + 90_000);
+        return { ok: false, reason: 'wrong_restaurant' };
+      }
+      return { ok: false, reason: (e && e.message) || 'handshake_failed' };
+    }
+  }
+
+  async function triggerRadarScan(reason = 'auto', opts = {}) {
+    if (!hasValidLanKey()) return { scanned: false, reason: 'lan_key_unavailable', found: 0 };
+    if (!enableRadar && !opts.force) return { scanned: false, reason: 'radar_disabled', found: 0 };
+    if (radarInFlight) {
+      if (opts && opts.force) {
+        pendingForceScan = true;
+        pendingForceScanReason = reason || 'forced_retry';
+      }
+      return radarInFlight;
+    }
+    const now = Date.now();
+    if (!opts.force && lastScanAt > 0 && (now - lastScanAt) < radarCooldownMs) {
+      return { scanned: false, reason: 'cooldown', found: 0 };
+    }
+
+    const gen = scanGeneration;
+    radarInFlight = (async () => {
+      emitState(true);
+      try {
+        const ifaces = (() => { try { return getLocalInterfaces() || []; } catch (_) { return []; } })();
+        const ownIps = new Set(ifaces.map((i) => i.address));
+        const manualIps = (() => { try { return Array.isArray(getManualPeerIps()) ? getManualPeerIps() : []; } catch (_) { return []; } })();
+        const extRemembered = (() => { try { return Array.isArray(getRememberedIps()) ? getRememberedIps() : []; } catch (_) { return []; } })();
+        const rememberedIps = [...new Set([...extRemembered, ...rememberedPeerIps])];
+        const arpIps = await getArpNeighbors(ifaces).catch(() => []);
+
+        // Skip IPs already verified directly over TCP very recently unless forced
+        const skipIps = new Set();
+        if (!opts.force) {
+          const freshThreshold = Date.now() - Math.floor(peerTimeoutMs * 0.5);
+          for (const p of peers.values()) {
+            if (p && p.ip && p.lastTcpSeen && p.lastTcpSeen > freshThreshold) {
+              skipIps.add(p.ip);
+            }
+          }
+        }
+
+        const candidates = buildRadarCandidates({
+          ifaces,
+          ownIps,
+          rememberedIps,
+          manualIps,
+          arpIps,
+          skipIps,
+          maxCandidates: Number(options.radarMaxCandidates) || 320,
+        });
+
+        let foundCount = 0;
+        let probedCount = 0;
+        const targetPort = getHttpPort();
+
+        await runBoundedPool(
+          candidates,
+          radarConcurrency,
+          async (candidateIp) => {
+            if (!running && !opts.force) return;
+            if (gen !== scanGeneration) return;
+            probedCount++;
+            const res = await probeAndConnectPeer(candidateIp, targetPort, {
+              force: Boolean(opts.force),
+              timeoutMs: radarProbeTimeoutMs,
+            });
+            if (res && res.ok) foundCount++;
+          },
+          () => (!running && !opts.force) || gen !== scanGeneration
+        );
+
+        lastScanAt = Date.now();
+        lastScanProbed = probedCount;
+        lastScanFound = foundCount;
+        return { scanned: true, reason, probed: probedCount, found: foundCount };
+      } catch (e) {
+        return { scanned: false, reason: (e && e.message) || 'scan_error', found: 0 };
+      } finally {
+        radarInFlight = null;
+        emitState(true);
+        if (pendingForceScan && running && hasValidLanKey()) {
+          const nextReason = pendingForceScanReason || 'queued_force';
+          pendingForceScan = false;
+          pendingForceScanReason = '';
+          setImmediate(() => { triggerRadarScan(nextReason, { force: true }).catch(() => {}); });
+        }
+      }
+    })();
+    return radarInFlight;
+  }
+
+  function checkNetworkChange() {
+    let ifaces = [];
+    try { ifaces = getLocalInterfaces() || []; } catch (_) { ifaces = []; }
+    const fp = computeNetworkFingerprint(ifaces);
+    if (!lastNetworkFingerprint) {
+      lastNetworkFingerprint = fp;
+      return false;
+    }
+    if (fp === lastNetworkFingerprint) return false;
+    lastNetworkFingerprint = fp;
+
+    try { onNetworkChanged(ifaces); } catch (_) { }
+    foreignHosts.clear();
+
+    const manualSet = new Set(
+      (() => { try { return (getManualPeerIps() || []).map(normalizeIp); } catch (_) { return []; } })()
+    );
+    let purged = false;
+    for (const [id, p] of peers) {
+      if (!p || !p.ip) continue;
+      if (manualSet.has(p.ip)) continue;
+      if (ifaces.length === 0 || !isIpInAnyInterfaceSubnet(p.ip, ifaces)) {
+        peers.delete(id);
+        purged = true;
+      }
+    }
+    if (purged) recomputeLeader();
+    broadcastBeacon();
+    if (running && enableRadar && hasValidLanKey() && ifaces.length > 0) {
+      scanGeneration++;
+      setImmediate(() => { triggerRadarScan('network_changed', { force: true }).catch(() => { }); });
+    } else {
+      emitState(true);
+    }
+    return true;
+  }
+
+  async function syncNow(opts = {}) {
     if (!hasValidLanKey()) return { synced: false, error: 'lan_key_unavailable' };
     recomputeLeader();
+    const force = Boolean(opts && opts.force);
+    const scanIfNeeded = Boolean(opts && opts.scanIfNeeded);
+    if (scanIfNeeded && (force || peers.size === 0 || (!isThisDeviceHub() && !hubOnline))) {
+      await triggerRadarScan('sync_now', { force: true }).catch(() => { });
+      recomputeLeader();
+    }
     const myDigest = computeVectorDigest(dbAPI.getLanOpVector());
+    const now = Date.now();
     if (role === 'follower') {
       const leaderPeer = peers.get(leaderDeviceId);
       if (leaderPeer) return syncWithPeer(leaderPeer);
       return { synced: false, error: 'leader_not_found' };
     }
-    // Hub or Standby Leader: sync with every alive peer whose digest differs or hasn't synced yet
+    // Hub or Standby Leader: sync with every alive peer whose digest differs, hasn't synced yet, or needs TCP keepalive
     const results = [];
     for (const peer of peers.values()) {
-      if (!peer.lastKnownVector || peer.vectorDigest !== myDigest || !peer.lastSyncAt) {
+      const keepaliveDue = !peer.lastSyncAt || (now - peer.lastSyncAt >= antiEntropyIntervalMs);
+      if (force || !peer.lastKnownVector || peer.vectorDigest !== myDigest || keepaliveDue) {
         results.push(await syncWithPeer(peer));
       }
     }
@@ -1045,9 +1861,9 @@ function createLanMeshCoordinator(deps) {
       recomputeLeader();
       if (role === 'follower') {
         const leaderPeer = peers.get(leaderDeviceId);
-        if (leaderPeer) syncWithPeer(leaderPeer).catch(() => {});
+        if (leaderPeer) syncWithPeer(leaderPeer).catch(() => { });
       } else if (role === 'hub' || role === 'standby_leader') {
-        broadcastOpsHint();
+        notifyPeersOfNewOps();
       }
     }, 60);
     if (localPushTimer.unref) localPushTimer.unref();
@@ -1066,6 +1882,7 @@ function createLanMeshCoordinator(deps) {
     if (data.type === 'lan_mesh_beacon') {
       const peerId = String(data.deviceId || '').trim();
       if (!peerId || peerId === myId) return true;
+      const now = Date.now();
       const existed = peers.has(peerId);
       const prev = peers.get(peerId) || {};
       const peer = {
@@ -1074,24 +1891,29 @@ function createLanMeshCoordinator(deps) {
         httpPort: Number(data.httpPort) || 41235,
         isHub: Boolean(data.isHub),
         hostname: String(data.hostname || ip).slice(0, 120),
-        lastSeen: Date.now(),
+        lastSeen: now,
+        lastUdpSeen: now,
+        lastTcpSeen: prev.lastTcpSeen || 0,
         vectorDigest: String(data.vectorDigest || ''),
         totalOps: Number(data.totalOps) || 0,
         lastKnownVector: prev.lastKnownVector || null,
         lastSyncAt: prev.lastSyncAt || 0,
         waReady: Boolean(data.waReady),
         waLive: Boolean(data.waLive),
+        consecutiveFailures: 0,
+        learnedViaGossip: false,
       };
       peers.set(peerId, peer);
+      rememberedPeerIps.add(ip);
       if (peer.isHub) {
-        try { onHubIpDiscovered(ip); } catch (_) {}
+        try { onHubIpDiscovered(ip); } catch (_) { }
       }
       const transitioned = recomputeLeader();
       const myDigest = computeVectorDigest(dbAPI.getLanOpVector());
       const digestDiffers = Boolean(peer.vectorDigest && peer.vectorDigest !== myDigest);
       const shouldSyncPeer = (role === 'hub' || role === 'standby_leader' || peerId === leaderDeviceId);
-      if (!transitioned && shouldSyncPeer && (!existed || (digestDiffers && (Date.now() - (peer.lastSyncAt || 0) > 1500)))) {
-        syncWithPeer(peer).catch(() => {});
+      if (!transitioned && shouldSyncPeer && (!existed || (digestDiffers && (now - (peer.lastSyncAt || 0) > 1500)))) {
+        syncWithPeer(peer).catch(() => { });
       }
       return true;
     }
@@ -1099,6 +1921,7 @@ function createLanMeshCoordinator(deps) {
     if (data.type === 'lan_ops_hint') {
       const senderId = String(data.senderDeviceId || '').trim();
       if (!senderId || senderId === myId) return true;
+      const now = Date.now();
       let peer = peers.get(senderId);
       if (!peer) {
         peer = {
@@ -1107,23 +1930,32 @@ function createLanMeshCoordinator(deps) {
           httpPort: Number(data.httpPort) || 41235,
           isHub: senderId === myHubId,
           hostname: ip,
-          lastSeen: Date.now(),
+          lastSeen: now,
+          lastUdpSeen: now,
+          lastTcpSeen: 0,
           vectorDigest: String(data.vectorDigest || ''),
           totalOps: 0,
           lastKnownVector: null,
           lastSyncAt: 0,
+          waReady: false,
+          waLive: false,
+          consecutiveFailures: 0,
+          learnedViaGossip: false,
         };
         peers.set(senderId, peer);
+        rememberedPeerIps.add(ip);
         recomputeLeader();
       } else {
         peer.ip = ip;
-        peer.lastSeen = Date.now();
+        peer.lastSeen = now;
+        peer.lastUdpSeen = now;
+        peer.consecutiveFailures = 0;
         if (data.httpPort) peer.httpPort = Number(data.httpPort);
         if (data.vectorDigest) peer.vectorDigest = String(data.vectorDigest);
       }
       const myDigest = computeVectorDigest(dbAPI.getLanOpVector());
       if (!data.vectorDigest || data.vectorDigest !== myDigest) {
-        syncWithPeer(peer).catch(() => {});
+        syncWithPeer(peer).catch(() => { });
       }
       return true;
     }
@@ -1178,35 +2010,58 @@ function createLanMeshCoordinator(deps) {
           ? dbAPI.getLanOperationsMissingForVector(peerVector, syncBatchLimit)
           : { operations: [], hasMore: false, gapDetected: false, localVector: dbAPI.getLanOpVector() };
 
+        const now = Date.now();
+        const myHubId = String(getHubDeviceId() || '');
         if (senderId && senderId !== String(getDeviceId() || '')) {
           const existing = peers.get(senderId) || {};
+          const senderIsHub = plain.senderIsHub !== undefined
+            ? Boolean(plain.senderIsHub)
+            : (Boolean(myHubId) && senderId === myHubId);
           peers.set(senderId, {
             deviceId: senderId,
             ip: sourceIp,
             httpPort: Number(plain.senderHttpPort) || existing.httpPort || 41235,
-            isHub: senderId === String(getHubDeviceId() || ''),
-            hostname: existing.hostname || sourceIp,
-            lastSeen: Date.now(),
+            isHub: senderIsHub,
+            hostname: String(plain.senderHostname || existing.hostname || sourceIp).slice(0, 120),
+            lastSeen: now,
+            lastUdpSeen: existing.lastUdpSeen || 0,
+            lastTcpSeen: now,
             vectorDigest: computeVectorDigest(peerVector),
             totalOps: existing.totalOps || 0,
             lastKnownVector: peerVector,
-            lastSyncAt: Date.now(),
-            waReady: Boolean(existing.waReady),
-            waLive: Boolean(existing.waLive),
+            lastSyncAt: now,
+            waReady: plain.senderWaReady !== undefined ? Boolean(plain.senderWaReady) : Boolean(existing.waReady),
+            waLive: plain.senderWaLive !== undefined ? Boolean(plain.senderWaLive) : Boolean(existing.waLive),
+            consecutiveFailures: 0,
+            learnedViaGossip: false,
           });
+          rememberedPeerIps.add(sourceIp);
+          if (senderIsHub) {
+            try { onHubIpDiscovered(sourceIp); } catch (_) { }
+          }
         }
 
-        lastSyncAt = Date.now();
+        if (Array.isArray(plain.knownPeers)) {
+          ingestGossipPeers(plain.knownPeers, senderId);
+        }
+
+        lastSyncAt = now;
         lastError = '';
 
         const responsePlain = {
           ok: true,
           responderDeviceId: String(getDeviceId() || ''),
+          responderHostname: getHostname(),
+          responderIsHub: Boolean(isThisDeviceHub()),
+          responderHttpPort: getHttpPort(),
+          responderWaReady: Boolean(getWaReady()),
+          responderWaLive: Boolean(getWaLive()),
           appliedCount,
           vector: missing.localVector,
           operations: missing.operations,
           hasMore: missing.hasMore,
           gapDetected: missing.gapDetected,
+          knownPeers: buildGossipPeerList(senderId),
         };
         const outEnvelope = JSON.stringify(encryptLanEnvelope(lanKey, responsePlain));
         res.writeHead(200, { 'cache-control': 'no-store', 'content-type': 'application/json' });
@@ -1214,16 +2069,16 @@ function createLanMeshCoordinator(deps) {
 
         if (appliedCount > 0) {
           if (appliedDbCount > 0) {
-            try { onDatabaseChanged(); } catch (_) {}
+            try { onDatabaseChanged(); } catch (_) { }
           }
           if (settingsCleared || Object.keys(changedSettings).length > 0) {
-            try { onSettingsChanged(changedSettings, { cleared: settingsCleared }); } catch (_) {}
+            try { onSettingsChanged(changedSettings, { cleared: settingsCleared }); } catch (_) { }
           }
           if (role === 'hub' || role === 'standby_leader') {
-            broadcastOpsHint();
+            notifyPeersOfNewOps(senderId);
           }
           if (relayedToCloud) {
-            try { onCloudRelayQueued(); } catch (_) {}
+            try { onCloudRelayQueued(); } catch (_) { }
           }
         }
         recomputeLeader();
@@ -1275,9 +2130,23 @@ function createLanMeshCoordinator(deps) {
   function start() {
     if (running) return;
     running = true;
+    try { lastNetworkFingerprint = computeNetworkFingerprint(getLocalInterfaces() || []); } catch (_) { }
     recomputeLeader();
     broadcastBeacon();
+    // Quick initial Active TCP Radar shortly after startup (after UDP has ~600ms head start)
+    if (enableRadar && hasValidLanKey()) {
+      const initScan = setTimeout(() => {
+        if (!running) return;
+        if (peers.size === 0 || (!isThisDeviceHub() && !hubOnline)) {
+          triggerRadarScan('startup', { force: true }).catch(() => { });
+        }
+      }, 650);
+      if (initScan.unref) initScan.unref();
+    }
+
     beaconTimer = setInterval(() => {
+      if (!running) return;
+      checkNetworkChange();
       recomputeLeader();
       broadcastBeacon();
     }, beaconIntervalMs);
@@ -1286,14 +2155,22 @@ function createLanMeshCoordinator(deps) {
     antiEntropyTimer = setInterval(() => {
       if (!running || !hasValidLanKey()) return;
       recomputeLeader();
-      syncNow().catch(() => {});
-      try { if (dbAPI.pruneLanOpLog) dbAPI.pruneLanOpLog(10000); } catch (_) {}
+      if (peers.size > 0) {
+        syncNow().catch(() => { });
+      }
+      if (enableRadar && (peers.size === 0 || (!isThisDeviceHub() && !hubOnline))) {
+        triggerRadarScan('periodic').catch(() => { });
+      }
+      try { if (dbAPI.pruneLanOpLog) dbAPI.pruneLanOpLog(10000); } catch (_) { }
     }, antiEntropyIntervalMs);
     if (antiEntropyTimer.unref) antiEntropyTimer.unref();
   }
 
   function stop() {
     running = false;
+    pendingForceScan = false;
+    pendingForceScanReason = '';
+    scanGeneration++;
     if (beaconTimer) { clearInterval(beaconTimer); beaconTimer = null; }
     if (antiEntropyTimer) { clearInterval(antiEntropyTimer); antiEntropyTimer = null; }
     if (localPushTimer) { clearTimeout(localPushTimer); localPushTimer = null; }
@@ -1304,6 +2181,9 @@ function createLanMeshCoordinator(deps) {
     stop,
     syncNow,
     syncWithPeer,
+    probeAndConnectPeer,
+    triggerRadarScan,
+    checkNetworkChange,
     onLocalOperationRecorded,
     handleUdpMessage,
     handleHttpRequest,
@@ -1317,6 +2197,7 @@ function createLanMeshCoordinator(deps) {
 }
 
 module.exports = {
+  LAN_MULTICAST_ADDR,
   EXCLUDED_LAN_SETTING_KEYS,
   isExcludedLanSettingKey,
   sanitizeLanSettingValue,
@@ -1324,6 +2205,20 @@ module.exports = {
   encryptLanEnvelope,
   decryptLanEnvelope,
   computeVectorDigest,
+  computeLanGroupTag,
+  ipv4ToInt,
+  intToIpv4,
+  isPrivateIpv4,
+  isVirtualInterfaceName,
+  getLocalIpv4Interfaces,
+  isIpInInterfaceSubnet,
+  isIpInAnyInterfaceSubnet,
+  computeNetworkFingerprint,
+  parseArpTableOutput,
+  readArpNeighbors,
+  buildRadarCandidates,
+  probeHostHttp,
+  runBoundedPool,
   recordId,
   mergeThreeWay,
   applyRemoteLanOperation,

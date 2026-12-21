@@ -72,4 +72,46 @@
     Pop $2
     Pop $1
     Pop $0
+
+  ; Purge any auto-generated Windows Firewall BLOCK rules (e.g. Public profile Block created when user dismissed prompt)
+  ; In Windows Firewall, an explicit Block rule overrides every Allow rule — breaking offline/no-internet LAN sync!
+  ; Then add clean Allow rules scoped STRICTLY to RFC1918 Private LAN + Link-Local ranges (NEVER exposed to the internet).
+  Push $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name=all program="$INSTDIR\Mister Smart.exe"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Casher"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart POS App LAN TCP"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart POS App LAN UDP"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart POS LAN Sync (TCP 41235)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart POS LAN Discovery (UDP 41234)"'
+  Pop $0
+
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Mister Smart POS App LAN TCP" dir=in action=allow program="$INSTDIR\Mister Smart.exe" protocol=TCP localport=41235 remoteip=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16 profile=private,domain,public enable=yes'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Mister Smart POS App LAN UDP" dir=in action=allow program="$INSTDIR\Mister Smart.exe" protocol=UDP localport=41234 remoteip=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16 profile=private,domain,public enable=yes'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Mister Smart POS LAN Sync (TCP 41235)" dir=in action=allow protocol=TCP localport=41235 remoteip=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16 profile=private,domain,public enable=yes'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Mister Smart POS LAN Discovery (UDP 41234)" dir=in action=allow protocol=UDP localport=41234 remoteip=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16 profile=private,domain,public enable=yes'
+  Pop $0
+  Pop $0
+!macroend
+
+!macro customUnInstall
+  Push $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart POS App LAN TCP"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart POS App LAN UDP"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart POS LAN Sync (TCP 41235)"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mister Smart POS LAN Discovery (UDP 41234)"'
+  Pop $0
+  Pop $0
 !macroend

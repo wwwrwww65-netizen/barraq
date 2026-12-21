@@ -491,24 +491,44 @@
                                             <h3>المزامنة المحلية (LAN / Wi-Fi)</h3>
                                         </div>
                                         <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">
-                                            البرنامج يقوم بصورة تلقائية بتزامن البيانات فوريًا ومباشرًا مع الأجهزة
-                                            المتواجدة على نفس الشبكة المحلية (عبر البث المباشر UDP).
+                                            يكتشف البرنامج الأجهزة تلقائياً على الشبكة المحلية (عبر البث الذكي ورادار TCP المشفّر) ويزامن البيانات لحظياً حتى بدون إنترنت أو عند تبدّل المودم.
                                         </p>
 
                                         <div class="cloud-status-box" id="lan-status-box"
                                             style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 10px; padding: 15px; margin-bottom: 15px; display: block;">
-                                            <div style="display:flex;align-items:center;gap:12px;">
+                                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
                                                 <i class="ph-fill ph-broadcast"
                                                     style="color: var(--accent-green); font-size: 24px;" id="lan-icon"></i>
-                                                <div style="flex:1;min-width:0;">
+                                                <div style="flex:1;min-width:180px;">
                                                     <h4 id="lan-mesh-title" style="margin: 0;">المزامنة المحلية المشفّرة نشطة</h4>
                                                     <span style="font-size: 0.8rem; color: var(--text-muted);"
                                                         id="lan-status-text">تتم مزامنة الفواتير والأصناف والمخزون والموظفين لحظياً حتى بدون إنترنت</span>
                                                 </div>
-                                                <button type="button" id="lan-sync-now-btn" class="btn btn-primary"
-                                                    style="white-space:nowrap;padding:7px 12px;font-size:.8rem;">مزامنة محلية</button>
+                                                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                                    <button type="button" id="lan-scan-now-btn" class="btn"
+                                                        style="white-space:nowrap;padding:7px 11px;font-size:.78rem;background:rgba(148,163,184,.14);border:1px solid rgba(148,163,184,.3);color:var(--text-primary);">فحص الشبكة</button>
+                                                    <button type="button" id="lan-sync-now-btn" class="btn btn-primary"
+                                                        style="white-space:nowrap;padding:7px 12px;font-size:.8rem;">مزامنة محلية</button>
+                                                </div>
                                             </div>
+                                            <div id="lan-mesh-meta" style="font-size:.75rem;color:var(--text-muted);margin-top:8px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;"></div>
                                             <div id="lan-mesh-peers" style="display:grid;gap:6px;margin-top:10px;"></div>
+                                            <div id="lan-mesh-diagnostic"
+                                                style="display:none;margin-top:10px;padding:10px 12px;border-radius:8px;font-size:.78rem;line-height:1.6;"></div>
+                                            <details id="lan-manual-ip-details" style="margin-top:10px;border-top:1px solid rgba(148,163,184,.16);padding-top:9px;">
+                                                <summary style="cursor:pointer;font-size:.78rem;color:var(--text-secondary);user-select:none;">
+                                                    إضافة عنوان IP يدوي (اختياري — لشبكات VLAN أو الشبكات المقسّمة فقط)
+                                                </summary>
+                                                <div style="margin-top:9px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                                    <input type="text" id="lan-manual-ip-input" class="input-modern" dir="ltr"
+                                                        placeholder="مثال: 10.0.255.133 أو 192.168.1.50" maxlength="40"
+                                                        style="flex:1;min-width:170px;font-family:monospace;">
+                                                    <button type="button" id="lan-manual-ip-add" class="btn btn-primary"
+                                                        style="white-space:nowrap;padding:7px 12px;font-size:.78rem;">إضافة واتصال</button>
+                                                </div>
+                                                <div id="lan-manual-ip-feedback" style="display:none;margin-top:8px;font-size:.76rem;padding:7px 10px;border-radius:7px;"></div>
+                                                <div id="lan-manual-ip-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>
+                                            </details>
                                         </div>
                                         <div class="cloud-status-box" id="cloud-sync-status"
                                             style="background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);border-radius:10px;padding:15px;margin-top:18px;display:block;">
