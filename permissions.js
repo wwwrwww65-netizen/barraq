@@ -82,10 +82,12 @@ document.addEventListener('DOMContentLoaded', () => {
             saveRoles();
         } else {
             roles = JSON.parse(stored);
+            let migrated = false;
             roles.forEach((r) => {
-                if (!r.perms) r.perms = {};
+                if (!r.perms) { r.perms = {}; migrated = true; }
                 if (r.perms.fatora_access === undefined) {
                     r.perms.fatora_access = r.perms.hr_manage === true;
+                    migrated = true;
                 }
                 const isSuperRole = typeof r.name === 'string' && (
                     r.name === 'المدير العام' ||
@@ -95,18 +97,45 @@ document.addEventListener('DOMContentLoaded', () => {
                 PROMOTION_PERM_KEYS.forEach((pk) => {
                     if (r.perms[pk] === undefined) {
                         r.perms[pk] = isSuperRole;
+                        migrated = true;
                     }
                 });
                 const isAccManager = isSuperRole || r.perms.hr_manage === true;
-                if (r.perms.safe_view === undefined) r.perms.safe_view = isAccManager;
-                if (r.perms.drawer_drop === undefined) r.perms.drawer_drop = isAccManager;
-                if (r.perms.safe_manage === undefined) r.perms.safe_manage = isAccManager;
-                if (r.perms.safe_withdraw === undefined) r.perms.safe_withdraw = isSuperRole;
+                if (r.perms.safe_view === undefined) { r.perms.safe_view = isAccManager; migrated = true; }
+                if (r.perms.drawer_drop === undefined) { r.perms.drawer_drop = isAccManager; migrated = true; }
+                if (r.perms.safe_manage === undefined) { r.perms.safe_manage = isAccManager; migrated = true; }
+                if (r.perms.safe_withdraw === undefined) { r.perms.safe_withdraw = isSuperRole; migrated = true; }
             });
-            saveRoles();
+            if (migrated) saveRoles();
         }
         renderRolesList();
     }
+
+    function reloadRolesFromNetworkSync(ev) {
+        const keys = (ev && ev.detail && Array.isArray(ev.detail.keys)) ? ev.detail.keys : null;
+        if (keys && !keys.includes(STORAGE_KEY)) return;
+        try {
+            const latestRaw = localStorage.getItem(STORAGE_KEY);
+            if (!latestRaw) return;
+            const parsed = JSON.parse(latestRaw);
+            if (!Array.isArray(parsed)) return;
+            const prevSelectedName = (currentRoleIndex !== null && roles[currentRoleIndex]) ? roles[currentRoleIndex].name : null;
+            roles = parsed;
+            if (prevSelectedName) {
+                const nextIdx = roles.findIndex((r) => r && r.name === prevSelectedName);
+                if (nextIdx >= 0) {
+                    selectRole(nextIdx);
+                    return;
+                }
+                currentRoleIndex = null;
+                if (emptyState) emptyState.style.display = '';
+                if (editorCard) editorCard.style.display = 'none';
+            }
+            renderRolesList();
+        } catch (_) {}
+    }
+    window.addEventListener('mc-settings-updated', reloadRolesFromNetworkSync);
+    window.addEventListener('storage', reloadRolesFromNetworkSync);
 
     // --- Rendering ---
     function renderRolesList() {

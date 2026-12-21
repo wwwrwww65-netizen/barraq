@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer: rawIpcRenderer } = require('electron');
 
 const allowedChannels = new Set([
-  'apply-cloud-settings','apply-full-sync','apply-full-sync-wizard','app-reload','auth-employee-login','auth-validate-session','auth-get-owner-meta','auth-verify-owner-password','auth-sync-owner-account','auth-change-owner-password',
+  'apply-cloud-settings','apply-lan-settings','apply-full-sync','apply-full-sync-wizard','app-reload','auth-employee-login','auth-validate-session','auth-get-owner-meta','auth-verify-owner-password','auth-sync-owner-account','auth-change-owner-password',
   'broadcast-full-sync','broadcast-lan-factory-reset','check-should-announce',
   'cloud-create-employee-invitation','cloud-create-pairing-code','cloud-claim-pairing','cloud-relink-merge-pairing','cloud-auto-relink-via-hub','cloud-download-snapshot','cloud-enroll-device','cloud-import-local-settings','cloud-join-employee','cloud-link-status','cloud-sync-now','cloud-sync-diagnostics','cloud-sync-state-changed','cloud-upload-snapshot','cloud-get-conflicts','cloud-resolve-conflict',
   'db-append-day-closure','db-file-updated','db-get-categories','db-get-delivery-orders',
@@ -13,7 +13,7 @@ const allowedChannels = new Set([
   'export-pdf','export-html-pdf','get-db-path','get-hostname','get-printers','google-drive-auth-start',
   'google-drive-auto-backup','google-drive-backup','google-drive-disconnect','google-drive-get-auto',
   'google-drive-restore','google-drive-save-auto','google-drive-status','lan-broadcast-presence',
-  'lan-factory-reset-clear-localstorage','lan-peer-seen','lan-sync-hub-ip','license-check-status',
+  'lan-factory-reset-clear-localstorage','lan-mesh-state-changed','lan-mesh-status','lan-mesh-sync-now','lan-peer-seen','lan-sync-bootstrap-settings','lan-sync-hub-ip','license-check-status',
   'license-evaluate-access','license-get-device-id','license-get-info','license-killed',
   'license-mark-setup-complete','license-open-web-portal','license-peer-rejected','license-refresh-manual','lan-join-restaurant',
   'license-request-extra-devices','license-request-permanent','license-request-upgrade',
@@ -23,8 +23,8 @@ const allowedChannels = new Set([
   'mc-save-perf-override','need-to-send-full-data','network-sync-send','network-sync-update',
   'notify-db-changed','open-folder','peer-discovered','print-receipt','print-to-device',
   'restore-backup-execute','restore-backup-get-info','restore-local-storage','update-restaurant-info',
-  'wa-authenticated','wa-check-status','wa-debug-log','wa-disconnect','wa-disconnected',
-  'wa-qr','wa-ready','wa-refresh','wa-send-message','wa-send-result','wa-show-window',
+  'wa-authenticated','wa-check-status','wa-debug-log','wa-disconnect','wa-disconnected','wa-get-network-status',
+  'wa-qr','wa-ready','wa-refresh','wa-remote-ready','wa-send-message','wa-send-result','wa-show-window',
   'zatca-init','zatca-onboard','safe-app-image-read','shell-open-external'
 ]);
 

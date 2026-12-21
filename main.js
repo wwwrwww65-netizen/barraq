@@ -152,6 +152,7 @@ const licenseManager = require('./licensing/license-manager');
 const { LICENSE_KICK_UDP_TYPE } = require('./licensing/constants');
 const { CloudClient } = require('./cloud-client');
 const { createCloudSyncManager, canonicalStable } = require('./cloud-sync-manager');
+const { createLanMeshCoordinator } = require('./lan-sync-engine');
 
 const PORT = 41234;
 const HTTP_PORT = 41235;
@@ -210,6 +211,8 @@ let mainWindow = null;
 let shutdownDone = false;
 let cloudClient = null;
 let cloudSyncManager = null;
+let lanMeshCoordinator = null;
+let lastLanKeyCloudSyncAt = 0;
 const cloudSettingsChunkBuffers = new Map();
 let cloudRefreshBusy = false;
 let cloudEventWatcher = null;
@@ -965,7 +968,9 @@ function setupHTTPServer() {
         lanJoinFailures.delete(sourceIp);
         try {
           const grant = licenseManager.getLanJoinGrant();
-          const localSettings = sanitizeCloudLocalSettings(await collectLocalStorageSnapshot(BrowserWindow));
+          const storedSettings = typeof dbAPI.getAllLanSharedSettings === 'function' ? dbAPI.getAllLanSharedSettings() : {};
+          const winSettings = await collectLocalStorageSnapshot(BrowserWindow);
+          const localSettings = sanitizeCloudLocalSettings({ ...winSettings, ...storedSettings });
           const database = dbAPI.readFull();
           if (!grant || !Array.isArray(database.employees)) throw new Error('restaurant_data_unavailable');
           const lanSharedKey = getOrCreateHubLanKey();
@@ -997,6 +1002,7 @@ function setupHTTPServer() {
             localSettings,
             licenseGrant: grant,
             lanSharedKey,
+            lanOpVector: typeof dbAPI.getLanOpVector === 'function' ? dbAPI.getLanOpVector() : {},
             ...(cloudPairingCode ? { cloudPairingCode } : {}),
           }), 'utf8');
           if (payload.length > 150 * 1024 * 1024) throw new Error('join_snapshot_too_large');
@@ -1061,6 +1067,10 @@ function setupHTTPServer() {
       return;
     }
 
+    if (lanMeshCoordinator && lanMeshCoordinator.handleHttpRequest(req, res)) {
+      return;
+    }
+
     if (req.method === 'POST' && req.url === '/wa-relay') {
       const ip = waRelayClientIp(req);
       if (!allowWaRelaySource(ip)) {
@@ -1068,17 +1078,31 @@ function setupHTTPServer() {
         res.end(JSON.stringify({ ok: false, error: 'forbidden_source' }));
         return;
       }
+      const localLanKey = licenseManager.isThisDeviceHub() ? getOrCreateHubLanKey() : loadLanLink().lanKey;
+      if (localLanKey && /^[0-9a-f]{64}$/i.test(localLanKey)) {
+        const lanAuth = verifyLanAuthHeaders(req, '/wa-relay');
+        if (!lanAuth.ok) {
+          res.writeHead(401);
+          res.end(JSON.stringify({ ok: false, error: lanAuth.error || 'lan_auth_required' }));
+          return;
+        }
+      }
       readHttpJsonBody(req, res, 35 * 1024 * 1024, async (err, data) => {
         if (err) return;
-        if (!data || typeof data !== 'object') {
+        if (!data || typeof data !== 'object' || !data.number) {
           res.writeHead(400);
           res.end(JSON.stringify({ ok: false, error: 'invalid_body' }));
           return;
         }
+        if (!isLocalWaAvailable()) {
+          res.writeHead(503);
+          res.end(JSON.stringify({ ok: false, error: 'wa_not_linked_on_this_device' }));
+          return;
+        }
         const { waHubIp: _drop, ...payload } = data;
-        const result = await deliverWhatsAppMessage(payload);
-        res.writeHead(result.ok ? 200 : 503);
-        res.end(JSON.stringify(result));
+        const result = await enqueueRelayedWhatsAppMessage(payload);
+        res.writeHead(result && result.ok ? 200 : 503);
+        res.end(JSON.stringify(result || { ok: false, error: 'wa_relay_failed' }));
       });
       return;
     }
@@ -1118,7 +1142,9 @@ function setupHTTPServer() {
           ok: true,
           instanceId: myInstanceId,
           ip: getLocalIP(),
-          waReady: !!waReady,
+          hostname: os.hostname() || 'POS',
+          waReady: isLocalWaAvailable(),
+          waLive: isLocalWaLive(),
         })
       );
     }
@@ -1151,6 +1177,8 @@ function setupNetworkSync() {
       if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
       if (data.type !== LICENSE_KICK_UDP_TYPE && (typeof data.instanceId !== 'string' || data.instanceId.length > 128)) return;
       if (data.instanceId === myInstanceId) return; // ignore self
+
+      if (lanMeshCoordinator && lanMeshCoordinator.handleUdpMessage(data, rinfo)) return;
 
       if (data.type === 'sync_request') {
         BrowserWindow.getAllWindows().forEach(win => {
@@ -1332,9 +1360,22 @@ function setupNetworkSync() {
           }
         });
       } else {
+        const isSettingAction = Boolean(data && ['setItem', 'setItem_chunk', 'removeItem', 'clear'].includes(data.action));
+        if (isSettingAction) {
+          // When encrypted LAN Mesh is active, reject unauthenticated legacy plaintext UDP settings
+          // (all shared settings travel exclusively via AES-256-GCM /lan/ops/sync).
+          if (lanMeshCoordinator && typeof lanMeshCoordinator.hasValidLanKey === 'function' && lanMeshCoordinator.hasValidLanKey()) {
+            return;
+          }
+          if (data.key && !Object.prototype.hasOwnProperty.call(sanitizeCloudLocalSettings({ [String(data.key)]: data.value || '' }), String(data.key))) {
+            return;
+          }
+        }
         syncRendererSettingToCloud(data);
         BrowserWindow.getAllWindows().forEach(win => {
-          win.webContents.send('network-sync-update', data);
+          if (win && !win.isDestroyed() && win !== waNativeWin) {
+            win.webContents.send('network-sync-update', data);
+          }
         });
       }
     } catch (e) { }
@@ -1371,7 +1412,20 @@ function setupNetworkSync() {
   // Handle outgoing syncs from renderers
   ipcMain.on('network-sync-send', (event, data) => {
     try {
-      if (data && typeof data === 'object') syncRendererSettingToCloud(data);
+      if (!data || typeof data !== 'object') return;
+      const isSettingAction = ['setItem', 'setItem_chunk', 'removeItem', 'clear'].includes(data.action);
+      if (isSettingAction) {
+        if (data.key && !Object.prototype.hasOwnProperty.call(sanitizeCloudLocalSettings({ [String(data.key)]: data.value || '' }), String(data.key))) {
+          return;
+        }
+        recordLocalSettingMutation(data);
+        // When encrypted LAN Mesh is ready, do NOT leak settings in plaintext UDP!
+        if (lanMeshCoordinator && typeof lanMeshCoordinator.hasValidLanKey === 'function' && lanMeshCoordinator.hasValidLanKey()) {
+          return;
+        }
+      } else {
+        syncRendererSettingToCloud(data);
+      }
       if (!server) return;
       data.instanceId = myInstanceId;
       const message = Buffer.from(JSON.stringify(data));
@@ -1833,6 +1887,88 @@ function getCloudSyncManager() {
   return cloudSyncManager;
 }
 
+function getLanMeshCoordinator() {
+  if (!lanMeshCoordinator) {
+    lanMeshCoordinator = createLanMeshCoordinator({
+      dbAPI,
+      getDeviceId: () => licenseManager.getDeviceId(),
+      getHubDeviceId: () => licenseManager.cache.hubDeviceId || (licenseManager.isThisDeviceHub() ? licenseManager.getDeviceId() : ''),
+      isThisDeviceHub: () => licenseManager.isThisDeviceHub(),
+      getHostname: () => os.hostname() || 'POS',
+      getLanKey: () => (licenseManager.isThisDeviceHub() ? getOrCreateHubLanKey() : loadLanLink().lanKey),
+      getHttpPort: () => HTTP_PORT,
+      getInstanceId: () => myInstanceId,
+      allowPrivateSource: (ip) => allowWaRelaySource(ip),
+      isCloudRelayEnabled: () => {
+        try {
+          return licenseManager.isCloudServiceEnabled() && (Boolean(getCloudClient().load().accessToken) || (licenseManager.isThisDeviceHub() && licenseManager.isLicenseActive()));
+        } catch (_) {
+          return false;
+        }
+      },
+      getWaReady: () => isLocalWaAvailable(),
+      getWaLive: () => isLocalWaLive(),
+      sendUdp: (obj) => {
+        try {
+          if (!server) return;
+          const buf = Buffer.from(JSON.stringify(obj));
+          server.send(buf, 0, buf.length, PORT, BROADCAST_ADDR, () => {});
+        } catch (_) {}
+      },
+      buildLanAuthHeaders,
+      verifyLanAuthHeaders,
+      onDatabaseChanged: () => broadcastDBChanged(150),
+      onSettingsChanged: (settings, opts) => broadcastLanSettings(settings, opts),
+      onHubIpDiscovered: (ip) => rememberDiscoveredHubIp(ip),
+      onCloudRelayQueued: () => {
+        setImmediate(() => { triggerBackgroundCloudFlush().catch(() => {}); });
+      },
+      onStateChanged: (snapshot) => {
+        try {
+          BrowserWindow.getAllWindows().forEach((win) => {
+            if (!win.isDestroyed()) {
+              win.webContents.send('lan-mesh-state-changed', snapshot);
+            }
+          });
+        } catch (_) {}
+      },
+    });
+  }
+  return lanMeshCoordinator;
+}
+
+async function ensureCloudLanKeySynced(force = false) {
+  try {
+    if (!licenseManager.isCloudServiceEnabled()) return false;
+    const cloudState = getCloudClient().load();
+    if (!cloudState.accessToken) return false;
+    const localLan = loadLanLink();
+    const now = Date.now();
+    if (!force && localLan.lanKey && (now - lastLanKeyCloudSyncAt < 30 * 60 * 1000)) return true;
+    if (!force && !localLan.lanKey && (now - lastLanKeyCloudSyncAt < 30_000)) return false;
+    lastLanKeyCloudSyncAt = now;
+    const res = await getCloudClient().fetchLanSharedKey();
+    if (res && res.lanSharedKey && /^[0-9a-f]{64}$/i.test(res.lanSharedKey)) {
+      if (localLan.lanKey !== res.lanSharedKey) {
+        saveLanLink({
+          lanKey: res.lanSharedKey,
+          hubDeviceId: res.hubDeviceId || licenseManager.cache.hubDeviceId || (licenseManager.isThisDeviceHub() ? licenseManager.getDeviceId() : ''),
+        });
+        console.info('[LAN Mesh] Synchronized encrypted restaurant LAN key from Cloud');
+        try {
+          const mesh = getLanMeshCoordinator();
+          mesh.recomputeLeader();
+          mesh.syncNow().catch(() => {});
+        } catch (_) {}
+      }
+      return true;
+    }
+  } catch (e) {
+    console.warn('[LAN Mesh] Cloud LAN key fetch deferred:', e && e.message);
+  }
+  return false;
+}
+
 async function ensureCloudHubEnrollment() {
   if (cloudHubEnrollBusy || Date.now() < cloudHubEnrollRetryAt) return false;
   try {
@@ -1846,13 +1982,26 @@ async function ensureCloudHubEnrollment() {
   try {
     const deviceId = licenseManager.getDeviceId();
     const wasAlreadyLinked = !!getCloudClient().load().accessToken;
-    const enrolled = await getCloudClient().enrollFirebaseHub(CLOUD_API_ENDPOINT, deviceId);
+    const localHubLanKey = getOrCreateHubLanKey();
+    const enrolled = await getCloudClient().enrollFirebaseHub(CLOUD_API_ENDPOINT, deviceId, {
+      lanSharedKey: localHubLanKey,
+    });
     if (enrolled && enrolled.hubAuthSecret) {
       licenseManager.saveHubAuthSecret(enrolled.hubAuthSecret);
     }
+    if (enrolled && enrolled.lanSharedKey && /^[0-9a-f]{64}$/i.test(enrolled.lanSharedKey)) {
+      if (loadLanLink().lanKey !== enrolled.lanSharedKey) {
+        saveLanLink({ lanKey: enrolled.lanSharedKey, hubDeviceId: deviceId, hubIp: getLocalIP() });
+      }
+      lastLanKeyCloudSyncAt = Date.now();
+    }
     if (Number(enrolled.revision) === 0) {
       const localSettings = sanitizeCloudLocalSettings(await collectLocalStorageSnapshot(BrowserWindow));
-      const snapshot = { database: sanitizeCloudSnapshot(dbAPI.readFull()), localSettings };
+      const snapshot = {
+        database: sanitizeCloudSnapshot(dbAPI.readFull()),
+        localSettings,
+        lanOpVector: typeof dbAPI.getLanOpVector === 'function' ? dbAPI.getLanOpVector() : {},
+      };
       await getCloudClient().push(snapshot);
       console.info('[Cloud Sync] Firebase-licensed hub enrolled and initial snapshot uploaded');
     } else if (!wasAlreadyLinked) {
@@ -1897,7 +2046,6 @@ async function executeDatabaseMutation(operation, args, localWrite) {
     ? Object.keys(writeFullInput).map((k) => (k === 'orders' ? 'orders_all' : k))
     : null;
   const readWriteFullState = () => {
-    if (!canQueueCloud) return null;
     if (writeFullSliceKeys && writeFullSliceKeys.length > 0 && typeof dbAPI.readSlice === 'function') {
       return dbAPI.readSlice(writeFullSliceKeys);
     }
@@ -1911,19 +2059,25 @@ async function executeDatabaseMutation(operation, args, localWrite) {
     before = inventory.find((x) => (input.id && String(x.id) === String(input.id)) || (input.sku && x.sku === input.sku && (x.warehouseId || 'main') === (input.warehouseId || 'main')) || (input.name && x.name === input.name && (x.warehouseId || 'main') === (input.warehouseId || 'main'))) || null;
   }
   const queuedOperation = operation === 'writeFull' ? 'mergeSnapshot' : operation;
+  const opId = crypto.randomUUID();
+  const originDeviceId = (() => {
+    try { return licenseManager.getDeviceId(); } catch (_) { return 'local'; }
+  })();
   let result;
   try {
-    // The business-data change and its outbox record must commit or roll back together.
-    // This prevents a successful local sale/inventory edit from being silently omitted
-    // from cloud sync if writing the outbox row fails.
+    // The business-data change, LAN op-log entry, and cloud outbox record commit or roll back together.
+    // Sharing the exact same opId across LAN and Cloud guarantees zero duplicate invoices!
     result = dbAPI.runInTransaction(() => {
       const localResult = localWrite();
       if (localResult === false || (localResult && localResult.success === false)) return localResult;
+      const payload = operation === 'writeFull'
+        ? { compressed: zlib.deflateRawSync(Buffer.from(JSON.stringify({ before, after: readWriteFullState() }))).toString('base64') }
+        : { args, ...(before ? { before } : {}) };
+      if (typeof dbAPI.recordLocalLanOperation === 'function') {
+        dbAPI.recordLocalLanOperation(opId, originDeviceId, queuedOperation, payload);
+      }
       if (canQueueCloud) {
-        const payload = operation === 'writeFull'
-          ? { compressed: zlib.deflateRawSync(Buffer.from(JSON.stringify({ before, after: readWriteFullState() }))).toString('base64') }
-          : { args, ...(before ? { before } : {}) };
-        dbAPI.enqueueSyncOperation(queuedOperation, payload);
+        dbAPI.enqueueSyncOperation(queuedOperation, payload, opId);
       }
       return localResult;
     });
@@ -1933,6 +2087,7 @@ async function executeDatabaseMutation(operation, args, localWrite) {
   }
   if (result !== false && !(result && result.success === false)) {
     setImmediate(() => {
+      try { if (lanMeshCoordinator) lanMeshCoordinator.onLocalOperationRecorded(); } catch (_) {}
       triggerBackgroundCloudFlush().catch(() => {});
     });
   }
@@ -2039,8 +2194,14 @@ ipcMain.handle('cloud-create-pairing-code', async (event, data) => {
 
 function relinkRecordIdentityKey(row) {
   if (!row || typeof row !== 'object') return canonicalStable(row);
-  for (const key of ['id', 'transactionId', 'txId', 'invoiceId', 'invoiceNo', 'voucherNo', 'purchaseId', 'returnId', 'expenseId', 'transferId', 'entryId', 'journalEntryId', 'closureId', 'shiftId', 'paymentId', 'receiptId', 'adjustmentId']) {
+  for (const key of ['id', 'transactionId', 'txId', 'invoiceId', 'invoiceNo', 'voucherNo', 'purchaseId', 'returnId', 'expenseId', 'transferId', 'entryId', 'journalEntryId', 'closureId', 'shiftId', 'paymentId', 'receiptId', 'adjustmentId', 'code']) {
     if (row[key] != null && String(row[key]).trim()) return `${key}:${String(row[key]).trim()}`;
+  }
+  if (row.empId != null && row.date != null) {
+    return `att:${String(row.empId).trim()}|${String(row.date).trim()}`;
+  }
+  if (row.qty !== undefined && (row.sku || row.name) && row.minQty !== undefined) {
+    return `kstock:${String(row.sku || row.name).trim().toLowerCase()}`;
   }
   return canonicalStable(row);
 }
@@ -2210,6 +2371,9 @@ async function relinkAndMergeCloudPairing({ code, deviceName, mergeLocalData = f
     if (!finalRemote || !finalRemote.payload || !dbAPI.writeFull(finalRemote.payload, { replaceAll: true })) {
       throw new Error('database_import_failed');
     }
+    if (finalRemote.lanOpVector && typeof dbAPI.seedLanOpVector === 'function') {
+      try { dbAPI.seedLanOpVector(finalRemote.lanOpVector); } catch (_) {}
+    }
     if (typeof dbAPI.clearUnsyncedOutbox === 'function') {
       dbAPI.clearUnsyncedOutbox('merged_via_relink');
     }
@@ -2220,14 +2384,27 @@ async function relinkAndMergeCloudPairing({ code, deviceName, mergeLocalData = f
       joinedRestaurant: true,
       hubDeviceId: result.licenseGrant.hubDeviceId,
     });
+    if (result.lanSharedKey && /^[0-9a-f]{64}$/i.test(result.lanSharedKey)) {
+      try {
+        saveLanLink({
+          lanKey: result.lanSharedKey,
+          hubDeviceId: result.licenseGrant.hubDeviceId || '',
+        });
+        if (lanMeshCoordinator) lanMeshCoordinator.recomputeLeader();
+      } catch (_) {}
+    }
     cloudRevokedByAdmin = false;
     try { getCloudSyncManager().markRelinked(finalRemote.revision); } catch (_) {}
 
+    const cleanRelinkSettings = sanitizeCloudLocalSettings(finalRemote.localSettings || {});
+    if (typeof dbAPI.seedLanSharedSettings === 'function') {
+      try { dbAPI.seedLanSharedSettings(cleanRelinkSettings, true); } catch (_) {}
+    }
     return {
       success: true,
       restaurantName: result.restaurantName || '',
       revision: finalRemote.revision,
-      localSettings: sanitizeCloudLocalSettings(finalRemote.localSettings || {}),
+      localSettings: cleanRelinkSettings,
       mergeStats,
     };
   } catch (e) {
@@ -2302,10 +2479,23 @@ ipcMain.handle('cloud-join-employee', async (event, data) => {
       String(data && data.username || '').trim(), String(data && data.password || ''));
     const remote = await getCloudClient().pull();
     if (!remote.payload || !dbAPI.writeFull(remote.payload, { replaceAll: true })) throw new Error('database_import_failed');
+    if (remote.lanOpVector && typeof dbAPI.seedLanOpVector === 'function') {
+      try { dbAPI.seedLanOpVector(remote.lanOpVector); } catch (_) {}
+    }
     licenseManager.adoptLanJoinGrant(result.licenseGrant);
     licenseManager.markSetupComplete({ restaurantName: result.restaurantName || '', joinedRestaurant: true, hubDeviceId: result.licenseGrant.hubDeviceId });
+    if (result.lanSharedKey && /^[0-9a-f]{64}$/i.test(result.lanSharedKey)) {
+      try {
+        saveLanLink({ lanKey: result.lanSharedKey, hubDeviceId: result.licenseGrant.hubDeviceId || '' });
+        if (lanMeshCoordinator) lanMeshCoordinator.recomputeLeader();
+      } catch (_) {}
+    }
     broadcastDBChanged();
-    return { success: true, restaurantName: result.restaurantName || '', localSettings: sanitizeCloudLocalSettings(remote.localSettings || {}) };
+    const cleanJoinedSettings = sanitizeCloudLocalSettings(remote.localSettings || {});
+    if (typeof dbAPI.seedLanSharedSettings === 'function') {
+      try { dbAPI.seedLanSharedSettings(cleanJoinedSettings, true); } catch (_) {}
+    }
+    return { success: true, restaurantName: result.restaurantName || '', localSettings: cleanJoinedSettings };
   } catch (e) {
     if (e.message === 'database_import_failed' || e.message === 'invalid_restaurant_license' || e.message === 'restaurant_trial_expired') getCloudClient().clearLink();
     return { success: false, error: e.message || 'join_failed', statusCode: e.statusCode || 0 };
@@ -2346,6 +2536,9 @@ ipcMain.handle('lan-join-restaurant', async (event, data) => {
     const response = JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.encrypted, 'base64')), decipher.final()]).toString('utf8'));
     if (!response.database || !response.licenseGrant) throw new Error('invalid_join_response');
     if (!dbAPI.writeFull(response.database, { replaceAll: true })) throw new Error('database_import_failed');
+    if (response.lanOpVector && typeof dbAPI.seedLanOpVector === 'function') {
+      try { dbAPI.seedLanOpVector(response.lanOpVector); } catch (_) {}
+    }
     if (response.lanSharedKey) {
       try {
         saveLanLink({
@@ -2353,6 +2546,7 @@ ipcMain.handle('lan-join-restaurant', async (event, data) => {
           hubDeviceId: response.licenseGrant.hubDeviceId || '',
           hubIp: ip,
         });
+        if (lanMeshCoordinator) lanMeshCoordinator.recomputeLeader();
       } catch (_) {}
     }
     rememberDiscoveredHubIp(ip);
@@ -2380,11 +2574,15 @@ ipcMain.handle('lan-join-restaurant', async (event, data) => {
       }
     }
     broadcastDBChanged();
+    const cleanLanJoinSettings = sanitizeCloudLocalSettings(response.localSettings || {});
+    if (typeof dbAPI.seedLanSharedSettings === 'function') {
+      try { dbAPI.seedLanSharedSettings(cleanLanJoinSettings, true); } catch (_) {}
+    }
     return {
       success: true,
       restaurantName: response.licenseGrant.restaurantName || '',
       cloudLinked,
-      localSettings: sanitizeCloudLocalSettings(response.localSettings || {}),
+      localSettings: cleanLanJoinSettings,
     };
   } catch (e) {
     return { success: false, error: e.message || 'join_failed', statusCode: e.statusCode || 0 };
@@ -2538,6 +2736,23 @@ async function tryAutoEnrollCloudViaHub({ manual = false } = {}) {
 ipcMain.handle('cloud-auto-relink-via-hub', async (event) => {
   if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
   return tryAutoEnrollCloudViaHub({ manual: true });
+});
+
+ipcMain.handle('lan-mesh-status', async (event) => {
+  if (!isTrustedMainWindow(event)) return { ready: false, role: 'solo', peerCount: 0, totalDevices: 1, peers: [] };
+  try { return getLanMeshCoordinator().getStatusSnapshot(); }
+  catch (_) { return { ready: false, role: 'solo', peerCount: 0, totalDevices: 1, peers: [] }; }
+});
+
+ipcMain.handle('lan-mesh-sync-now', async (event) => {
+  if (!isTrustedMainWindow(event)) return { success: false, error: 'forbidden' };
+  try {
+    const mesh = getLanMeshCoordinator();
+    const res = await mesh.syncNow();
+    return { success: true, result: res, status: mesh.getStatusSnapshot() };
+  } catch (e) {
+    return { success: false, error: (e && e.message) || 'lan_sync_failed' };
+  }
 });
 
 ipcMain.handle('cloud-link-status', async (event) => {
@@ -2735,15 +2950,21 @@ const EXCLUDED_CLOUD_SETTING_KEYS = new Set([
   'pos_products', 'pos_categories', 'pos_orders',
   'erp_inventory_items', 'erp_inventory_tx', 'erp_purchases', 'erp_expenses', 'erp_suppliers',
   'hr_expenses', 'day_history', 'shift_history', 'day_closures_migrated_v1',
-  // Per-device transient/cache keys
-  '_dashboard_kpi_snap', 'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror',
-  'last_lan_sync_hub_ip', 'wa_connected', 'alerted_inv_items', 'mc_perf_override', 'mc_fast_nav', 'mc_sidebar_collapsed'
+  // Per-device POS, printer, UI, and security-sensitive keys (NEVER sync locally or to Cloud)
+  'pos_suspended_orders', 'pos_order_edit_draft', 'pos_view_mode',
+  'cashier_printer', 'printer_aliases',
+  'sys_theme', 'mc_sidebar_collapsed', 'mc_perf_override', 'mc_fast_nav',
+  'dashboard_kpi_order', '_dashboard_kpi_snap', '_restore_pending',
+  'hide_backup_migration_help', 'show_migration_prompt',
+  'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror', 'mc_license_trial_blob',
+  'mc_admin_key', 'mc_admin_server_url',
+  'last_lan_sync_hub_ip', 'wa_connected', 'wa_mode', 'google_drive_linked', 'alerted_inv_items'
 ]);
 
 function sanitizeCloudLocalSettings(settings) {
   const safe = {};
   for (const [key, value] of Object.entries(settings || {})) {
-    if (!key || EXCLUDED_CLOUD_SETTING_KEYS.has(key) || /password|secret|token|credential|license/i.test(key)) continue;
+    if (!key || EXCLUDED_CLOUD_SETTING_KEYS.has(key) || /password|secret|token|credential|license|admin_key/i.test(key)) continue;
     let textValue = String(value);
     if (key === 'system_roles' || key === 'employees') {
       try {
@@ -2761,10 +2982,166 @@ function sanitizeCloudLocalSettings(settings) {
 
 function broadcastCloudSettings(settings) {
   const clean = sanitizeCloudLocalSettings(settings);
+  if (typeof dbAPI.seedLanSharedSettings === 'function') {
+    try { dbAPI.seedLanSharedSettings(clean, true); } catch (_) {}
+  }
   BrowserWindow.getAllWindows().forEach((win) => {
-    if (!win.isDestroyed()) win.webContents.send('apply-cloud-settings', clean);
+    if (!win.isDestroyed() && win !== waNativeWin) win.webContents.send('apply-cloud-settings', clean);
   });
 }
+
+function broadcastLanSettings(settings, opts = {}) {
+  const patch = {};
+  if (settings && typeof settings === 'object') {
+    for (const [k, v] of Object.entries(settings)) {
+      if (!k || EXCLUDED_CLOUD_SETTING_KEYS.has(k) || /password|secret|token|credential|license|admin_key/i.test(k)) continue;
+      if (v === null) {
+        patch[k] = null;
+      } else {
+        const cleaned = sanitizeCloudLocalSettings({ [k]: v });
+        if (Object.prototype.hasOwnProperty.call(cleaned, k)) patch[k] = cleaned[k];
+      }
+    }
+  }
+  const cleared = Boolean(opts && opts.cleared);
+  if (!cleared && !Object.keys(patch).length) return;
+  BrowserWindow.getAllWindows().forEach((win) => {
+    if (!win.isDestroyed() && win !== waNativeWin) {
+      win.webContents.send('apply-lan-settings', { settings: patch, cleared });
+    }
+  });
+}
+
+function commitLocalSettingToLanAndCloud(action, key, value, options = {}) {
+  if (!['setItem', 'removeItem', 'clear'].includes(action)) return;
+  const cleanKey = key != null ? String(key) : '';
+  let cleanVal = value != null ? String(value) : undefined;
+  if (action !== 'clear') {
+    if (!cleanKey || EXCLUDED_CLOUD_SETTING_KEYS.has(cleanKey) || /password|secret|token|credential|license|admin_key/i.test(cleanKey)) return;
+    if (action === 'setItem') {
+      const filtered = sanitizeCloudLocalSettings({ [cleanKey]: cleanVal || '' });
+      if (!Object.prototype.hasOwnProperty.call(filtered, cleanKey)) return;
+      cleanVal = filtered[cleanKey];
+    }
+  }
+
+  const cloudState = getCloudClient().load();
+  const cloudAllowed = licenseManager.isCloudServiceEnabled();
+  const canQueueCloud = !options.skipCloudQueue && cloudAllowed && (Boolean(cloudState.accessToken) || (licenseManager.isThisDeviceHub() && licenseManager.isLicenseActive()));
+  const opId = crypto.randomUUID();
+  const originDeviceId = (() => {
+    try { return licenseManager.getDeviceId(); } catch (_) { return 'local'; }
+  })();
+
+  let recorded = false;
+  try {
+    dbAPI.runInTransaction(() => {
+      const beforeVal = (action === 'setItem' && typeof dbAPI.getLanSharedSetting === 'function')
+        ? dbAPI.getLanSharedSetting(cleanKey)
+        : undefined;
+      if (action === 'setItem' && beforeVal === cleanVal) {
+        return; // No actual change — avoid redundant op-log churn
+      }
+      if (action === 'setItem') {
+        if (typeof dbAPI.setLanSharedSetting === 'function') dbAPI.setLanSharedSetting(cleanKey, cleanVal);
+      } else if (action === 'removeItem') {
+        if (typeof dbAPI.deleteLanSharedSetting === 'function') dbAPI.deleteLanSharedSetting(cleanKey);
+      } else if (action === 'clear') {
+        if (typeof dbAPI.clearLanSharedSettings === 'function') dbAPI.clearLanSharedSettings();
+      }
+
+      const lanPayload = { action };
+      if (action !== 'clear') lanPayload.key = cleanKey;
+      if (action === 'setItem') {
+        lanPayload.value = cleanVal;
+        if (beforeVal !== undefined) lanPayload.before = beforeVal;
+      }
+
+      if (typeof dbAPI.recordLocalLanOperation === 'function') {
+        dbAPI.recordLocalLanOperation(opId, originDeviceId, 'setting', lanPayload);
+      }
+      if (canQueueCloud) {
+        const cloudPayload = { action };
+        if (action !== 'clear') cloudPayload.key = cleanKey;
+        if (action === 'setItem') cloudPayload.value = cleanVal;
+        dbAPI.enqueueSyncOperation('setting', cloudPayload, opId);
+      }
+      recorded = true;
+    });
+  } catch (e) {
+    console.warn('[LAN/Cloud Settings] commit failed:', e && e.message);
+    return;
+  }
+
+  if (recorded) {
+    setImmediate(() => {
+      try { if (lanMeshCoordinator) lanMeshCoordinator.onLocalOperationRecorded(); } catch (_) {}
+      if (canQueueCloud) triggerBackgroundCloudFlush().catch(() => {});
+    });
+  }
+}
+
+function recordLocalSettingMutation(data) {
+  if (!data || !['setItem', 'removeItem', 'clear', 'setItem_chunk'].includes(data.action)) return;
+  if (data.action === 'setItem_chunk') {
+    const cleanKey = String(data.key || '');
+    if (!cleanKey || EXCLUDED_CLOUD_SETTING_KEYS.has(cleanKey) || /password|secret|token|credential|license|admin_key/i.test(cleanKey)) return;
+    if (!data.chunkId || typeof data.chunk !== 'string' || !Number.isInteger(data.totalChunks) || data.totalChunks < 1 || data.totalChunks > 20000 || !Number.isInteger(data.chunkIndex) || data.chunkIndex < 0 || data.chunkIndex >= data.totalChunks) return;
+    let entry = cloudSettingsChunkBuffers.get(data.chunkId);
+    if (!entry) {
+      entry = { key: cleanKey, total: data.totalChunks, parts: new Array(data.totalChunks), arrived: 0, size: 0 };
+      cloudSettingsChunkBuffers.set(data.chunkId, entry);
+      setTimeout(() => cloudSettingsChunkBuffers.delete(data.chunkId), 120000).unref?.();
+    }
+    if (entry.total !== data.totalChunks || entry.parts[data.chunkIndex] != null) return;
+    entry.parts[data.chunkIndex] = data.chunk; entry.arrived++; entry.size += data.chunk.length;
+    if (entry.size > 120 * 1024 * 1024) { cloudSettingsChunkBuffers.delete(data.chunkId); return; }
+    if (entry.arrived === entry.total) {
+      cloudSettingsChunkBuffers.delete(data.chunkId);
+      commitLocalSettingToLanAndCloud('setItem', entry.key, entry.parts.join(''));
+    }
+    return;
+  }
+  commitLocalSettingToLanAndCloud(data.action, data.key, data.value);
+}
+
+ipcMain.handle('lan-sync-bootstrap-settings', async (_event, rendererSnapshot) => {
+  try {
+    const storedBefore = typeof dbAPI.getAllLanSharedSettings === 'function' ? dbAPI.getAllLanSharedSettings() : {};
+    const cleanRenderer = sanitizeCloudLocalSettings(rendererSnapshot || {});
+    const isHub = licenseManager.isThisDeviceHub();
+    const cloudAlreadySynced = Number((getCloudClient().load() || {}).revision) > 0;
+
+    // One-time upgrade migration:
+    // - On Hub: seed missing legacy keys into encrypted lan_op_log so all LAN peers receive authoritative Hub settings
+    //   (without re-queuing to Cloud if Cloud already has revision > 0).
+    // - On Secondary: ONLY passively cache missing keys in local SQLite (INSERT OR IGNORE, NO op-log / NO Cloud push)
+    //   so stale secondary localStorage can NEVER overwrite Hub or Cloud settings during upgrade!
+    let seededAny = false;
+    if (isHub) {
+      for (const [k, v] of Object.entries(cleanRenderer)) {
+        if (Object.prototype.hasOwnProperty.call(storedBefore, k)) continue;
+        commitLocalSettingToLanAndCloud('setItem', k, v, { skipCloudQueue: cloudAlreadySynced });
+        seededAny = true;
+      }
+    } else if (typeof dbAPI.seedLanSharedSettings === 'function') {
+      const missingOnly = {};
+      for (const [k, v] of Object.entries(cleanRenderer)) {
+        if (!Object.prototype.hasOwnProperty.call(storedBefore, k)) missingOnly[k] = v;
+      }
+      if (Object.keys(missingOnly).length > 0) {
+        dbAPI.seedLanSharedSettings(missingOnly, false);
+      }
+    }
+
+    const authoritative = typeof dbAPI.getAllLanSharedSettings === 'function'
+      ? sanitizeCloudLocalSettings(dbAPI.getAllLanSharedSettings())
+      : {};
+    return { ok: true, settings: authoritative, seededAny };
+  } catch (e) {
+    return { ok: false, settings: {}, error: e && e.message };
+  }
+});
 
 function syncRendererSettingToCloud(data) {
   if (!data || !['setItem', 'removeItem', 'clear', 'setItem_chunk'].includes(data.action)) return;
@@ -3076,6 +3453,9 @@ app.whenReady().then(async () => {
     }
     ensureCloudEventWatcher();
     getCloudSyncManager().runPollTick();
+    if (!loadLanLink().lanKey && getCloudClient().load().accessToken) {
+      ensureCloudLanKeySynced(false).catch(() => {});
+    }
     try {
       if (licenseManager.isThisDeviceHub()) {
         const devices = licenseManager.getLinkedDevicesList().map((entry) => entry.deviceId).filter(Boolean);
@@ -3999,6 +4379,9 @@ function setupLicenseIpc() {
 
 app.on('before-quit', () => {
   try {
+    if (lanMeshCoordinator) lanMeshCoordinator.stop();
+  } catch (_) {}
+  try {
     licenseManager.recordShutdown();
     licenseManager.stopBackgroundWorker();
   } catch (_) {}
@@ -4049,9 +4432,11 @@ app.whenReady().then(() => {
     // 🌐 UDP Network Sync — الأهم للمزامنة بين الأجهزة
     try { setupNetworkSync(); } catch (e) { console.error('[Startup] NetworkSync:', e.message); }
 
-    // 🌍 HTTP Server — بعد 300ms
+    // 🌍 HTTP Server — بعد 300ms + تشغيل محرّك المزامنة المحلية المشفّر (LAN Mesh)
     setTimeout(() => {
       try { setupHTTPServer(); } catch (e) { console.error('[Startup] HTTPServer:', e.message); }
+      try { getLanMeshCoordinator().start(); } catch (e) { console.error('[Startup] LanMesh:', e.message); }
+      setTimeout(() => { ensureCloudLanKeySynced(false).catch(() => {}); }, 2500).unref?.();
     }, 300);
 
     // ☁️ Google Drive IPC — بعد 600ms (لا يؤثر على الواجهة)
@@ -4075,6 +4460,16 @@ app.whenReady().then(() => {
       try { startLocalDiskAutoScheduler(app, BrowserWindow); }
       catch (e) { console.error('[Startup] DiskScheduler:', e.message); }
     }, 1200);
+
+    // 💬 إذا كان هذا الجهاز مرتبطاً بواتساب مسبقاً — افتح النافذة المخفية بصمت في الخلفية ليكون جاهزاً لتمرير رسائل المطعم فوراً
+    setTimeout(() => {
+      try {
+        if (readLocalWaState().linked && !waNativeWin && !waClient) {
+          console.log('[WA][AUTO] Local WhatsApp session linked on this device — pre-warming hidden window for restaurant auto-relay...');
+          startNativeWaWindow();
+        }
+      } catch (e) { console.warn('[WA][AUTO] background pre-warm skipped:', e && e.message); }
+    }, 5500).unref?.();
   });
 
   app.on('activate', () => {
@@ -4087,9 +4482,11 @@ app.whenReady().then(() => {
 // تُبقي العملية حية؛ النسخة الجديدة تفشل في requestSingleInstanceLock وتُغلق فوراً.
 // ============================================================
 function destroyWaNativeWindow() {
+  stopWaNativeMonitor();
   if (!waNativeWin || waNativeWin.isDestroyed()) {
     waNativeWin = null;
     waNativeReady = false;
+    waNativeLoggedIn = false;
     return;
   }
   try {
@@ -4098,6 +4495,7 @@ function destroyWaNativeWindow() {
   } catch (_) { }
   waNativeWin = null;
   waNativeReady = false;
+  waNativeLoggedIn = false;
 }
 
 async function shutdownAllServices() {
@@ -4165,7 +4563,7 @@ app.on('window-all-closed', () => {
   }
 });
 
-// --- WhatsApp Bot Integration (Auto-Start + QR Caching) ---
+// --- WhatsApp Bot Integration (Auto-Start + QR Caching + Restaurant Auto-Relay) ---
 let waClient = null;
 let waReady = false;
 let waCachedQR = null; // Store latest QR so settings page gets it instantly
@@ -4176,6 +4574,108 @@ let waInitStartedAt = 0;
 let waInitFailures = 0;
 let waNativeWin = null;
 let waNativeReady = false;
+let waNativeLoggedIn = false;
+let waNativeMonitorTimer = null;
+let waLocalStateCache = null;
+
+function getWaLocalStatePath() {
+  return path.join(app.getPath('userData'), 'wa-local-state.json');
+}
+
+function readLocalWaState() {
+  if (waLocalStateCache && typeof waLocalStateCache === 'object') return waLocalStateCache;
+  try {
+    const raw = fs.readFileSync(getWaLocalStatePath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    waLocalStateCache = { linked: Boolean(parsed && parsed.linked), updatedAt: Number(parsed && parsed.updatedAt) || 0 };
+  } catch (_) {
+    waLocalStateCache = { linked: false, updatedAt: 0 };
+  }
+  return waLocalStateCache;
+}
+
+function writeLocalWaState(linked) {
+  const next = { linked: Boolean(linked), updatedAt: Date.now() };
+  waLocalStateCache = next;
+  try {
+    durableWriteJsonSync(getWaLocalStatePath(), JSON.stringify(next, null, 2));
+  } catch (e) {
+    console.warn('[WA] Could not persist local WA state:', e && e.message);
+  }
+}
+
+function isLocalWaLive() {
+  return Boolean((waReady && waClient) || (waNativeLoggedIn && waNativeWin && !waNativeWin.isDestroyed()));
+}
+
+function isLocalWaAvailable() {
+  return Boolean(isLocalWaLive() || readLocalWaState().linked);
+}
+
+function getAllLocalIpv4s() {
+  const set = new Set(['127.0.0.1', 'localhost', '::1']);
+  try {
+    const ifaces = os.networkInterfaces();
+    for (const list of Object.values(ifaces)) {
+      for (const iface of (list || [])) {
+        if (iface && iface.family === 'IPv4' && iface.address) set.add(String(iface.address).trim());
+      }
+    }
+  } catch (_) {}
+  return set;
+}
+
+function notifyWaMeshStateChanged() {
+  try {
+    if (lanMeshCoordinator) {
+      if (typeof lanMeshCoordinator.broadcastBeacon === 'function') lanMeshCoordinator.broadcastBeacon();
+      if (typeof lanMeshCoordinator.recomputeLeader === 'function') lanMeshCoordinator.recomputeLeader();
+    }
+  } catch (_) {}
+}
+
+function stopWaNativeMonitor() {
+  if (waNativeMonitorTimer) {
+    clearInterval(waNativeMonitorTimer);
+    waNativeMonitorTimer = null;
+  }
+}
+
+function startWaNativeMonitor() {
+  stopWaNativeMonitor();
+  const check = async () => {
+    if (!waNativeWin || waNativeWin.isDestroyed()) {
+      stopWaNativeMonitor();
+      return;
+    }
+    try {
+      const state = await waNativeWin.webContents.executeJavaScript(`(function(){
+        var hasChats = !!document.querySelector('#pane-side, div[data-testid="chat-list"], div[data-tab="3"], #main footer');
+        var hasQr = !!document.querySelector('[data-ref], canvas[aria-label*="QR"], [data-testid="qrcode"]');
+        return { hasChats: hasChats, hasQr: hasQr };
+      })()`).catch(() => null);
+      if (!state) return;
+      if (state.hasChats && !waNativeLoggedIn) {
+        waNativeLoggedIn = true;
+        waNativeReady = true;
+        writeLocalWaState(true);
+        console.log('[WA][NATIVE] ✅ Authenticated WhatsApp session confirmed on this device — advertising to restaurant LAN');
+        BrowserWindow.getAllWindows().forEach((w) => {
+          if (w && !w.isDestroyed() && w !== waNativeWin) w.webContents.send('wa-ready');
+        });
+        notifyWaMeshStateChanged();
+      } else if (state.hasQr && !state.hasChats && (waNativeLoggedIn || readLocalWaState().linked)) {
+        waNativeLoggedIn = false;
+        writeLocalWaState(false);
+        console.log('[WA][NATIVE] WhatsApp QR screen detected (session logged out on this device)');
+        notifyWaMeshStateChanged();
+      }
+    } catch (_) {}
+  };
+  setTimeout(check, 2500).unref?.();
+  waNativeMonitorTimer = setInterval(check, 4500);
+  if (waNativeMonitorTimer.unref) waNativeMonitorTimer.unref();
+}
 
 async function teardownWaClient() {
   try {
@@ -4330,7 +4830,11 @@ function startWhatsApp() {
       waCachedQR = null;
       waInitializing = false;
       waInitFailures = 0;
-      BrowserWindow.getAllWindows().forEach(win => win.webContents.send('wa-ready'));
+      writeLocalWaState(true);
+      BrowserWindow.getAllWindows().forEach(win => {
+        if (win && !win.isDestroyed() && win !== waNativeWin) win.webContents.send('wa-ready');
+      });
+      notifyWaMeshStateChanged();
     });
 
     // Heartbeat: detect "zombie" sessions (connected but not working) and recover automatically.
@@ -4441,24 +4945,43 @@ function startWhatsApp() {
 
 // Renderer asks: what is the current status?
 ipcMain.on('wa-check-status', (event) => {
-  if (waNativeReady || (waReady && waClient)) {
-    // Already connected - show immediately
+  if (isLocalWaLive()) {
     event.sender.send('wa-ready');
   } else if (waCachedQR) {
-    // QR already generated and cached - send it immediately!
     event.sender.send('wa-qr', waCachedQR);
-  } else if (waClient || waInitializing || waNativeWin) {
-    // If init hangs too long, auto-recover then restart.
+  } else if (waClient || waInitializing || readLocalWaState().linked) {
+    if (readLocalWaState().linked && !waNativeWin && !waClient) {
+      startNativeWaWindow();
+    }
     if (waInitializing && waInitStartedAt && (Date.now() - waInitStartedAt) > 60000) {
       console.warn('[WA] Init appears stuck >60s. Reinitializing...');
       teardownWaClient().finally(() => startWhatsApp());
     }
-    // Still loading (Chrome starting up)
     event.sender.send('wa-still-loading');
   } else {
-    // Not started yet - tell renderer it's disconnected instead of force-starting
-    event.sender.send('wa-disconnected');
+    const remotePeers = (lanMeshCoordinator && typeof lanMeshCoordinator.getWaReadyPeers === 'function')
+      ? lanMeshCoordinator.getWaReadyPeers()
+      : [];
+    if (remotePeers.length > 0) {
+      event.sender.send('wa-remote-ready', { peer: remotePeers[0], peers: remotePeers });
+    } else {
+      event.sender.send('wa-disconnected');
+    }
   }
+});
+
+ipcMain.handle('wa-get-network-status', async () => {
+  const remotePeers = (lanMeshCoordinator && typeof lanMeshCoordinator.getWaReadyPeers === 'function')
+    ? lanMeshCoordinator.getWaReadyPeers()
+    : [];
+  return {
+    localLinked: isLocalWaAvailable(),
+    localLive: isLocalWaLive(),
+    localHostname: os.hostname() || 'POS',
+    localIp: getLocalIP(),
+    remotePeers,
+    activePeer: remotePeers[0] || null,
+  };
 });
 
 // New: Explicit wait for WA ready state (useful before sending)
@@ -4519,6 +5042,10 @@ ipcMain.on('wa-disconnect', async () => {
     waRestartTimer = null;
   }
 
+  stopWaNativeMonitor();
+  waNativeLoggedIn = false;
+  writeLocalWaState(false);
+
   if (waNativeWin) {
     try {
       await waNativeWin.webContents.session.clearStorageData();
@@ -4538,7 +5065,10 @@ ipcMain.on('wa-disconnect', async () => {
       console.log('[WA] Session folder cleared.');
     }
   } catch (e) { console.error('[WA] Could not clear session folder:', e.message); }
-  BrowserWindow.getAllWindows().forEach(win => win.webContents.send('wa-disconnected', 'manual_disconnect'));
+  notifyWaMeshStateChanged();
+  BrowserWindow.getAllWindows().forEach(win => {
+    if (win && !win.isDestroyed() && win !== waNativeWin) win.webContents.send('wa-disconnected', 'manual_disconnect');
+  });
 });
 
 // Refresh: destroy and restart without clearing session (keeps QR if already scanned)
@@ -4661,18 +5191,23 @@ async function deliverWhatsAppMessage(data) {
   }
 }
 
-function relayWaHttp(host, payload) {
+function relayWaHttp(host, payload, port = HTTP_PORT) {
   return new Promise((resolve) => {
     const postData = JSON.stringify(payload);
+    const lanKey = licenseManager.isThisDeviceHub() ? getOrCreateHubLanKey() : loadLanLink().lanKey;
+    const authHeaders = (lanKey && /^[0-9a-f]{64}$/i.test(lanKey))
+      ? buildLanAuthHeaders(lanKey, licenseManager.getDeviceId(), 'POST', '/wa-relay')
+      : {};
     const req = http.request(
       {
         hostname: host,
-        port: HTTP_PORT,
+        port: Number(port) || HTTP_PORT,
         path: '/wa-relay',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(postData, 'utf8'),
+          ...authHeaders,
         },
         timeout: 120000,
       },
@@ -4761,9 +5296,7 @@ function startNativeWaWindow(initialUrl) {
 
   waNativeWin.webContents.on('did-finish-load', () => {
     waNativeReady = true;
-    BrowserWindow.getAllWindows().forEach(w => {
-      if (w !== waNativeWin) w.webContents.send('wa-ready');
-    });
+    startWaNativeMonitor();
   });
 }
 // ───────────────────────────────────────────────────────────────────────────
@@ -4772,13 +5305,26 @@ let waMessageQueue = [];
 let isWaProcessing = false;
 let waLastSentCache = new Map(); // { key: phone-text, value: timestamp }
 
+function enqueueRelayedWhatsAppMessage(payload) {
+  return new Promise((resolve) => {
+    const data = {
+      ...(payload || {}),
+      _fromRelay: true,
+      wa_mode: (waReady && waClient) ? 'client' : 'bot',
+    };
+    waMessageQueue.push({ event: null, data, resolve });
+    processWaQueue();
+  });
+}
+
 async function processWaQueue() {
   if (isWaProcessing || waMessageQueue.length === 0) return;
   isWaProcessing = true;
 
   try {
     while (waMessageQueue.length > 0) {
-      const { event, data } = waMessageQueue.shift();
+      const item = waMessageQueue.shift();
+      const { event, data, resolve } = item;
       
       // التنظيف الدوري للكاش (إزالة ما هو أقدم من 30 ثانية)
       const now = Date.now();
@@ -4786,7 +5332,21 @@ async function processWaQueue() {
         if (now - ts > 30000) waLastSentCache.delete(k);
       }
 
-      await handleWaSendMessage(event, data);
+      let result = null;
+      try {
+        result = await handleWaSendMessage(event, data);
+      } catch (e) {
+        result = { success: false, error: (e && e.message) || 'send_failed' };
+      }
+      if (typeof resolve === 'function') {
+        try {
+          resolve({
+            ok: Boolean(result && result.success),
+            error: result && result.error ? result.error : undefined,
+            relayedBy: os.hostname() || 'POS',
+          });
+        } catch (_) {}
+      }
 
       // ─── زيادة وقت الانتظار بين الرسائل لمنع Race Condition ───
       const waitTime = data && data.image ? 6000 : 4000;
@@ -5105,12 +5665,133 @@ async function waitForUploadToFinish(win) {
   `);
 }
 
+function probePeerWaQuick(host, port = HTTP_PORT, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const req = http.request({ hostname: host, port: Number(port) || HTTP_PORT, path: '/', method: 'GET', timeout: timeoutMs }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          resolve({ reachable: true, waReady: Boolean(parsed && parsed.waReady), hostname: parsed && parsed.hostname });
+        } catch (_) {
+          resolve({ reachable: false, waReady: false });
+        }
+      });
+    });
+    req.on('error', () => resolve({ reachable: false, waReady: false }));
+    req.on('timeout', () => { req.destroy(); resolve({ reachable: false, waReady: false }); });
+    req.end();
+  });
+}
+
+async function tryRelayWhatsAppOverLan(data, targetRaw, hasImage) {
+  const localIps = getAllLocalIpv4s();
+  const seen = new Set();
+  const candidates = [];
+  const pushCand = (ip, port, hostname, priority) => {
+    const clean = normalizeLanIp(ip);
+    if (!clean || localIps.has(clean) || seen.has(clean)) return;
+    seen.add(clean);
+    candidates.push({ ip: clean, port: Number(port) || HTTP_PORT, hostname: hostname || clean, priority });
+  };
+
+  // 1. Live restaurant peers that explicitly advertised WhatsApp linked (Hub OR Secondary!)
+  if (lanMeshCoordinator && typeof lanMeshCoordinator.getWaReadyPeers === 'function') {
+    for (const p of lanMeshCoordinator.getWaReadyPeers()) {
+      pushCand(p.ip, p.httpPort, p.hostname, 1);
+    }
+  }
+  // 2. Manual waHubIp from settings (if configured)
+  if (data && data.waHubIp) {
+    pushCand(data.waHubIp, HTTP_PORT, data.waHubIp, 2);
+  }
+  // 3. Discovered Hub IP & any other alive peers in the same restaurant mesh
+  if (lastDiscoveredHubIp) {
+    pushCand(lastDiscoveredHubIp, HTTP_PORT, 'Hub', 3);
+  }
+  const savedHubIp = loadLanLink().hubIp;
+  if (savedHubIp) {
+    pushCand(savedHubIp, HTTP_PORT, 'Hub', 3);
+  }
+  if (lanMeshCoordinator && typeof lanMeshCoordinator.getAlivePeers === 'function') {
+    for (const p of lanMeshCoordinator.getAlivePeers()) {
+      pushCand(p.ip, p.httpPort, p.hostname, 4);
+    }
+  }
+
+  if (!candidates.length) {
+    return { ok: false, tried: 0, error: 'no_wa_peer_on_lan' };
+  }
+
+  const relayPayload = { ...data };
+  delete relayPayload.waHubIp;
+  delete relayPayload._fromRelay;
+
+  let lastErr = 'no_wa_peer_answered';
+  for (const cand of candidates) {
+    // For fallback candidates not advertising live waReady beacon, fast-probe (2.5s) first so dead/stale IPs never stall for 120s
+    if (cand.priority > 1) {
+      const probe = await probePeerWaQuick(cand.ip, cand.port, 2500);
+      if (!probe.reachable || !probe.waReady) {
+        lastErr = probe.reachable ? 'wa_not_linked_on_peer' : 'peer_unreachable';
+        continue;
+      }
+      if (probe.hostname) cand.hostname = probe.hostname;
+    }
+    console.log(`[WA][AUTO-RELAY] Forwarding message for "${targetRaw}" to restaurant WA host ${cand.hostname} (${cand.ip}:${cand.port})...`);
+    const remote = await relayWaHttp(cand.ip, relayPayload, cand.port);
+    if (remote && remote.ok) {
+      console.log(`[WA][AUTO-RELAY] ✅ Sent via ${remote.relayedBy || cand.hostname} (${cand.ip}) -> "${targetRaw}"`);
+      return { ok: true, relayedVia: cand.ip, relayedBy: remote.relayedBy || cand.hostname };
+    }
+    lastErr = (remote && remote.error) || 'relay_failed';
+    console.warn(`[WA][AUTO-RELAY] Peer ${cand.ip} declined/failed (${lastErr}), checking next candidate...`);
+  }
+  return { ok: false, tried: candidates.length, error: lastErr };
+}
+
 async function handleWaSendMessage(event, data) {
-  if (!data || typeof data !== 'object') return;
+  if (!data || typeof data !== 'object') return { success: false, error: 'invalid_payload' };
 
   const targetRaw = String(data.number || '');
   const hasImage = isValidImageData(data.image);
   let sendResult = { success: false, number: targetRaw, image: hasImage };
+
+  // ── التوجيه الذكي التلقائي عبر شبكة المطعم (سواءً كان الواتساب مربوطاً بالرئيسي أو بأي جهاز فرعي!) ──
+  // إذا لم يكن هذا الجهاز نفسه مرتبطاً بواتساب (ولم تكن الرسالة قادمة أصلاً من تمرير شبكي)،
+  // يتم تمرير الرسالة تلقائياً وموثَّقاً بـ HMAC إلى الجهاز المرتبط بواتساب داخل نفس المطعم!
+  if (!data._fromRelay && !isLocalWaAvailable()) {
+    const relayed = await tryRelayWhatsAppOverLan(data, targetRaw, hasImage);
+    if (relayed.ok) {
+      sendResult.success = true;
+      sendResult.relayedVia = relayed.relayedVia;
+      sendResult.relayedBy = relayed.relayedBy;
+      if (event && event.sender && !event.sender.isDestroyed()) {
+        event.sender.send('wa-send-result', sendResult);
+      }
+      return sendResult;
+    }
+    sendResult.success = false;
+    sendResult.error = 'لا يوجد جهاز مرتبط بواتساب حالياً على شبكة المطعم — اربط واتساب من الإعدادات على أي جهاز.';
+    console.warn(`[WA][AUTO-RELAY] No linked WhatsApp device found on LAN (tried ${relayed.tried}, lastErr=${relayed.error})`);
+    if (event && event.sender && !event.sender.isDestroyed()) {
+      event.sender.send('wa-send-result', sendResult);
+    }
+    return sendResult;
+  }
+
+  // ── إذا كان waClient (whatsapp-web.js) جاهزاً محلياً — استخدمه مباشرةً بدون فتح نوافذ ──
+  if (waReady && waClient && data.wa_mode !== 'browser' && data.wa_mode !== 'desktop') {
+    const localClientRes = await deliverWhatsAppMessage(data);
+    if (localClientRes && localClientRes.ok) {
+      sendResult.success = true;
+      if (event && event.sender && !event.sender.isDestroyed()) {
+        event.sender.send('wa-send-result', sendResult);
+      }
+      return sendResult;
+    }
+  }
 
   // ── تحقق ديناميكي من جاهزية واتساب (Bot mode) ──
   if (data.wa_mode === 'bot' && waClient && !waReady) {
@@ -5145,10 +5826,10 @@ async function handleWaSendMessage(event, data) {
     if (!waReady && !waNativeWin) {
       console.warn('[WA][NATIVE] Timeout waiting for ready state');
       sendResult.error = 'WhatsApp not ready after 60s';
-      if (event && event.sender) {
+      if (event && event.sender && !event.sender.isDestroyed()) {
         event.sender.send('wa-send-result', sendResult);
       }
-      return;
+      return sendResult;
     }
   }
 
@@ -5181,10 +5862,10 @@ async function handleWaSendMessage(event, data) {
       sendResult.error = e?.message || 'Unknown error';
     }
 
-    if (event && event.sender) {
+    if (event && event.sender && !event.sender.isDestroyed()) {
       event.sender.send('wa-send-result', sendResult);
     }
-    return;
+    return sendResult;
   }
 
   // ── وضع التطبيق المثبت (Desktop Mode) ──────────────────────────────────
@@ -5226,10 +5907,10 @@ async function handleWaSendMessage(event, data) {
       sendResult.error = e?.message || 'Unknown error';
     }
 
-    if (event && event.sender) {
+    if (event && event.sender && !event.sender.isDestroyed()) {
       event.sender.send('wa-send-result', sendResult);
     }
-    return;
+    return sendResult;
   }
 
   // ── وضع النافذة المخفية (Hidden Native Window Mode) ────────────────────
@@ -5326,8 +6007,8 @@ async function handleWaSendMessage(event, data) {
     if (!waNativeWin) {
       console.error('[WA][NATIVE] Failed to initialize window');
       sendResult.error = 'Failed to initialize WhatsApp window';
-      if (event && event.sender) event.sender.send('wa-send-result', sendResult);
-      return;
+      if (event && event.sender && !event.sender.isDestroyed()) event.sender.send('wa-send-result', sendResult);
+      return sendResult;
     }
 
     try {
@@ -5423,16 +6104,11 @@ async function handleWaSendMessage(event, data) {
 
       if (!chatLoaded) {
         console.error('[WA][NATIVE] Chat not loaded after retry');
-        try {
-          const img = await waNativeWin.webContents.capturePage();
-          require('fs').writeFileSync('e:\\baraaq\\wa_error.png', img.toPNG());
-          console.log('[WA][NATIVE] Screenshot saved to', 'e:\\baraaq\\wa_error.png');
-        } catch (e) { }
         if (wasHidden) waNativeWin.hide();
 
         sendResult.error = 'Chat not loaded';
-        if (event && event.sender) event.sender.send('wa-send-result', sendResult);
-        return;
+        if (event && event.sender && !event.sender.isDestroyed()) event.sender.send('wa-send-result', sendResult);
+        return sendResult;
       }
 
       if (hasImage) {
@@ -5560,17 +6236,6 @@ async function handleWaSendMessage(event, data) {
           `);
           console.log('[WA][NATIVE] DEBUG after paste:', JSON.stringify(debugInfo, null, 2));
 
-          // screenshot للـ debug
-          try {
-            const debugScreenshot = await waNativeWin.webContents.capturePage();
-            const debugPath = `e:\\baraaq\\wa_debug_paste_attempt_${attempt}.png`;
-            require('fs').writeFileSync(debugPath, debugScreenshot.toPNG());
-            console.log('[WA][NATIVE] DEBUG screenshot saved to', debugPath);
-          } catch (e) {
-            console.warn('[WA][NATIVE] Failed to capture debug screenshot:', e.message);
-          }
-          // ─── END DEBUG ───
-
           // التحقق من ظهور الصورة في المعاينة
           imagePreviewCheck = await waitForActualImagePreview(waNativeWin);
           console.log('[WA][NATIVE] Image preview check:', imagePreviewCheck);
@@ -5641,8 +6306,8 @@ async function handleWaSendMessage(event, data) {
           if (wasHidden) {
             waNativeWin.hide();
           }
-          if (event && event.sender) event.sender.send('wa-send-result', sendResult);
-          return;
+          if (event && event.sender && !event.sender.isDestroyed()) event.sender.send('wa-send-result', sendResult);
+          return sendResult;
         }
 
         console.log('[WA][NATIVE] Image preview confirmed, waiting before click...');
@@ -5659,8 +6324,8 @@ async function handleWaSendMessage(event, data) {
           sendResult.success = false;
           sendResult.error = 'Not in media mode after paste';
           if (wasHidden) waNativeWin.hide();
-          if (event && event.sender) event.sender.send('wa-send-result', sendResult);
-          return;
+          if (event && event.sender && !event.sender.isDestroyed()) event.sender.send('wa-send-result', sendResult);
+          return sendResult;
         }
 
         console.log('[WA][NATIVE] Media mode confirmed ✓');
@@ -5753,8 +6418,8 @@ async function handleWaSendMessage(event, data) {
           sendResult.success = false;
           sendResult.error = `Send button click failed: ${clickResult}`;
           if (wasHidden) waNativeWin.hide();
-          if (event && event.sender) event.sender.send('wa-send-result', sendResult);
-          return;
+          if (event && event.sender && !event.sender.isDestroyed()) event.sender.send('wa-send-result', sendResult);
+          return sendResult;
         }
 
         console.log('[WA][NATIVE] Waiting for message to finish uploading (clock icon check)...');
@@ -5785,6 +6450,11 @@ async function handleWaSendMessage(event, data) {
       console.log(`[WA][NATIVE] sent for ${phone}`);
 
       sendResult.success = true;
+      waNativeLoggedIn = true;
+      if (!readLocalWaState().linked) {
+        writeLocalWaState(true);
+        notifyWaMeshStateChanged();
+      }
 
       // إخفاء النافذة إذا كانت مخفية أصلاً
       if (wasHidden) {
@@ -5796,54 +6466,27 @@ async function handleWaSendMessage(event, data) {
       sendResult.error = e?.message || 'Unknown error';
     }
 
-    if (event && event.sender) {
+    if (event && event.sender && !event.sender.isDestroyed()) {
       event.sender.send('wa-send-result', sendResult);
     }
-    return;
+    return sendResult;
   }
 
-  if (event && event.sender) {
-    event.sender.send('wa-send-result', sendResult);
-  }
-  // ─── إذا كان الوضع غير معروف أو غير محدد وتوجد نافذة مخفية، استخدمها ───
-  if (data.wa_mode === 'bot' && !waNativeWin) {
-    console.warn('[WA][NATIVE] Bot mode selected but native window not initialized, falling through.');
-  } else if ((!data.wa_mode || data.wa_mode === 'bot') && waNativeWin) {
-    // إعادة توجيه للمعالج الصحيح إذا لم يتم الإمساك به بالفوق
-    console.warn('[WA][NATIVE] Rerouting to bot mode handler (wa_mode was:', data.wa_mode, ')');
-    data.wa_mode = 'bot';
-    waMessageQueue.unshift({ event: null, data });
-    return processWaQueue();
-  }
-
-  const hubIp = String(data.waHubIp || '').trim();
   const payload = { ...data };
   delete payload.waHubIp;
+  delete payload._fromRelay;
   const msgType = payload.image ? 'image+text' : 'text-only';
   const textPreview = String(payload.text || '').replace(/\s+/g, ' ').trim().slice(0, 100);
-  console.log(`[WA][SEND] Start -> target="${targetRaw}" type=${msgType} via=${hubIp ? `hub:${hubIp}` : 'local'} preview="${textPreview}"`);
-
-  if (hubIp) {
-    const remote = await relayWaHttp(hubIp, payload);
-    if (remote && remote.ok) {
-      console.log(`[WA][SEND] Success via LAN hub (${hubIp}) -> target="${targetRaw}"`);
-      sendResult.success = true;
-      if (event && event.sender) {
-        event.sender.send('wa-send-result', sendResult);
-      }
-      return;
-    }
-    console.warn(`[WA][SEND] Hub relay failed (${hubIp}) -> target="${targetRaw}" reason="${(remote && remote.error) || 'unknown'}", fallback=local`);
-  }
+  console.log(`[WA][SEND] Fallback local client -> target="${targetRaw}" type=${msgType} preview="${textPreview}"`);
 
   const local = await deliverWhatsAppMessage(payload);
   if (local.ok) {
     console.log(`[WA][SEND] Success local -> target="${targetRaw}" chatId="${local.chatId || ''}" type=${msgType}`);
     sendResult.success = true;
-    if (event && event.sender) {
+    if (event && event.sender && !event.sender.isDestroyed()) {
       event.sender.send('wa-send-result', sendResult);
     }
-    return;
+    return sendResult;
   }
 
   console.error(`[WA][SEND] Local failed -> target="${targetRaw}" type=${msgType} code="${local.code || 'UNKNOWN'}" reason="${local.error || 'unknown'}`);
@@ -5857,19 +6500,20 @@ async function handleWaSendMessage(event, data) {
       console.warn(`[WA][SEND] Fallback success (text-only) -> target="${targetRaw}" chatId="${textOnly.chatId || ''}"`);
       sendResult.success = true;
       sendResult.fallbackTextOnly = true;
-      if (event && event.sender) {
+      if (event && event.sender && !event.sender.isDestroyed()) {
         event.sender.send('wa-send-result', sendResult);
       }
-      return;
+      return sendResult;
     }
     console.error(`[WA][SEND] Fallback failed -> target="${targetRaw}" code="${textOnly.code || 'UNKNOWN'}" reason="${textOnly.error || 'unknown'}`);
   }
 
   sendResult.success = false;
   sendResult.error = local.error || 'Send failed';
-  if (event && event.sender) {
+  if (event && event.sender && !event.sender.isDestroyed()) {
     event.sender.send('wa-send-result', sendResult);
   }
+  return sendResult;
 }
 
 // Debug channel from renderer -> main terminal (for staff/settings pages)

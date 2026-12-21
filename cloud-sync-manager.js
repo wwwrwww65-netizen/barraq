@@ -402,22 +402,34 @@ function createCloudSyncManager(deps) {
 
             try {
               let response = null;
+              const lanOrigin = typeof dbAPI.getLanOperationMeta === 'function'
+                ? dbAPI.getLanOperationMeta(entry.operation_id)
+                : null;
               if (entry.operation === 'setting') {
                 const filtered = sanitizeLocalSettings(entry.payload && entry.payload.key ? { [String(entry.payload.key)]: entry.payload.value || '' } : {});
                 if (entry.payload && entry.payload.key && !Object.prototype.hasOwnProperty.call(filtered, String(entry.payload.key))) {
                   dbAPI.markSyncOperation(entry.operation_id, 'synced', null);
                   continue;
                 }
-                response = await client.mutateSetting({ ...entry.payload, operationId: entry.operation_id });
+                const cleanSettingPayload = {
+                  action: entry.payload && entry.payload.action,
+                  operationId: entry.operation_id,
+                  ...(lanOrigin && lanOrigin.deviceId && Number(lanOrigin.seq) > 0 ? { lanOrigin } : {}),
+                };
+                if (entry.payload && entry.payload.key != null) cleanSettingPayload.key = String(entry.payload.key);
+                if (entry.payload && entry.payload.value != null) {
+                  cleanSettingPayload.value = filtered[String(entry.payload.key)] ?? String(entry.payload.value);
+                }
+                response = await client.mutateSetting(cleanSettingPayload);
               } else if (entry.operation === 'mergeSnapshot') {
-                response = await client.mutate(entry.operation, [entry.payload], entry.operation_id);
+                response = await client.mutate(entry.operation, [entry.payload], entry.operation_id, undefined, lanOrigin);
               } else {
                 const args = entry.payload && Array.isArray(entry.payload.args) ? entry.payload.args : [entry.payload];
                 if (entry.operation === 'saveOrder' && args[0] && typeof args[0] === 'object' && !args[0].uuid) {
                   args[0].uuid = crypto.randomUUID();
                   dbAPI.updateSyncOperationPayload(entry.operation_id, entry.operation, { ...entry.payload, args });
                 }
-                response = await client.mutate(entry.operation, args, entry.operation_id, entry.payload && entry.payload.before);
+                response = await client.mutate(entry.operation, args, entry.operation_id, entry.payload && entry.payload.before, lanOrigin);
               }
 
               if (flushGen !== myGen) return false;
@@ -634,6 +646,9 @@ function createCloudSyncManager(deps) {
         }
         const ok = dbAPI.writeFull(remote.payload, { replaceAll: true });
         if (!ok) throw new Error('local_write_full_failed');
+        if (remote.lanOpVector && typeof dbAPI.seedLanOpVector === 'function') {
+          dbAPI.seedLanOpVector(remote.lanOpVector);
+        }
         return { deferred: false };
       });
 

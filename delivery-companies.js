@@ -62,7 +62,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         let html = '';
-        filtered.forEach((c, idx) => {
+        filtered.forEach((c) => {
+            const realIdx = companies.indexOf(c);
             const isActive = c.isActive !== false;
             const statusClass = isActive ? 'status-active' : 'status-inactive';
             const statusText = isActive ? 'نشط' : 'معطل';
@@ -81,10 +82,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <p><i class="ph ph-info"></i> ${c.address || 'لا يوجد ملاحظات'}</p>
                     </div>
                     <div class="card-actions">
-                        <button class="btn-card-action" onclick="window.editCompany(${idx})">
+                        <button class="btn-card-action" onclick="window.editCompany(${realIdx})">
                             <i class="ph ph-pencil-simple"></i> تعديل
                         </button>
-                        <button class="btn-card-action delete" onclick="window.deleteCompany(${idx})">
+                        <button class="btn-card-action delete" onclick="window.deleteCompany(${realIdx})">
                             <i class="ph ph-trash"></i> حذف
                         </button>
                     </div>
@@ -113,6 +114,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     window.editCompany = (idx) => {
         const c = companies[idx];
+        if (!c) return;
         document.getElementById('edit-comp-idx').value = idx;
         document.getElementById('comp-name').value = c.name;
         document.getElementById('comp-phone').value = c.phone || '';
@@ -125,6 +127,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     window.deleteCompany = async (idx) => {
         const c = companies[idx];
+        if (!c) return;
         if (await ModernDialog.confirm(`هل أنت متأكد من حذف شركة التوصيل (${c.name})؟`)) {
             companies.splice(idx, 1);
             const _db = await window.dbReadSlice(['deliveryCompanies']);
@@ -137,7 +140,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     form.onsubmit = async (e) => {
         e.preventDefault();
         const idx = document.getElementById('edit-comp-idx').value;
+        const existingComp = idx !== '' ? companies[parseInt(idx, 10)] : null;
         const comp = {
+            id: (existingComp && existingComp.id) || ('DLV-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)),
             name: document.getElementById('comp-name').value.trim(),
             phone: document.getElementById('comp-phone').value.trim(),
             address: document.getElementById('comp-address').value.trim(),
@@ -147,7 +152,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!comp.name) return alert('يرجى إدخال اسم الشركة');
 
         const _db = await window.dbReadSlice(['deliveryCompanies']);
-        if (idx !== '') companies[parseInt(idx)] = comp;
+        if (idx !== '') companies[parseInt(idx, 10)] = comp;
         else {
             if (companies.some(c => c.name === comp.name)) return alert('الشركة موجودة مسبقاً');
             companies.push(comp);
@@ -158,6 +163,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.closeModalLayer(modal);
         renderCompanies(searchInput ? searchInput.value.trim() : '');
     };
+
+    if (typeof window.registerPosDatabaseRefresh === 'function') {
+        window.registerPosDatabaseRefresh(() => loadData());
+    }
 
     await loadData();
 });

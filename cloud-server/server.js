@@ -128,6 +128,8 @@ try { db.exec('ALTER TABLE restaurants ADD COLUMN referred_at INTEGER'); } catch
 try { db.exec('ALTER TABLE restaurants ADD COLUMN grace_ends_at INTEGER'); } catch (_) {}
 try { db.exec('ALTER TABLE restaurants ADD COLUMN license_type TEXT'); } catch (_) {}
 try { db.exec('ALTER TABLE restaurants ADD COLUMN web_user_id TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN lan_key_enc TEXT'); } catch (_) {}
+try { db.exec('ALTER TABLE restaurants ADD COLUMN lan_vector_json TEXT'); } catch (_) {}
 try { db.exec('ALTER TABLE activation_requests ADD COLUMN requested_plan TEXT'); } catch (_) {}
 try { db.exec('ALTER TABLE activation_requests ADD COLUMN requested_days INTEGER'); } catch (_) {}
 try { db.exec('ALTER TABLE activation_requests ADD COLUMN referral_code TEXT'); } catch (_) {}
@@ -266,6 +268,58 @@ function suspendRestaurantDevices(restaurantId, reason = 'suspended') {
   try {
     db.prepare('UPDATE devices SET active=0, suspended_reason=? WHERE restaurant_id=? AND active=1 AND COALESCE(revoked_by_admin,0)=0')
       .run(String(reason || 'suspended'), restaurantId);
+  } catch (_) {}
+}
+function getOrCreateRestaurantLanKey(restaurantId, preferredKey = '') {
+  if (!restaurantId) return '';
+  try {
+    const row = db.prepare('SELECT lan_key_enc FROM restaurants WHERE id=?').get(restaurantId);
+    if (row && row.lan_key_enc) {
+      const existing = String(decryptPayload(row.lan_key_enc) || '').trim();
+      if (/^[0-9a-f]{64}$/i.test(existing)) return existing.toLowerCase();
+    }
+    const cleanPreferred = String(preferredKey || '').trim().toLowerCase();
+    const nextKey = /^[0-9a-f]{64}$/.test(cleanPreferred)
+      ? cleanPreferred
+      : crypto.randomBytes(32).toString('hex');
+    db.prepare('UPDATE restaurants SET lan_key_enc=? WHERE id=? AND (lan_key_enc IS NULL OR lan_key_enc=\'\')')
+      .run(encryptPayload(nextKey), restaurantId);
+    const reread = db.prepare('SELECT lan_key_enc FROM restaurants WHERE id=?').get(restaurantId);
+    if (reread && reread.lan_key_enc) {
+      const val = String(decryptPayload(reread.lan_key_enc) || '').trim();
+      if (/^[0-9a-f]{64}$/i.test(val)) return val.toLowerCase();
+    }
+    return nextKey;
+  } catch (_) {
+    return '';
+  }
+}
+function getRestaurantLanVector(restaurantId) {
+  if (!restaurantId) return {};
+  try {
+    const row = db.prepare('SELECT lan_vector_json FROM restaurants WHERE id=?').get(restaurantId);
+    const parsed = parseJsonSafe(row && row.lan_vector_json, {});
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+function mergeRestaurantLanVector(restaurantId, patch) {
+  if (!restaurantId || !patch || typeof patch !== 'object') return;
+  try {
+    const cur = getRestaurantLanVector(restaurantId);
+    let changed = false;
+    for (const [origin, seqVal] of Object.entries(patch)) {
+      const k = String(origin || '').trim().slice(0, 200);
+      const n = Math.max(0, Math.floor(Number(seqVal) || 0));
+      if (k && n > (Number(cur[k]) || 0)) {
+        cur[k] = n;
+        changed = true;
+      }
+    }
+    if (changed) {
+      db.prepare('UPDATE restaurants SET lan_vector_json=? WHERE id=?').run(JSON.stringify(cur), restaurantId);
+    }
   } catch (_) {}
 }
 function syncRestaurantDevicesForLicense(restaurantRow) {
@@ -896,9 +950,15 @@ const EXCLUDED_SETTING_KEYS = new Set([
   'pos_products', 'pos_categories', 'pos_orders',
   'erp_inventory_items', 'erp_inventory_tx', 'erp_purchases', 'erp_expenses', 'erp_suppliers',
   'hr_expenses', 'day_history', 'shift_history', 'day_closures_migrated_v1',
-  // Per-device transient/cache keys
-  '_dashboard_kpi_snap', 'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror',
-  'last_lan_sync_hub_ip', 'wa_connected', 'alerted_inv_items', 'mc_perf_override', 'mc_fast_nav'
+  // Per-device POS, printer, UI, and sensitive keys (never sync globally)
+  'pos_suspended_orders', 'pos_order_edit_draft', 'pos_view_mode',
+  'cashier_printer', 'printer_aliases',
+  'sys_theme', 'mc_sidebar_collapsed', 'mc_perf_override', 'mc_fast_nav',
+  'dashboard_kpi_order', '_dashboard_kpi_snap', '_restore_pending',
+  'hide_backup_migration_help', 'show_migration_prompt',
+  'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror', 'mc_license_trial_blob',
+  'mc_admin_key', 'mc_admin_server_url',
+  'last_lan_sync_hub_ip', 'wa_connected', 'wa_mode', 'google_drive_linked', 'alerted_inv_items'
 ]);
 try {
   const delExcluded = db.prepare('DELETE FROM tenant_settings WHERE setting_key=?');
@@ -916,7 +976,7 @@ function readTenantSettings(id) {
   return result;
 }
 function protectedSettingKey(key) {
-  return !key || EXCLUDED_SETTING_KEYS.has(key) || /password|secret|token|credential|license/i.test(key);
+  return !key || EXCLUDED_SETTING_KEYS.has(key) || /password|secret|token|credential|license|admin_key/i.test(key);
 }
 function writeTenantSettings(id, settings) {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return;
@@ -1028,9 +1088,24 @@ function computeSyncManifest(snapshot, includeOrderFingerprints = false) {
     ? { overallHash, counts, tables, orderFingerprints }
     : { overallHash, counts, tables };
 }
-function recordId(row) {
+function recordId(row, pathText) {
   if (!row || typeof row !== 'object') return null;
-  for (const key of ['id', 'orderId', 'transactionId', 'txId', 'invoiceId', 'invoiceNo', 'voucherNo', 'purchaseId', 'returnId', 'expenseId', 'transferId', 'entryId', 'journalEntryId', 'closureId', 'shiftId', 'paymentId', 'receiptId', 'adjustmentId']) if (row[key] != null && String(row[key])) return String(row[key]);
+  for (const key of ['id', 'orderId', 'transactionId', 'txId', 'invoiceId', 'invoiceNo', 'voucherNo', 'purchaseId', 'returnId', 'expenseId', 'transferId', 'entryId', 'journalEntryId', 'closureId', 'shiftId', 'paymentId', 'receiptId', 'adjustmentId', 'code']) {
+    if (row[key] != null && String(row[key]).trim()) return String(row[key]).trim();
+  }
+  if (row.empId != null && row.date != null) {
+    return `att:${String(row.empId).trim()}|${String(row.date).trim()}`;
+  }
+  if (pathText === 'kitchenStock' || (row.qty !== undefined && (row.sku || row.name) && row.minQty !== undefined)) {
+    const k = String(row.sku || row.name || '').trim().toLowerCase();
+    if (k) return `kstock:${k}`;
+  }
+  if (pathText === 'deliveryCompanies' && row.name) {
+    return `deliv:${String(row.name).trim().toLowerCase()}`;
+  }
+  if (pathText === 'system_roles' && row.name) {
+    return `role:${String(row.name).trim().toLowerCase()}`;
+  }
   return null;
 }
 function parseInvoiceNum(orderId) {
@@ -1046,9 +1121,9 @@ function mergeThreeWay(base, local, remote, path, conflicts) {
     return remote + (local - base);
   }
   if (Array.isArray(base) && Array.isArray(local) && Array.isArray(remote)) {
-    const bIds = base.map(recordId); const lIds = local.map(recordId); const rIds = remote.map(recordId);
+    const bIds = base.map((x) => recordId(x, path)); const lIds = local.map((x) => recordId(x, path)); const rIds = remote.map((x) => recordId(x, path));
     if ([...bIds, ...lIds, ...rIds].every(Boolean)) {
-      const bm = new Map(base.map(x => [recordId(x), x])); const lm = new Map(local.map(x => [recordId(x), x])); const rm = new Map(remote.map(x => [recordId(x), x]));
+      const bm = new Map(base.map(x => [recordId(x, path), x])); const lm = new Map(local.map(x => [recordId(x, path), x])); const rm = new Map(remote.map(x => [recordId(x, path), x]));
       const result = []; const ids = new Set([...bm.keys(), ...lm.keys(), ...rm.keys()]);
       if (path === 'orders') {
         const seenUuids = new Set();
@@ -1447,6 +1522,7 @@ function route(req, res) {
       if (!claim()) return send(res, 409, { error: 'device_limit_reached', deviceLimit: restaurant.device_limit });
       rl.reset();
       const formattedLic = formatRestaurantLicense(restaurant);
+      const lanSharedKey = getOrCreateRestaurantLanKey(restaurant.id);
       return send(res, 200, {
         ok: true,
         accessToken,
@@ -1455,6 +1531,7 @@ function route(req, res) {
         revision: revisionFor(restaurant.id),
         deviceLimit: restaurant.device_limit,
         signedLicense: formattedLic.signedLicense,
+        ...(lanSharedKey ? { lanSharedKey } : {}),
         licenseGrant: {
           hubDeviceId: restaurant.hub_device_id,
           status: formattedLic.status,
@@ -1524,8 +1601,10 @@ function route(req, res) {
       if (!claim()) return send(res, 409, { error: 'device_limit_reached', deviceLimit: restaurant.device_limit });
       employeeJoinAttempts.delete(ip);
       const formattedLic = formatRestaurantLicense(restaurant);
+      const lanSharedKey = getOrCreateRestaurantLanKey(restaurant.id);
       return send(res, 200, { accessToken, restaurantId: restaurant.id, restaurantName: restaurant.name,
         revision: revisionFor(restaurant.id), deviceLimit: restaurant.device_limit,
+        ...(lanSharedKey ? { lanSharedKey } : {}),
         licenseGrant: { hubDeviceId: restaurant.hub_device_id, status: formattedLic.status, plan: formattedLic.plan, allowedClients: restaurant.device_limit,
           trialStartedAt: formattedLic.trialStartedAt, trialEndsAt: formattedLic.trialEndsAt,
           licenseStartedAt: formattedLic.licenseStartedAt, licenseEndsAt: formattedLic.licenseEndsAt, restaurantName: restaurant.name } });
@@ -1659,6 +1738,7 @@ function route(req, res) {
       }
       const revision = authoritativeRevision(restaurant.id);
       const formattedLic = formatRestaurantLicense(db.prepare('SELECT * FROM restaurants WHERE id=?').get(restaurant.id));
+      const lanSharedKey = getOrCreateRestaurantLanKey(restaurant.id, data && data.lanSharedKey);
       return send(res, 200, {
         accessToken,
         restaurantId: restaurant.id,
@@ -1673,6 +1753,7 @@ function route(req, res) {
         services: formattedLic.services,
         revision,
         signedLicense: formattedLic.signedLicense,
+        ...(lanSharedKey ? { lanSharedKey } : {}),
         ...(issuedHubAuthSecret ? { hubAuthSecret: issuedHubAuthSecret } : {}),
       });
     }).catch((e) => send(res, e.status || 503, { error: e.message || 'hub_license_check_failed' }));
@@ -2140,6 +2221,19 @@ function route(req, res) {
       try { return send(res, 200, { revision: authoritativeRevision(device.restaurant_id) }); }
       catch (e) { console.error('[Cloud revision]', e); return send(res, 500, { error: 'revision_read_failed' }); }
     }
+    if (req.method === 'GET' && url.pathname === '/v1/lan-key') {
+      try {
+        const lanSharedKey = getOrCreateRestaurantLanKey(device.restaurant_id);
+        return send(res, 200, {
+          ok: true,
+          lanSharedKey,
+          hubDeviceId: device.hub_device_id || '',
+          restaurantId: device.restaurant_id,
+        });
+      } catch (e) {
+        return send(res, 500, { error: 'lan_key_read_failed' });
+      }
+    }
     if (req.method === 'POST' && url.pathname === '/v1/devices/pairing-codes') {
       if (String(device.device_id) !== String(device.hub_device_id || '')) return send(res, 403, { error: 'hub_device_required' });
       return body(req, 16 * 1024).then((data) => {
@@ -2257,7 +2351,8 @@ function route(req, res) {
         const payload = readTenantFull();
         const revision = authoritativeRevision(device.restaurant_id);
         const manifest = computeSyncManifest(payload, false);
-        return send(res, 200, { revision, payload, localSettings: readTenantSettings(device.restaurant_id), manifest });
+        const lanOpVector = getRestaurantLanVector(device.restaurant_id);
+        return send(res, 200, { revision, payload, localSettings: readTenantSettings(device.restaurant_id), manifest, lanOpVector });
       } catch (e) { console.error(e); return send(res, 500, { error: 'database_read_failed' }); }
     }
     if (req.method === 'PUT' && url.pathname === '/v1/database/bootstrap') {
@@ -2279,6 +2374,9 @@ function route(req, res) {
           });
         } catch (e) { return send(res, 500, { error: e.message || 'database_import_failed' }); }
         if (!imported) return send(res, 409, { error: 'database_already_initialized', revision: authoritativeRevision(device.restaurant_id) });
+        if (data.payload && data.payload.lanOpVector && typeof data.payload.lanOpVector === 'object') {
+          mergeRestaurantLanVector(device.restaurant_id, data.payload.lanOpVector);
+        }
         setRevision(device.restaurant_id, 1);
         publishTenantRevision(device.restaurant_id, 1);
         return send(res, 200, { revision: 1 });
@@ -2581,6 +2679,9 @@ function route(req, res) {
           if (applied.rejected) return send(res, 409, { error: 'operation_rejected', result: applied.result });
           result = applied.result;
           next = applied.revision;
+          if (data.lanOrigin && typeof data.lanOrigin === 'object' && data.lanOrigin.deviceId && Number(data.lanOrigin.seq) > 0) {
+            mergeRestaurantLanVector(device.restaurant_id, { [String(data.lanOrigin.deviceId)]: Number(data.lanOrigin.seq) });
+          }
         } catch (e) {
           console.error('[Cloud operation]', data.operation, e);
           return send(res, 400, { error: 'operation_failed' });
@@ -2616,6 +2717,9 @@ function route(req, res) {
           db.prepare('INSERT INTO applied_operations(restaurant_id,operation_id,revision,result_json) VALUES(?,?,?,?)').run(device.restaurant_id, data.operationId, next, JSON.stringify({ success: true }));
         });
         try { commit(); } catch (e) { return send(res, e.status || 500, { error: e.message }); }
+        if (data.lanOrigin && typeof data.lanOrigin === 'object' && data.lanOrigin.deviceId && Number(data.lanOrigin.seq) > 0) {
+          mergeRestaurantLanVector(device.restaurant_id, { [String(data.lanOrigin.deviceId)]: Number(data.lanOrigin.seq) });
+        }
         publishTenantRevision(device.restaurant_id, next);
         return send(res, 200, { revision: next });
       }).catch((e) => send(res, e.status || 400, { error: e.message }));

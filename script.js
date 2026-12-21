@@ -123,6 +123,7 @@ if (!_isPublicAuthPage) {
                 'customers.html':     'sales_access',
                 'orders.html':        'sales_access',
                 'cashier-report.html': 'sales_access',
+                'delivery-companies.html': 'delivery_companies_access',
                 'promotions.html':    'promotions_access',
 
                 // الأصناف والمنيو
@@ -164,6 +165,9 @@ if (!_isPublicAuthPage) {
                         perms.promotions_edit === true ||
                         perms.promotions_toggle === true ||
                         perms.promotions_delete === true;
+                }
+                if (requiredPerm === 'delivery_companies_access') {
+                    return perms.sales_access === true || perms.menu_manage === true || perms.sys_admin === true;
                 }
                 if (requiredPerm === 'safe_view') {
                     return perms.safe_manage === true ||
@@ -211,38 +215,54 @@ if (!_isPublicAuthPage) {
                 }
             }
 
-            // 2. وظيفة إخفاء العناصر غير المصرح بها من الواجهة (UI Filtering)
+            // 2. وظيفة إخفاء/إظهار العناصر حسب الصلاحيات المحدّثة لحظياً (UI Filtering)
             window.syncGlobalPermissionsUI = function() {
-                if (cUser.role === 'المدير العام') return; // المدير يرى كل شيء
+                if (cUser.role === 'المدير العام' || cUser.isOwner === true) return; // المدير يرى كل شيء
 
                 const systemRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
-                const myRole = systemRoles.find(r => r.name === cUser.role);
+                const myRole = systemRoles.find(r => r && r.name === cUser.role);
                 if (!myRole || !myRole.perms) return;
 
-                // فحص كل الروابط في الصفحة (Sidebar + Dashboard Buttons)
+                // فحص كل الروابط في الصفحة (Sidebar + Dashboard Buttons) مع إظهار المسموح وإخفاء الممنوع
                 const links = document.querySelectorAll('a[href]');
                 links.forEach(link => {
                     const href = link.getAttribute('href');
+                    if (!href) return;
                     const targetPage = Object.keys(pageMap).find(p => href.endsWith(p));
                     
                     if (targetPage) {
                         const requiredPerm = pageMap[targetPage];
-                        if (!hasPagePermission(myRole.perms, requiredPerm)) {
-                            // إخفاء العنصر تماماً
-                            link.style.display = 'none';
-                            
-                            // إذا كان في قائمة منسدلة أو أب له كلاس nav-item
-                            const parentNav = link.closest('.nav-item');
-                            if (parentNav) parentNav.style.display = 'none';
-                        }
+                        const allowed = hasPagePermission(myRole.perms, requiredPerm);
+                        link.style.display = allowed ? '' : 'none';
+                        const parentNav = link.closest('.nav-item');
+                        if (parentNav) parentNav.style.display = allowed ? '' : 'none';
                     }
                 });
 
-                // إخفاء المجموعات الفارغة في السايدبار (اختياري لتحسين المظهر)
+                // إظهار أو إخفاء المجموعات حسب وجود عناصر مرئية داخلها
                 document.querySelectorAll('.nav-group').forEach(group => {
                     const visibleItems = Array.from(group.querySelectorAll('.nav-item')).filter(i => i.style.display !== 'none');
-                    if (visibleItems.length === 0) group.style.display = 'none';
+                    group.style.display = visibleItems.length === 0 ? 'none' : '';
                 });
+            };
+
+            let _permRevokedRedirected = false;
+            window.enforceCurrentPagePermissionsLive = function() {
+                try {
+                    if (typeof window.syncGlobalPermissionsUI === 'function') {
+                        window.syncGlobalPermissionsUI();
+                    }
+                    if (_permRevokedRedirected || !currentPageKey) return;
+                    if (cUser.role === 'المدير العام' || cUser.isOwner === true) return;
+                    const systemRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
+                    const myRole = systemRoles.find(r => r && r.name === cUser.role);
+                    const requiredPerm = pageMap[currentPageKey];
+                    if (!myRole || !hasPagePermission(myRole.perms, requiredPerm)) {
+                        _permRevokedRedirected = true;
+                        alert('📛 تم تحديث صلاحيات حسابك من الإدارة — لم يعد لديك صلاحية الدخول لهذه الشاشة.');
+                        window.location.href = !path.endsWith('index.html') ? 'index.html' : 'login.html';
+                    }
+                } catch (_) {}
             };
 
         } catch(e) { console.error('Auth Guard Check Failed', e); }
@@ -400,23 +420,134 @@ try {
         'pos_products', 'pos_categories', 'pos_orders',
         'erp_inventory_items', 'erp_inventory_tx', 'erp_purchases', 'erp_expenses', 'erp_suppliers',
         'hr_expenses', 'day_history', 'shift_history', 'day_closures_migrated_v1',
-        '_dashboard_kpi_snap', 'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror',
-        'last_lan_sync_hub_ip', 'wa_connected', 'alerted_inv_items', 'mc_perf_override', 'mc_fast_nav'
+        // Per-device POS, printer, UI, and sensitive keys (NEVER broadcast locally or to Cloud!)
+        'pos_suspended_orders', 'pos_order_edit_draft', 'pos_view_mode',
+        'cashier_printer', 'printer_aliases',
+        'sys_theme', 'mc_sidebar_collapsed', 'mc_perf_override', 'mc_fast_nav',
+        'dashboard_kpi_order', '_dashboard_kpi_snap', '_restore_pending',
+        'hide_backup_migration_help', 'show_migration_prompt',
+        'login_timestamp', 'mc_device_id', 'mc_trial_blob_mirror', 'mc_license_trial_blob',
+        'mc_admin_key', 'mc_admin_server_url',
+        'last_lan_sync_hub_ip', 'wa_connected', 'wa_mode', 'google_drive_linked', 'alerted_inv_items'
     ]);
+
+    function isLocalOnlyStorageKey(key) {
+        const k = String(key || '').trim();
+        return !k || _localOnlyStorageKeys.has(k) || /password|secret|token|credential|license|admin_key/i.test(k);
+    }
+
+    function dispatchSyncedSettingsApplied(changedKeys) {
+        try {
+            window.dispatchEvent(new CustomEvent('mc-settings-updated', { detail: { keys: changedKeys } }));
+        } catch (_) {}
+        try { window.dispatchEvent(new Event('storage')); } catch (_) {}
+        if (changedKeys.includes('restaurant_settings') && typeof window.syncGlobalSettings === 'function') {
+            try { window.syncGlobalSettings(); } catch (_) {}
+        }
+        if (changedKeys.includes('system_roles') && typeof window.enforceCurrentPagePermissionsLive === 'function') {
+            try { window.enforceCurrentPagePermissionsLive(); } catch (_) {}
+        }
+    }
 
     ipcRenderer.on('apply-cloud-settings', (_event, settings) => {
         if (!settings || typeof settings !== 'object') return;
         const previous = (() => { try { return JSON.parse(localStorage.getItem('_cloud_sync_keys') || '[]'); } catch (_) { return []; } })();
         window._networkSyncing = true;
         const rawStorage = Object.getPrototypeOf(localStorage);
-        previous.forEach((key) => { if (typeof key === 'string' && !_localOnlyStorageKeys.has(key)) rawStorage.removeItem.call(localStorage, key); });
-        const keys = Object.keys(settings).filter((key) => key && !_localOnlyStorageKeys.has(key));
-        keys.forEach((key) => rawStorage.setItem.call(localStorage, key, String(settings[key])));
+        const changedKeys = [];
+        previous.forEach((key) => {
+            if (typeof key === 'string' && !isLocalOnlyStorageKey(key) && !Object.prototype.hasOwnProperty.call(settings, key)) {
+                rawStorage.removeItem.call(localStorage, key);
+                changedKeys.push(key);
+            }
+        });
+        const keys = Object.keys(settings).filter((key) => key && !isLocalOnlyStorageKey(key));
+        keys.forEach((key) => {
+            const nextVal = String(settings[key]);
+            if (rawStorage.getItem.call(localStorage, key) !== nextVal) {
+                rawStorage.setItem.call(localStorage, key, nextVal);
+                changedKeys.push(key);
+            }
+        });
         rawStorage.setItem.call(localStorage, '_cloud_sync_keys', JSON.stringify(keys));
         window._networkSyncing = false;
-        window.dispatchEvent(new Event('storage'));
-        if (Object.prototype.hasOwnProperty.call(settings, 'restaurant_settings') && typeof window.syncGlobalSettings === 'function') window.syncGlobalSettings();
+        dispatchSyncedSettingsApplied(changedKeys.length ? changedKeys : keys);
     });
+
+    // Encrypted LAN Mesh settings sync (offline-resilient, AES-256-GCM, 3-way merged!)
+    ipcRenderer.on('apply-lan-settings', (_event, payload) => {
+        if (!payload || typeof payload !== 'object') return;
+        const patch = payload.settings && typeof payload.settings === 'object' ? payload.settings : {};
+        const cleared = Boolean(payload.cleared);
+        const rawStorage = Object.getPrototypeOf(localStorage);
+        const changedKeys = [];
+        window._networkSyncing = true;
+        try {
+            if (cleared) {
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const k = localStorage.key(i);
+                    if (k && !isLocalOnlyStorageKey(k)) {
+                        rawStorage.removeItem.call(localStorage, k);
+                        changedKeys.push(k);
+                    }
+                }
+            }
+            for (const [key, val] of Object.entries(patch)) {
+                if (isLocalOnlyStorageKey(key)) continue;
+                if (val === null || val === undefined) {
+                    if (rawStorage.getItem.call(localStorage, key) !== null) {
+                        rawStorage.removeItem.call(localStorage, key);
+                        changedKeys.push(key);
+                    }
+                } else {
+                    const nextVal = String(val);
+                    if (rawStorage.getItem.call(localStorage, key) !== nextVal) {
+                        rawStorage.setItem.call(localStorage, key, nextVal);
+                        changedKeys.push(key);
+                    }
+                }
+            }
+        } finally {
+            window._networkSyncing = false;
+        }
+        if (changedKeys.length > 0) {
+            dispatchSyncedSettingsApplied(changedKeys);
+        }
+    });
+
+    // Hydrate any shared settings synced while offline + one-time seed existing local settings into encrypted lan_op_log
+    (function bootstrapEncryptedLanSettings() {
+        try {
+            const rawStorage = Object.getPrototypeOf(localStorage);
+            const snap = {};
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && !isLocalOnlyStorageKey(k)) {
+                    snap[k] = rawStorage.getItem.call(localStorage, k);
+                }
+            }
+            ipcRenderer.invoke('lan-sync-bootstrap-settings', snap).then((res) => {
+                if (!res || !res.ok || !res.settings || typeof res.settings !== 'object') return;
+                const changedKeys = [];
+                window._networkSyncing = true;
+                try {
+                    for (const [k, v] of Object.entries(res.settings)) {
+                        if (isLocalOnlyStorageKey(k) || v == null) continue;
+                        const nextVal = String(v);
+                        if (rawStorage.getItem.call(localStorage, k) !== nextVal) {
+                            rawStorage.setItem.call(localStorage, k, nextVal);
+                            changedKeys.push(k);
+                        }
+                    }
+                } finally {
+                    window._networkSyncing = false;
+                }
+                if (changedKeys.length > 0) {
+                    dispatchSyncedSettingsApplied(changedKeys);
+                }
+            }).catch(() => {});
+        } catch (_) {}
+    })();
 
     function flushLsSyncPending() {
         _lsSyncFlushScheduled = false;
@@ -562,23 +693,23 @@ try {
 
             if (_chunkBuffers[data.chunkId].received === data.totalChunks) {
                 const fullValue = _chunkBuffers[data.chunkId].chunks.join('');
-                // Use prototype to bypass our own interceptor (avoid re-broadcast)
-                Object.getPrototypeOf(localStorage).setItem.call(localStorage, data.key, fullValue);
                 delete _chunkBuffers[data.chunkId];
-                window.dispatchEvent(new Event('storage'));
-                if (data.key === 'restaurant_settings' && typeof window.syncGlobalSettings === 'function') {
-                    window.syncGlobalSettings();
+                if (!isLocalOnlyStorageKey(data.key)) {
+                    Object.getPrototypeOf(localStorage).setItem.call(localStorage, data.key, fullValue);
+                    dispatchSyncedSettingsApplied([data.key]);
+                    console.log(`[Sync] ✅ Large value reassembled for key: ${data.key}`);
                 }
-                console.log(`[Sync] ✅ Large value reassembled for key: ${data.key}`);
             }
         } else if (data.action === 'setItem') {
-            localStorage.setItem(data.key, data.value);
-            window.dispatchEvent(new Event('storage'));
-            if (data.key === 'restaurant_settings' && typeof window.syncGlobalSettings === 'function') {
-                window.syncGlobalSettings();
+            if (!isLocalOnlyStorageKey(data.key)) {
+                localStorage.setItem(data.key, data.value);
+                dispatchSyncedSettingsApplied([data.key]);
             }
         } else if (data.action === 'removeItem') {
-            localStorage.removeItem(data.key);
+            if (!isLocalOnlyStorageKey(data.key)) {
+                localStorage.removeItem(data.key);
+                dispatchSyncedSettingsApplied([data.key]);
+            }
         } else if (data.action === 'clear') {
             localStorage.clear();
         }
@@ -596,7 +727,7 @@ try {
             const snapshot = {};
             for (let i = 0; i < localStorage.length; i++) {
                 const key = localStorage.key(i);
-                if (key !== 'currentUser') { // never sync active sessions
+                if (key && !isLocalOnlyStorageKey(key)) { // never sync local-only or sensitive keys
                     snapshot[key] = localStorage.getItem(key);
                 }
             }
@@ -615,6 +746,7 @@ try {
         console.log('[Sync] Receiving full data from network...');
         window._networkSyncing = true;
         Object.keys(data.payload).forEach(key => {
+            if (isLocalOnlyStorageKey(key)) return;
             // Use prototype to bypass our send-to-network override
             Object.getPrototypeOf(localStorage).setItem.call(localStorage, key, data.payload[key]);
         });
@@ -680,11 +812,11 @@ try {
         }
     });
 
-    // Intercept localStorage — chunk large values (e.g. base64 images) for UDP
+    // Intercept localStorage — chunk large values (e.g. base64 images) for encrypted LAN/Cloud transport
     const _origSetItem = localStorage.setItem.bind(localStorage);
     localStorage.setItem = function(key, value) {
         _origSetItem(key, value);
-        if (!window._networkSyncing && !_localOnlyStorageKeys.has(String(key || ''))) {
+        if (!window._networkSyncing && !isLocalOnlyStorageKey(key)) {
             const str = String(value);
             if (str.length > MAX_UDP_PAYLOAD) {
                 scheduleChunkedLocalStorageSync(key, str);
@@ -698,7 +830,7 @@ try {
     const _origRemoveItem = localStorage.removeItem.bind(localStorage);
     localStorage.removeItem = function(key) {
         _origRemoveItem(key);
-        if (!window._networkSyncing && !_localOnlyStorageKeys.has(String(key || ''))) {
+        if (!window._networkSyncing && !isLocalOnlyStorageKey(key)) {
             _lsSyncPending.set(key, null);
             scheduleLsSyncFlush();
         }
@@ -789,6 +921,8 @@ try {
         }
         #net-sync-badge.connected .dot { background: #10b981; }
         #net-sync-badge.connected { border-color: rgba(16,185,129,0.25); color: #10b981; }
+        #net-sync-badge.standby .dot { background: #38bdf8; animation: pulse-amber 1.4s infinite; }
+        #net-sync-badge.standby { border-color: rgba(56,189,248,0.45); color: #7dd3fc; }
         #net-sync-badge.error .dot { background: #ef4444; }
         #net-sync-refresh-btn {
             flex-shrink: 0;
@@ -830,6 +964,7 @@ try {
     document.head.appendChild(style);
 
     const peerLastSeen = new Map();
+    let latestMeshSnap = null;
 
     function prunePeers() {
         const now = Date.now();
@@ -839,12 +974,33 @@ try {
     }
 
     function lanDeviceCount() {
+        if (latestMeshSnap && latestMeshSnap.ready) {
+            return Math.max(1, Number(latestMeshSnap.totalDevices) || 1);
+        }
         prunePeers();
         return 1 + peerLastSeen.size;
     }
 
+    function isStandbyMeshActive() {
+        return Boolean(
+            latestMeshSnap &&
+            latestMeshSnap.ready &&
+            latestMeshSnap.hubOnline === false &&
+            (Number(latestMeshSnap.totalDevices) || 1) > 1
+        );
+    }
+
     function connectedLabelText() {
         const n = lanDeviceCount();
+        if (isStandbyMeshActive()) {
+            return latestMeshSnap.role === 'standby_leader'
+                ? 'منسّق مؤقت · ' + n + ' أجهزة (الرئيسي مغلق)'
+                : 'محلي مؤقت · ' + n + ' أجهزة (الرئيسي مغلق)';
+        }
+        if (latestMeshSnap && latestMeshSnap.ready) {
+            if (n <= 1) return 'محلي مشفّر · جهاز واحد';
+            return 'محلي مشفّر · ' + n + ' أجهزة متصلة';
+        }
         if (n <= 1) return 'شبكة · جهاز واحد (هذا الجهاز)';
         return 'شبكة · ' + n + ' أجهزة متصلة';
     }
@@ -889,30 +1045,62 @@ try {
         // حفظ الحالة في sessionStorage لعرضها فوراً عند تحميل الصفحة التالية
         try {
             // لا نحفظ حالة "جاري الاستكشاف" — نحفظ فقط النتائج النهائية
-            if (state === 'connected' || state === 'error') {
+            if (state === 'connected' || state === 'standby' || state === 'error') {
                 sessionStorage.setItem('_net_sync_state', JSON.stringify({ state, label: finalLabel }));
             }
         } catch (_) {}
     }
 
     function refreshConnectedLabel() {
-        if (badge.classList.contains('connected')) {
-            setSyncState('connected', connectedLabelText());
-            badge.title =
-                'المزامنة المحلية: قاعدة البيانات (pos_database) وتغييرات الإعدادات بين الأجهزة. ' +
-                'زر التحديث يعيد جلب نسخة القاعدة من الشبكة. ' +
-                'لا يشمل جلسة واتساب أو ربط Google Drive.';
+        if (badge.classList.contains('connected') || badge.classList.contains('standby')) {
+            const targetState = isStandbyMeshActive() ? 'standby' : 'connected';
+            setSyncState(targetState, connectedLabelText());
+            if (isStandbyMeshActive()) {
+                badge.title =
+                    'الجهاز الرئيسي غير متصل حالياً — تتزامن الأجهزة الفرعية تلقائياً فيما بينها بتشفير كامل (AES-256-GCM).\n' +
+                    'المنسّق المؤقت: ' + (latestMeshSnap.leaderHostname || 'جهاز فرعي') + '\n' +
+                    'ستُدمج جميع الفواتير تلقائياً مع الجهاز الرئيسي فور عودته للعمل.';
+            } else if (latestMeshSnap && latestMeshSnap.ready) {
+                const lastStr = latestMeshSnap.lastSyncAt
+                    ? new Date(latestMeshSnap.lastSyncAt).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })
+                    : '—';
+                badge.title =
+                    'المزامنة المحلية المشفّرة (AES-256-GCM) نشطة: الفواتير والأصناف والمخزون والموظفون تتزامن لحظياً حتى بدون إنترنت.\n' +
+                    'الدور: ' + (latestMeshSnap.isHub ? 'الجهاز الرئيسي' : 'جهاز فرعي') + ' · آخر مزامنة محلية: ' + lastStr + '\n' +
+                    'انقر زر التحديث لإجراء مزامنة محلية فورية.';
+            } else {
+                badge.title =
+                    'المزامنة المحلية: قاعدة البيانات (pos_database) وتغييرات الإعدادات بين الأجهزة. ' +
+                    'زر التحديث يعيد المزامنة مع الأجهزة المتصلة على الشبكة المحلية.';
+            }
         }
     }
 
+    let _dbFlashTimer = null;
     window.addEventListener('pos-db-updated', () => {
-        setSyncState('syncing', 'تم تحديث قاعدة البيانات من الشبكة');
-        setTimeout(() => setSyncState('connected'), 2200);
+        setSyncState('syncing', 'تم تحديث البيانات من الشبكة');
+        clearTimeout(_dbFlashTimer);
+        _dbFlashTimer = setTimeout(() => {
+            setSyncState(isStandbyMeshActive() ? 'standby' : 'connected', connectedLabelText());
+            refreshConnectedLabel();
+        }, 1800);
     });
 
     let _syncFlashTimer = null;
     try {
         const { ipcRenderer } = require('electron');
+
+        const applyMeshSnapshot = (snap) => {
+            if (!snap || typeof snap !== 'object') return;
+            latestMeshSnap = snap;
+            if (!badge.classList.contains('syncing')) {
+                setSyncState(isStandbyMeshActive() ? 'standby' : 'connected', connectedLabelText());
+                refreshConnectedLabel();
+            }
+        };
+
+        ipcRenderer.on('lan-mesh-state-changed', (_e, snap) => applyMeshSnapshot(snap));
+        ipcRenderer.invoke('lan-mesh-status').then(applyMeshSnapshot).catch(() => {});
 
         ipcRenderer.on('lan-peer-seen', (e, d) => {
             if (!d || !d.instanceId) return;
@@ -923,7 +1111,10 @@ try {
         ipcRenderer.on('network-sync-update', () => {
             setSyncState('syncing', 'مزامنة إعدادات بين الأجهزة...');
             clearTimeout(_syncFlashTimer);
-            _syncFlashTimer = setTimeout(() => setSyncState('connected'), 1600);
+            _syncFlashTimer = setTimeout(() => {
+                setSyncState(isStandbyMeshActive() ? 'standby' : 'connected', connectedLabelText());
+                refreshConnectedLabel();
+            }, 1600);
         });
 
         ipcRenderer.on('db-file-updated', () => {
@@ -931,21 +1122,24 @@ try {
         });
 
         if (refreshBtn) {
-            refreshBtn.addEventListener('click', (ev) => {
+            refreshBtn.addEventListener('click', async (ev) => {
                 ev.stopPropagation();
                 refreshBtn.classList.add('sync-spin');
                 refreshBtn.disabled = true;
-                setSyncState('syncing', 'جلب قاعدة البيانات وتحديث الأجهزة...');
+                setSyncState('syncing', 'جارٍ المزامنة المحلية المشفّرة...');
                 try {
                     ipcRenderer.send('lan-broadcast-presence');
+                    const meshRes = await ipcRenderer.invoke('lan-mesh-sync-now').catch(() => null);
+                    if (meshRes && meshRes.status) latestMeshSnap = meshRes.status;
                     ipcRenderer.send('network-sync-send', { type: 'db_sync_request' });
                     setTimeout(() => ipcRenderer.send('lan-broadcast-presence'), 500);
                 } catch (e) {}
                 setTimeout(() => {
                     refreshBtn.classList.remove('sync-spin');
                     refreshBtn.disabled = false;
-                    setSyncState('connected');
-                }, 3200);
+                    setSyncState(isStandbyMeshActive() ? 'standby' : 'connected', connectedLabelText());
+                    refreshConnectedLabel();
+                }, 1600);
             });
         }
 
@@ -956,10 +1150,14 @@ try {
             if (!cached) {
                 // أول مرة فقط: أرسل broadcast واعرض النتيجة بعد 3.5 ثانية
                 ipcRenderer.send('lan-broadcast-presence');
-                setTimeout(() => setSyncState('connected'), 3500);
+                setTimeout(() => {
+                    if (!latestMeshSnap) setSyncState('connected');
+                }, 3500);
             }
         } catch (_) {
-            setTimeout(() => setSyncState('connected'), 3500);
+            setTimeout(() => {
+                if (!latestMeshSnap) setSyncState('connected');
+            }, 3500);
         }
         // تحديث عدد الأجهزة كل دقيقتين (بدلاً من 30 ثانية) لتقليل الضغط
         setInterval(refreshConnectedLabel, 120000);

@@ -80,6 +80,28 @@ function initDb(dbPath) {
             payload TEXT NOT NULL,
             state TEXT NOT NULL DEFAULT 'pending'
         );
+
+        CREATE TABLE IF NOT EXISTS lan_op_log (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            operation_id TEXT UNIQUE NOT NULL,
+            origin_device_id TEXT NOT NULL,
+            origin_seq INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            operation TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            applied_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS lan_vector_floor (
+            origin_device_id TEXT PRIMARY KEY,
+            max_origin_seq INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS lan_shared_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
     `);
 
     // Migrate legacy sync_outbox table if required columns are missing
@@ -106,6 +128,8 @@ function initDb(dbPath) {
         CREATE UNIQUE INDEX IF NOT EXISTS idx_inv_name_wh ON inventory(name, warehouseId) WHERE name IS NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_orders_timestamp ON orders(timestamp DESC);
         CREATE INDEX IF NOT EXISTS idx_sync_outbox_state_created ON sync_outbox(state, created_at);
+        CREATE INDEX IF NOT EXISTS idx_lan_op_log_origin ON lan_op_log(origin_device_id, origin_seq);
+        CREATE INDEX IF NOT EXISTS idx_lan_op_log_created ON lan_op_log(created_at);
     `);
 
     // Backward-compatible outbox self-healing metadata columns
@@ -1208,6 +1232,262 @@ function getSyncOutboxSummary() {
     return result;
 }
 
+function hasSyncOutboxOperation(operationId) {
+    const id = String(operationId || '').trim();
+    if (!id) return false;
+    return Boolean(db.prepare('SELECT 1 FROM sync_outbox WHERE operation_id = ?').get(id));
+}
+
+function hasLanOperation(operationId) {
+    const id = String(operationId || '').trim();
+    if (!id) return false;
+    return Boolean(db.prepare('SELECT 1 FROM lan_op_log WHERE operation_id = ?').get(id));
+}
+
+function getLanOperationMeta(operationId) {
+    const id = String(operationId || '').trim();
+    if (!id) return null;
+    try {
+        const row = db.prepare('SELECT origin_device_id, origin_seq FROM lan_op_log WHERE operation_id = ?').get(id);
+        if (!row || !row.origin_device_id) return null;
+        return { deviceId: String(row.origin_device_id), seq: Number(row.origin_seq) || 0 };
+    } catch (_) {
+        return null;
+    }
+}
+
+function getLanOpVector() {
+    const vector = {};
+    try {
+        const floors = db.prepare('SELECT origin_device_id, max_origin_seq FROM lan_vector_floor').all();
+        for (const r of floors) {
+            if (r && r.origin_device_id) {
+                vector[String(r.origin_device_id)] = Math.max(0, Number(r.max_origin_seq) || 0);
+            }
+        }
+        const logs = db.prepare('SELECT origin_device_id, MAX(origin_seq) AS max_seq FROM lan_op_log GROUP BY origin_device_id').all();
+        for (const r of logs) {
+            if (r && r.origin_device_id) {
+                const k = String(r.origin_device_id);
+                vector[k] = Math.max(vector[k] || 0, Number(r.max_seq) || 0);
+            }
+        }
+    } catch (_) {}
+    return vector;
+}
+
+function seedLanOpVector(vector) {
+    if (!vector || typeof vector !== 'object') return false;
+    try {
+        const stmt = db.prepare(`
+            INSERT INTO lan_vector_floor(origin_device_id, max_origin_seq) VALUES(?, ?)
+            ON CONFLICT(origin_device_id) DO UPDATE SET max_origin_seq = MAX(max_origin_seq, excluded.max_origin_seq)
+        `);
+        const tx = db.transaction(() => {
+            for (const [origin, seqVal] of Object.entries(vector)) {
+                const cleanOrigin = String(origin || '').trim().slice(0, 200);
+                const cleanSeq = Math.max(0, Math.floor(Number(seqVal) || 0));
+                if (cleanOrigin && cleanSeq > 0) stmt.run(cleanOrigin, cleanSeq);
+            }
+        });
+        tx();
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+function recordLocalLanOperation(operationId, originDeviceId, operation, payload) {
+    const opId = String(operationId || crypto.randomUUID()).trim();
+    const origin = String(originDeviceId || 'local').trim().slice(0, 200);
+    const now = Date.now();
+    const logMax = db.prepare('SELECT MAX(origin_seq) AS m FROM lan_op_log WHERE origin_device_id = ?').get(origin);
+    const floorRow = db.prepare('SELECT max_origin_seq AS m FROM lan_vector_floor WHERE origin_device_id = ?').get(origin);
+    const nextOriginSeq = Math.max(Number(logMax && logMax.m) || 0, Number(floorRow && floorRow.m) || 0) + 1;
+    db.prepare(`
+        INSERT OR IGNORE INTO lan_op_log(operation_id, origin_device_id, origin_seq, created_at, operation, payload, applied_at)
+        VALUES(?, ?, ?, ?, ?, ?, ?)
+    `).run(opId, origin, nextOriginSeq, now, String(operation), JSON.stringify(payload), now);
+    return {
+        operation_id: opId,
+        origin_device_id: origin,
+        origin_seq: nextOriginSeq,
+        created_at: now,
+        operation: String(operation),
+    };
+}
+
+function recordRemoteLanOperation(entry) {
+    if (!entry || !entry.operation_id || !entry.origin_device_id || !entry.operation) return false;
+    const now = Date.now();
+    const originSeq = Math.max(1, Math.floor(Number(entry.origin_seq) || 1));
+    const createdAt = Number(entry.created_at) || now;
+    const payloadStr = typeof entry.payload === 'string' ? entry.payload : JSON.stringify(entry.payload || {});
+    const info = db.prepare(`
+        INSERT OR IGNORE INTO lan_op_log(operation_id, origin_device_id, origin_seq, created_at, operation, payload, applied_at)
+        VALUES(?, ?, ?, ?, ?, ?, ?)
+    `).run(
+        String(entry.operation_id).trim(),
+        String(entry.origin_device_id).trim().slice(0, 200),
+        originSeq,
+        createdAt,
+        String(entry.operation),
+        payloadStr,
+        now
+    );
+    return info.changes > 0;
+}
+
+function getLanOperationsMissingForVector(peerVector, limit) {
+    const pv = (peerVector && typeof peerVector === 'object') ? peerVector : {};
+    const maxItems = Math.max(1, Math.min(500, Number(limit) || 150));
+    const localVector = getLanOpVector();
+    const missing = [];
+    let hasMore = false;
+    let gapDetected = false;
+
+    for (const [origin, localMax] of Object.entries(localVector)) {
+        const peerSeen = Math.max(0, Math.floor(Number(pv[origin]) || 0));
+        if (localMax <= peerSeen) continue;
+        const minRow = db.prepare('SELECT MIN(origin_seq) AS min_seq FROM lan_op_log WHERE origin_device_id = ?').get(origin);
+        const minInLog = Number(minRow && minRow.min_seq) || 0;
+        if (minInLog === 0 || minInLog > peerSeen + 1) {
+            gapDetected = true;
+        }
+        const rows = db.prepare(`
+            SELECT seq, operation_id, origin_device_id, origin_seq, created_at, operation, payload
+            FROM lan_op_log
+            WHERE origin_device_id = ? AND origin_seq > ?
+            ORDER BY origin_seq ASC
+            LIMIT ?
+        `).all(origin, peerSeen, maxItems + 1);
+        for (const r of rows) {
+            let parsedPayload = {};
+            try { parsedPayload = JSON.parse(r.payload); } catch (_) { parsedPayload = {}; }
+            missing.push({
+                seq: r.seq,
+                operation_id: r.operation_id,
+                origin_device_id: r.origin_device_id,
+                origin_seq: r.origin_seq,
+                created_at: r.created_at,
+                operation: r.operation,
+                payload: parsedPayload,
+            });
+        }
+    }
+
+    missing.sort((a, b) => (a.created_at - b.created_at) || (a.seq - b.seq));
+    if (missing.length > maxItems) {
+        hasMore = true;
+        missing.length = maxItems;
+    }
+    return { operations: missing, hasMore, gapDetected, localVector };
+}
+
+function pruneLanOpLog(maxRows) {
+    const keep = Math.max(500, Number(maxRows) || 10000);
+    try {
+        const total = Number(db.prepare('SELECT COUNT(*) AS c FROM lan_op_log').get().c) || 0;
+        if (total <= keep) return 0;
+        const cutRow = db.prepare('SELECT seq FROM lan_op_log ORDER BY seq DESC LIMIT 1 OFFSET ?').get(keep);
+        if (!cutRow || !cutRow.seq) return 0;
+        const cutSeq = Number(cutRow.seq);
+        const tx = db.transaction(() => {
+            // Preserve floor watermarks BEFORE deleting old log rows
+            const floors = db.prepare('SELECT origin_device_id, MAX(origin_seq) AS m FROM lan_op_log WHERE seq <= ? GROUP BY origin_device_id').all(cutSeq);
+            const upsertFloor = db.prepare(`
+                INSERT INTO lan_vector_floor(origin_device_id, max_origin_seq) VALUES(?, ?)
+                ON CONFLICT(origin_device_id) DO UPDATE SET max_origin_seq = MAX(max_origin_seq, excluded.max_origin_seq)
+            `);
+            for (const f of floors) {
+                if (f && f.origin_device_id) upsertFloor.run(f.origin_device_id, Number(f.m) || 0);
+            }
+            return db.prepare('DELETE FROM lan_op_log WHERE seq <= ?').run(cutSeq).changes;
+        });
+        return tx();
+    } catch (_) {
+        return 0;
+    }
+}
+
+function getLanOpStats() {
+    try {
+        const row = db.prepare('SELECT COUNT(*) AS c, COALESCE(MAX(seq), 0) AS max_seq FROM lan_op_log').get();
+        return {
+            totalOps: Number(row && row.c) || 0,
+            maxSeq: Number(row && row.max_seq) || 0,
+            vector: getLanOpVector(),
+        };
+    } catch (_) {
+        return { totalOps: 0, maxSeq: 0, vector: {} };
+    }
+}
+
+function getLanSharedSetting(key) {
+    if (!db || !db.open || !key) return undefined;
+    try {
+        const row = db.prepare('SELECT value FROM lan_shared_settings WHERE key = ?').get(String(key));
+        return row ? String(row.value) : undefined;
+    } catch (_) {
+        return undefined;
+    }
+}
+
+function getAllLanSharedSettings() {
+    if (!db || !db.open) return {};
+    try {
+        const rows = db.prepare('SELECT key, value FROM lan_shared_settings').all();
+        const out = {};
+        for (const r of rows) {
+            if (r && r.key) out[String(r.key)] = String(r.value);
+        }
+        return out;
+    } catch (_) {
+        return {};
+    }
+}
+
+function setLanSharedSetting(key, value) {
+    if (!db || !db.open || !key) return false;
+    const now = Date.now();
+    db.prepare(`
+        INSERT INTO lan_shared_settings(key, value, updated_at) VALUES(?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `).run(String(key), String(value), now);
+    return true;
+}
+
+function deleteLanSharedSetting(key) {
+    if (!db || !db.open || !key) return false;
+    db.prepare('DELETE FROM lan_shared_settings WHERE key = ?').run(String(key));
+    return true;
+}
+
+function clearLanSharedSettings() {
+    if (!db || !db.open) return false;
+    db.prepare('DELETE FROM lan_shared_settings').run();
+    return true;
+}
+
+function seedLanSharedSettings(entries, overwriteExisting = false) {
+    if (!db || !db.open || !entries || typeof entries !== 'object') return 0;
+    const now = Date.now();
+    const stmt = overwriteExisting
+        ? db.prepare(`INSERT INTO lan_shared_settings(key, value, updated_at) VALUES(?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
+        : db.prepare('INSERT OR IGNORE INTO lan_shared_settings(key, value, updated_at) VALUES(?, ?, ?)');
+    let changed = 0;
+    const tx = db.transaction(() => {
+        for (const [k, v] of Object.entries(entries)) {
+            if (!k || v === undefined || v === null) continue;
+            const info = stmt.run(String(k), String(v), now);
+            if (info && info.changes > 0) changed++;
+        }
+    });
+    tx();
+    return changed;
+}
+
 module.exports = {
     initDb,
     closeDb,
@@ -1254,6 +1534,22 @@ module.exports = {
     requeueFailedSyncOperations,
     clearUnsyncedOutbox,
     hasPendingOrderUpload,
+    hasSyncOutboxOperation,
     getSyncConflictCount,
-    getSyncOutboxSummary
+    getSyncOutboxSummary,
+    hasLanOperation,
+    getLanOperationMeta,
+    getLanOpVector,
+    seedLanOpVector,
+    recordLocalLanOperation,
+    recordRemoteLanOperation,
+    getLanOperationsMissingForVector,
+    pruneLanOpLog,
+    getLanOpStats,
+    getLanSharedSetting,
+    getAllLanSharedSettings,
+    setLanSharedSetting,
+    deleteLanSharedSetting,
+    clearLanSharedSettings,
+    seedLanSharedSettings
 };

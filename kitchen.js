@@ -74,40 +74,25 @@ document.addEventListener('DOMContentLoaded', async () => {
             return ts >= todayStart.getTime();
         });
 
-        // Assign kitchenStatus to new orders that don't have it + persist back to DB
-        let modified = false;
-        const db = await window.dbReadSlice(['orders', 'kitchenTx', 'kitchenStock']);
+        // Assign default kitchenStatus in memory (and persist individual order only when updated)
         orders.forEach(o => {
-            // Find matching order in db.orders
-            const dbOrder = (db.orders || []).find(x => x.orderId === o.orderId);
-            if(dbOrder && !dbOrder.kitchenStatus) {
-                dbOrder.kitchenStatus = 'new';
-                dbOrder.createdAt = dbOrder.timestamp || Date.now();
-                modified = true;
-            }
-            // Reflect kitchenStatus from DB into our local variable
-            if(dbOrder) {
-                o.kitchenStatus = dbOrder.kitchenStatus || 'new';
-                o.createdAt = dbOrder.createdAt || dbOrder.timestamp || Date.now();
-            } else {
-                o.kitchenStatus = o.kitchenStatus || 'new';
-                o.createdAt = o.timestamp || Date.now();
-            }
+            if (!o.kitchenStatus) o.kitchenStatus = 'new';
+            if (!o.createdAt) o.createdAt = o.timestamp || Date.now();
         });
-
-        if(modified) await saveDB(db);
 
         renderBoard();
     }
 
-    // Handle Button Clicks - Update Kitchen Status in DB
+    // Handle Button Clicks - Fast single-order update via dbUpdateOrder (zero full-orders overwrite on LAN/Cloud!)
     window.updateKDSStatus = async function(orderId, nextStatus) {
-        const db = await window.dbReadSlice(['orders', 'kitchenTx', 'kitchenStock']);
-        const dbOrder = (db.orders || []).find(o => o.orderId === orderId);
+        const localRef = orders.find(o => String(o.orderId) === String(orderId));
+        let dbOrder = localRef ? { ...localRef } : null;
+        if (!dbOrder) {
+            const allOrders = await ipcRenderer.invoke('db-get-orders') || [];
+            dbOrder = allOrders.find(o => String(o.orderId) === String(orderId)) || null;
+        }
         
-        if(dbOrder) {
-            dbOrder.kitchenStatus = nextStatus;
-            
+        if (dbOrder) {
             // عند تفعيل «خصم تلقائي من المخزن عند البيع» في إعدادات المطبخ: تم خصم المستودع من نقطة البيع — لا نكرر التسليم التلقائي على مخزون المطبخ الداخلي
             let skipAutoHandover = false;
             try {
@@ -115,19 +100,20 @@ document.addEventListener('DOMContentLoaded', async () => {
                 skipAutoHandover = kp.autoDeductOnSale === true;
             } catch (e) {}
 
-            if (nextStatus === 'done' && !dbOrder.kitchenTxHandoverCreated) {
-                if (skipAutoHandover) {
-                    dbOrder.kitchenTxHandoverCreated = true;
-                } else {
-                    if (!db.kitchenTx) db.kitchenTx = [];
-                    if (!db.kitchenStock) db.kitchenStock = [];
+            let handoverDone = Boolean(dbOrder.kitchenTxHandoverCreated);
+            if (nextStatus === 'done' && !handoverDone) {
+                handoverDone = true;
+                if (!skipAutoHandover) {
+                    const kdb = await window.dbReadSlice(['kitchenTx', 'kitchenStock']);
+                    if (!kdb.kitchenTx) kdb.kitchenTx = [];
+                    if (!kdb.kitchenStock) kdb.kitchenStock = [];
 
                     (dbOrder.items || []).forEach((item) => {
                         const itemName = item.name || item.nameAr || 'صنف غير معروف';
                         const qty = Number(item.qty) || 1;
 
                         const newTx = {
-                            id: 'OUT-' + Math.floor(Math.random() * 100000),
+                            id: 'OUT-' + Date.now() + '-' + Math.floor(Math.random() * 100000),
                             type: 'handover',
                             itemName: itemName,
                             qty: qty,
@@ -135,24 +121,43 @@ document.addEventListener('DOMContentLoaded', async () => {
                             date: new Date().toISOString(),
                             user: 'KDS (آلي)'
                         };
-                        db.kitchenTx.push(newTx);
+                        kdb.kitchenTx.push(newTx);
 
-                        const kIdx = db.kitchenStock.findIndex((k) => k.name === itemName);
+                        const kIdx = kdb.kitchenStock.findIndex((k) => k && k.name === itemName);
                         if (kIdx !== -1) {
-                            db.kitchenStock[kIdx].qty -= qty;
+                            kdb.kitchenStock[kIdx].qty = (Number(kdb.kitchenStock[kIdx].qty) || 0) - qty;
                         }
                     });
-
-                    dbOrder.kitchenTxHandoverCreated = true;
+                    await saveDB({ kitchenTx: kdb.kitchenTx, kitchenStock: kdb.kitchenStock });
                 }
             }
-            
-            await saveDB(db);
+
+            const patchPayload = {
+                orderId: dbOrder.orderId,
+                ...(dbOrder.uuid ? { uuid: dbOrder.uuid } : {}),
+                kitchenStatus: nextStatus,
+                kitchenTxHandoverCreated: handoverDone,
+                updatedAt: Date.now(),
+            };
+            if (typeof window.dbUpdateOrder === 'function') {
+                await window.dbUpdateOrder(patchPayload);
+                try { ipcRenderer.send('notify-db-changed'); } catch (_) {}
+            } else {
+                const fullSlice = await window.dbReadSlice(['orders']);
+                const target = (fullSlice.orders || []).find(o => String(o.orderId) === String(orderId));
+                if (target) {
+                    Object.assign(target, patchPayload);
+                    await saveDB({ orders: fullSlice.orders });
+                }
+            }
         }
         
         // Update local reference too
-        const localOrder = orders.find(o => o.orderId === orderId);
-        if(localOrder) localOrder.kitchenStatus = nextStatus;
+        const localOrder = orders.find(o => String(o.orderId) === String(orderId));
+        if (localOrder) {
+            localOrder.kitchenStatus = nextStatus;
+            if (nextStatus === 'done') localOrder.kitchenTxHandoverCreated = true;
+        }
         
         // تأجيل إعادة التحميل لمنع الشاشة السوداء
         requestAnimationFrame(() => {

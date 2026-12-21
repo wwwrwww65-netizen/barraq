@@ -263,6 +263,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         link.click();
     };
 
+    if (typeof window.registerPosDatabaseRefresh === 'function') {
+        window.registerPosDatabaseRefresh(() => loadData());
+    }
+
     // Load everything
     loadData();
 });

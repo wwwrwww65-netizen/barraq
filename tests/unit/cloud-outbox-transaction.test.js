@@ -20,7 +20,8 @@ describe('SQLite mutation/outbox atomicity contract', () => {
     expect(end).toBeGreaterThan(start);
     const implementation = mainSource.slice(start, end);
     expect(implementation).toMatch(/dbAPI\.runInTransaction\(\(\)\s*=>\s*\{/);
-    expect(implementation).toMatch(/const localResult = localWrite\(\);[\s\S]*?dbAPI\.enqueueSyncOperation\(queuedOperation, payload\);/);
+    expect(implementation).toMatch(/const localResult = localWrite\(\);[\s\S]*?dbAPI\.recordLocalLanOperation\(opId,\s*originDeviceId,\s*queuedOperation,\s*payload\);/);
+    expect(implementation).toMatch(/const localResult = localWrite\(\);[\s\S]*?dbAPI\.enqueueSyncOperation\(queuedOperation,\s*payload(?:,\s*opId)?\);/);
   });
 
   it('does not swallow transaction failures as successful local writes', () => {

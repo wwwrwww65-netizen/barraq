@@ -291,6 +291,7 @@ window.confirmKitchenReceiveOrder = async function(orderId) {
             db.kitchenStock[kIdx].qty = (Number(db.kitchenStock[kIdx].qty) || 0) + stdQty;
         } else {
             db.kitchenStock.push({
+                id: 'KST-' + (order.sku || (Date.now() + '-' + Math.floor(Math.random() * 9999))),
                 name: order.itemName,
                 sku: order.sku,
                 unit: order.unit || '',

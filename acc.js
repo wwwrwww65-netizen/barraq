@@ -1060,7 +1060,7 @@
                                         text: captionMsg,
                                         image: imgData,
                                         waHubIp: hubIp,
-                                        wa_mode: localStorage.getItem('wa_mode') || 'browser'
+                                        wa_mode: localStorage.getItem('wa_mode') || 'bot'
                                     });
                                     console.log('Sent expense voucher image to admin:', adminPhone);
                                 } finally {
@@ -1552,7 +1552,7 @@
                                             text: captionMsg,
                                             image: imgData,
                                             waHubIp: hubIp,
-                                            wa_mode: localStorage.getItem('wa_mode') || 'browser'
+                                            wa_mode: localStorage.getItem('wa_mode') || 'bot'
                                         });
                                         console.log('Sent edited expense voucher image to admin:', adminPhone);
                                     } finally {

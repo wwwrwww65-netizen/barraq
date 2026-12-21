@@ -344,10 +344,14 @@ class CloudClient {
     this.save(state);
     return { restaurantId: result.restaurantId, restaurantName: result.restaurantName, deviceLimit: result.deviceLimit, services: result.services };
   }
-  async enrollFirebaseHub(endpoint, deviceId) {
+  async enrollFirebaseHub(endpoint, deviceId, options = {}) {
     endpoint = normalizeEndpoint(endpoint);
     const prev = this.load();
-    const result = await this.request(endpoint, '/v1/devices/enroll-firebase-hub', 'POST', prev.accessToken || '', { deviceId, hubDeviceId: deviceId });
+    const reqBody = { deviceId, hubDeviceId: deviceId };
+    if (options && options.lanSharedKey && /^[0-9a-f]{64}$/i.test(String(options.lanSharedKey).trim())) {
+      reqBody.lanSharedKey = String(options.lanSharedKey).trim().toLowerCase();
+    }
+    const result = await this.request(endpoint, '/v1/devices/enroll-firebase-hub', 'POST', prev.accessToken || '', reqBody);
     const serverRevision = Number(result.revision) || 0;
     const localRevision = (prev.restaurantId === result.restaurantId && prev.revision > 0)
       ? prev.revision
@@ -364,6 +368,7 @@ class CloudClient {
       services: result.services,
       hubAuthSecret: result.hubAuthSecret || null,
       signedLicense: result.signedLicense || null,
+      lanSharedKey: result.lanSharedKey || '',
     };
   }
   async createDevicePairingCode(label, options = {}) {
@@ -396,6 +401,7 @@ class CloudClient {
       deviceLimit: result.deviceLimit,
       licenseGrant: result.licenseGrant,
       signedLicense: result.signedLicense || null,
+      lanSharedKey: result.lanSharedKey || '',
     };
   }
   async createEmployeeInvitation(employeeId) {
@@ -410,7 +416,18 @@ class CloudClient {
     const state = { endpoint, restaurantId: result.restaurantId, revision: 0, accessToken: result.accessToken };
     this.save(state);
     return { restaurantId: result.restaurantId, restaurantName: result.restaurantName, revision: state.revision,
-      deviceLimit: result.deviceLimit, licenseGrant: result.licenseGrant };
+      deviceLimit: result.deviceLimit, licenseGrant: result.licenseGrant, lanSharedKey: result.lanSharedKey || '' };
+  }
+  async fetchLanSharedKey() {
+    const s = this.load();
+    if (!s.endpoint || !s.accessToken) return null;
+    const data = await this.request(s.endpoint, '/v1/lan-key', 'GET', s.accessToken);
+    if (!data || !data.lanSharedKey) return null;
+    return {
+      lanSharedKey: String(data.lanSharedKey || '').trim().toLowerCase(),
+      hubDeviceId: String(data.hubDeviceId || '').trim(),
+      restaurantId: String(data.restaurantId || s.restaurantId || '').trim(),
+    };
   }
   watchChanges(onRevision, onUnauthorized) {
     let stopped = false; let activeRequest = null; let reconnectTimer = null; let heartbeatTimer = null; let retryMs = 1000;
@@ -533,13 +550,21 @@ class CloudClient {
     const data = await this.request(s.endpoint, '/v1/database', 'GET', s.accessToken, undefined, LONG_TRANSFER_TIMEOUT_MS);
     s.revision = data.revision; s.needsPull = false; this.save(s); return data;
   }
-  async mutate(operation, args, operationId, before) {
+  async mutate(operation, args, operationId, before, lanOrigin) {
     return this.enqueueMutation(async () => {
       const s = this.load(); if (!s.accessToken) throw new Error('هذا الجهاز غير مسجل في خدمة السحابة');
       const prevRevision = Number(s.revision) || 0;
       let data;
       try {
-        data = await this.request(s.endpoint, '/v1/operations', 'POST', s.accessToken, { baseRevision: prevRevision, operationId: operationId || crypto.randomUUID(), operation, args, before }, LONG_TRANSFER_TIMEOUT_MS);
+        const bodyPayload = {
+          baseRevision: prevRevision,
+          operationId: operationId || crypto.randomUUID(),
+          operation,
+          args,
+          before,
+          ...(lanOrigin && lanOrigin.deviceId && Number(lanOrigin.seq) > 0 ? { lanOrigin } : {}),
+        };
+        data = await this.request(s.endpoint, '/v1/operations', 'POST', s.accessToken, bodyPayload, LONG_TRANSFER_TIMEOUT_MS);
       } catch (e) {
         if (e.statusCode === 409 && e.details && Number.isInteger(e.details.revision)) {
           s.revision = Math.max(prevRevision, e.details.revision);

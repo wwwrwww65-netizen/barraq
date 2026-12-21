@@ -114,7 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const btnCancelExtraDevices = document.getElementById('btn-cancel-extra-devices');
         const btnConfirmExtraDevices = document.getElementById('btn-confirm-extra-devices');
         const inputExtraDevices = document.getElementById('input-extra-devices');
-        
+
         const elDev = document.getElementById('set-license-device-id');
         const elAppVersion = document.getElementById('set-license-app-version');
         const elSt = document.getElementById('set-license-status');
@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (elAppVersion && info && info.appVersion) elAppVersion.textContent = 'v' + info.appVersion;
                 if (elDev) elDev.textContent = info.deviceId || '—';
                 currentDeviceId = info.deviceId;
-                
+
                 if (elSt) {
                     elSt.textContent = info.statusLabel || info.status || '—';
                     if (info.status === 'active') {
@@ -182,7 +182,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         elGraceBanner.style.display = 'none';
                     }
                 }
-                
+
                 if (elAl) elAl.textContent = String(info.allowedClients ?? '—');
                 if (elStarts) elStarts.textContent = info.startsAtLabel || '—';
                 if (trialContainer) trialContainer.style.display = 'flex';
@@ -219,7 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ipcRenderer.on('license-killed', (_ev, data) => {
                 if (data && data.restored) refreshLicenseUi();
             });
-        } catch (_) {}
+        } catch (_) { }
 
         btnWebPortal?.addEventListener('click', async () => {
             if (!isCurrentUserOwnerOrAdmin()) return;
@@ -262,7 +262,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (modalExtraDevices) {
                 modalExtraDevices.classList.add('active');
                 modalExtraDevices.setAttribute('aria-hidden', 'false');
-                if(inputExtraDevices) inputExtraDevices.focus();
+                if (inputExtraDevices) inputExtraDevices.focus();
             }
         });
 
@@ -274,7 +274,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         btnCancelExtraDevices?.addEventListener('click', closeExtraDevicesModal);
-        
+
         modalExtraDevices?.addEventListener('click', (e) => {
             if (e.target === modalExtraDevices) closeExtraDevicesModal();
         });
@@ -331,7 +331,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let mode = 'auto';
         try {
             mode = localStorage.getItem('mc_perf_override') || 'auto';
-        } catch (_) {}
+        } catch (_) { }
         if (mode === 'weak') {
             perfStatus.textContent = 'الوضع الحالي: توفير طاقة (يدوي)';
         } else if (mode === 'strong') {
@@ -417,14 +417,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const saved = localStorage.getItem('restaurant_settings');
     if (saved) {
         const d = JSON.parse(saved);
-        if(d.name) inputName.value = d.name;
-        if(d.branch) inputBranch.value = d.branch;
-        if(d.tax) inputTax.value = d.tax;
-        if(d.taxRate !== undefined && d.taxRate !== '') inputTaxRate.value = d.taxRate;
-        if(d.phone) inputPhone.value = d.phone;
-        if(d.whatsapp) inputWhatsapp.value = d.whatsapp;
-        if(d.footer) inputFooter.value = d.footer;
-        if(d.logo) {
+        if (d.name) inputName.value = d.name;
+        if (d.branch) inputBranch.value = d.branch;
+        if (d.tax) inputTax.value = d.tax;
+        if (d.taxRate !== undefined && d.taxRate !== '') inputTaxRate.value = d.taxRate;
+        if (d.phone) inputPhone.value = d.phone;
+        if (d.whatsapp) inputWhatsapp.value = d.whatsapp;
+        if (d.footer) inputFooter.value = d.footer;
+        if (d.logo) {
             base64Logo = d.logo;
             previewLogo.src = base64Logo;
             previewLogo.style.display = 'block';
@@ -447,22 +447,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- Load Printers for Cashier ---
     const setCashierPrinter = document.getElementById('set-cashier-printer');
     const savedCashierPrinter = localStorage.getItem('cashier_printer') || '';
-    
+
     try {
         const { ipcRenderer } = require('electron');
         ipcRenderer.invoke('get-printers').then(printers => {
-            if(printers && printers.length > 0) {
+            if (printers && printers.length > 0) {
                 printers.forEach(p => {
                     const option = document.createElement('option');
                     option.value = p.name;
                     option.text = p.name;
                     option.style.color = '#000';
-                    if(p.name === savedCashierPrinter) option.selected = true;
+                    if (p.name === savedCashierPrinter) option.selected = true;
                     setCashierPrinter.appendChild(option);
                 });
             }
         }).catch(e => console.error(e));
-    } catch(e) {}
+    } catch (e) { }
 
     // --- Drag & Drop Image Logic ---
     ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
@@ -480,7 +480,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     dropZone.addEventListener('drop', handleDrop, false);
-    logoInput.addEventListener('change', function() { handleFiles(this.files); });
+    logoInput.addEventListener('change', function () { handleFiles(this.files); });
 
     function handleDrop(e) {
         const dt = e.dataTransfer;
@@ -491,7 +491,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function handleFiles(files) {
         if (!files || files.length === 0) return;
         const file = files[0];
-        
+
         if (!file.type.startsWith('image/')) {
             alert('الرجاء رفع صورة فقط');
             return;
@@ -499,7 +499,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const reader = new FileReader();
         reader.readAsDataURL(file);
-        reader.onloadend = function() {
+        reader.onloadend = function () {
             base64Logo = reader.result;
             previewLogo.src = base64Logo;
             previewLogo.style.display = 'block';
@@ -520,7 +520,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const pr = localStorage.getItem('restaurant_settings');
             prev = pr ? JSON.parse(pr) : {};
-        } catch (e) {}
+        } catch (e) { }
         const keepFloatRaw = parseFloat(inputAutoDropKeepAmount ? inputAutoDropKeepAmount.value : '0');
         const keepFloatClean = Number.isFinite(keepFloatRaw) && keepFloatRaw > 0
             ? Math.round(keepFloatRaw * 100) / 100
@@ -558,9 +558,9 @@ document.addEventListener('DOMContentLoaded', () => {
             alert('تم تطبيق إعدادات الهوية بنجاح على النظام الكلي (الكاشير والمطبخ والفواتير)!');
             btn.innerHTML = originalText;
             btn.style.pointerEvents = 'auto';
-            
+
             // Trigger global sync from script.js manually here for immediate visual update
-            if(typeof window.syncGlobalSettings === 'function') {
+            if (typeof window.syncGlobalSettings === 'function') {
                 window.syncGlobalSettings();
             }
 
@@ -571,13 +571,97 @@ document.addEventListener('DOMContentLoaded', () => {
     const resetBtn = document.getElementById('btn-reset-settings');
     if (resetBtn) {
         resetBtn.addEventListener('click', () => {
-            if(confirm('هل تريد استعادة شعار واسم "Mister Smart" ومسح بيانات المطعم الحالية؟')) {
+            if (confirm('هل تريد استعادة شعار واسم "Mister Smart" ومسح بيانات المطعم الحالية؟')) {
                 // مسح بيانات المطعم وإعادة الشعار الرسمي للبرنامج
                 localStorage.removeItem('restaurant_settings');
                 location.reload();
             }
         });
     }
+
+    // --- حالة المزامنة المحلية المشفّرة والمنسّق المؤقت (LAN Mesh) ---
+    (function initLanMeshSettingsCard() {
+        const lanBox = document.getElementById('lan-status-box');
+        const lanIcon = document.getElementById('lan-icon');
+        const lanTitle = document.getElementById('lan-mesh-title');
+        const lanSubtitle = document.getElementById('lan-status-text');
+        const lanPeersEl = document.getElementById('lan-mesh-peers');
+        const lanSyncBtn = document.getElementById('lan-sync-now-btn');
+        if (!lanTitle || !lanSubtitle) return;
+        let ipc;
+        try { ipc = require('electron').ipcRenderer; } catch (_) { return; }
+
+        const formatTime = (ts) => {
+            if (!ts) return '—';
+            try { return new Date(ts).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+            catch (_) { return '—'; }
+        };
+
+        const renderLanMesh = (snap) => {
+            if (!snap || typeof snap !== 'object') return;
+            const total = Math.max(1, Number(snap.totalDevices) || 1);
+            const isStandby = snap.ready && snap.hubOnline === false && total > 1;
+            if (!snap.ready) {
+                if (lanBox) { lanBox.style.background = 'rgba(148,163,184,.08)'; lanBox.style.borderColor = 'rgba(148,163,184,.28)'; }
+                if (lanIcon) { lanIcon.className = 'ph-fill ph-wifi-high'; lanIcon.style.color = '#94a3b8'; }
+                lanTitle.textContent = 'المزامنة المحلية قيد التهيئة';
+                lanSubtitle.textContent = snap.isHub
+                    ? 'جاري تجهيز مفتاح التشفير المحلي الخاص بالمطعم…'
+                    : 'في الباقة السحابية يصل مفتاح التشفير المحلي تلقائياً عند الاتصال، وفي الباقة المحلية فقط يُسلَّم عند ضم الجهاز للشبكة.';
+            } else if (isStandby) {
+                if (lanBox) { lanBox.style.background = 'rgba(56,189,248,.1)'; lanBox.style.borderColor = 'rgba(56,189,248,.42)'; }
+                if (lanIcon) { lanIcon.className = 'ph-fill ph-shield-check'; lanIcon.style.color = '#38bdf8'; }
+                lanTitle.textContent = snap.role === 'standby_leader'
+                    ? `منسّق محلي مؤقت نشط (${total} أجهزة — الرئيسي مغلق)`
+                    : `مزامنة محلية مؤقتة نشطة (${total} أجهزة — الرئيسي مغلق)`;
+                lanSubtitle.textContent = `الأجهزة الفرعية تتزامن فيما بينها بتشفير AES-256-GCM عبر (${snap.leaderHostname || 'المنسّق المؤقت'}) وستندمج الفواتير تلقائياً مع الرئيسي فور عودته.`;
+            } else {
+                if (lanBox) { lanBox.style.background = 'rgba(16,185,129,.1)'; lanBox.style.borderColor = 'rgba(16,185,129,.32)'; }
+                if (lanIcon) { lanIcon.className = 'ph-fill ph-broadcast'; lanIcon.style.color = 'var(--accent-green)'; }
+                lanTitle.textContent = total > 1
+                    ? `المزامنة المحلية المشفّرة نشطة (${total} أجهزة متصلة)`
+                    : 'المزامنة المحلية المشفّرة جاهزة (جهاز واحد متصل حالياً)';
+                const lastStr = snap.lastSyncAt ? ` · آخر مزامنة: ${formatTime(snap.lastSyncAt)}` : '';
+                lanSubtitle.textContent = `الفواتير والأصناف والمخزون والموظفون تتزامن محلياً بدون إنترنت (تشفير AES-256-GCM)${lastStr}`;
+            }
+
+            if (lanPeersEl) {
+                lanPeersEl.replaceChildren();
+                const peers = Array.isArray(snap.peers) ? snap.peers : [];
+                for (const p of peers) {
+                    const row = document.createElement('div');
+                    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:8px;background:rgba(148,163,184,.08);font-size:.76rem;';
+                    const left = document.createElement('span');
+                    const roleText = p.isHub ? 'الجهاز الرئيسي' : (p.role === 'standby_leader' ? 'منسّق مؤقت' : 'جهاز فرعي');
+                    left.textContent = `${roleText} — ${p.hostname || p.ip}`;
+                    const right = document.createElement('span');
+                    right.style.color = p.isHub ? '#10b981' : '#38bdf8';
+                    right.dir = 'ltr';
+                    right.textContent = `${p.ip} · متصل ✓`;
+                    row.append(left, right);
+                    lanPeersEl.appendChild(row);
+                }
+            }
+        };
+
+        if (lanSyncBtn) {
+            lanSyncBtn.addEventListener('click', async () => {
+                lanSyncBtn.disabled = true;
+                lanSyncBtn.textContent = 'جارٍ المزامنة…';
+                try {
+                    const res = await ipc.invoke('lan-mesh-sync-now');
+                    if (res && res.status) renderLanMesh(res.status);
+                } catch (_) {
+                } finally {
+                    lanSyncBtn.disabled = false;
+                    lanSyncBtn.textContent = 'مزامنة محلية';
+                }
+            });
+        }
+
+        ipc.on('lan-mesh-state-changed', (_ev, snap) => renderLanMesh(snap));
+        ipc.invoke('lan-mesh-status').then(renderLanMesh).catch(() => { });
+    })();
 
     // --- حالة المزامنة مع خادم المطعم (عنوان ثابت داخل التطبيق) ---
     const cloudSyncTitle = document.getElementById('cloud-sync-title');
@@ -608,7 +692,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!cloudSyncConflicts) return;
             cloudSyncConflicts.replaceChildren();
             let rows = [];
-            try { rows = await ipcRenderer.invoke('cloud-get-conflicts'); } catch (_) {}
+            try { rows = await ipcRenderer.invoke('cloud-get-conflicts'); } catch (_) { }
             for (const conflict of Array.isArray(rows) ? rows : []) {
                 const box = document.createElement('div');
                 box.style.cssText = 'border:1px solid rgba(251,191,36,.3);border-radius:9px;padding:10px;background:rgba(251,191,36,.06);';
@@ -853,7 +937,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw new Error(friendlyCloudRelinkError(result && result.error));
                 }
                 for (const [k, v] of Object.entries(result.localSettings || {})) {
-                    try { localStorage.setItem(k, String(v)); } catch (_) {}
+                    try { localStorage.setItem(k, String(v)); } catch (_) { }
                 }
                 const st = result.mergeStats || {};
                 if (cloudRelinkResult) {
@@ -920,7 +1004,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw new Error(friendlyCloudRelinkError(result && result.error));
                 }
                 for (const [k, v] of Object.entries(result.localSettings || {})) {
-                    try { localStorage.setItem(k, String(v)); } catch (_) {}
+                    try { localStorage.setItem(k, String(v)); } catch (_) { }
                 }
                 const st = result.mergeStats || {};
                 if (cloudRelinkResult) {
@@ -1091,8 +1175,8 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 alert(
                     res.message ||
-                        res.error ||
-                        'فشل الربط. تأكد من إضافة عنوان إعادة التوجيه في Google Cloud:\nhttp://127.0.0.1:45231/oauth2callback'
+                    res.error ||
+                    'فشل الربط. تأكد من إضافة عنوان إعادة التوجيه في Google Cloud:\nhttp://127.0.0.1:45231/oauth2callback'
                 );
                 updateDriveUI();
             }
@@ -1118,10 +1202,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (res.success) {
                 alert(
                     'تم رفع النسخة إلى Google Drive بنجاح.\nالحجم تقريباً: ' +
-                        res.sizeKB +
-                        ' KB\n(' +
-                        (res.mode === 'update' ? 'تحديث نفس الملف' : 'ملف جديد') +
-                        ')'
+                    res.sizeKB +
+                    ' KB\n(' +
+                    (res.mode === 'update' ? 'تحديث نفس الملف' : 'ملف جديد') +
+                    ')'
                 );
             } else {
                 alert('فشل الرفع: ' + (res.error || res.message || 'غير معروف'));
@@ -1153,7 +1237,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 Object.keys(ls).forEach((k) => {
                     try {
                         localStorage.setItem(k, ls[k]);
-                    } catch (e) {}
+                    } catch (e) { }
                 });
                 ipcRenderer.send('notify-db-changed');
                 await ModernDialog.alert('تمت الاستعادة بنجاح. سيتم الآن إعادة تحميل الشاشة.', 'نجاح');
@@ -1187,7 +1271,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (s.lastAutoError) t += ' — آخر خطأ: ' + s.lastAutoError;
                 gdAutoLast.textContent = t;
             }
-        } catch (e) {}
+        } catch (e) { }
     }
 
     async function saveDriveAuto(resetSchedule) {
@@ -1222,7 +1306,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ipcRenderer.on('google-drive-auto-backup', () => {
             loadDriveAutoUi();
         });
-    } catch (e) {}
+    } catch (e) { }
 
     loadDriveAutoUi();
 
@@ -1279,7 +1363,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (s.lastAutoError) t += ' — آخر خطأ: ' + s.lastAutoError;
                 localAutoLast.textContent = t;
             }
-        } catch (e) {}
+        } catch (e) { }
     }
 
     async function saveLocalBackupSettings(partial) {
@@ -1314,7 +1398,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!p) return;
                 const res = await ipcRenderer.invoke('local-disk-backup-open-folder', p);
                 if (!res.success && res.error) console.warn(res.error);
-            } catch (e) {}
+            } catch (e) { }
         });
     }
 
@@ -1366,10 +1450,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const { ipcRenderer } = require('electron');
                 const r = await ipcRenderer.invoke('local-disk-backup-pick-folder');
                 if (r.canceled || !r.folderPath) return;
-                
+
                 selectedRestoreFolder = r.folderPath;
                 restorePathEl.textContent = r.folderPath;
-                
+
                 // فحص محتوى المجلد وعرض المعلومات
                 const info = await ipcRenderer.invoke('restore-backup-get-info', r.folderPath);
                 if (info.success) {
@@ -1476,7 +1560,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ipcRenderer.on('local-disk-auto-backup', () => {
             refreshLocalBackupUi();
         });
-    } catch (e) {}
+    } catch (e) { }
 
     refreshLocalBackupUi();
 
@@ -1492,16 +1576,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Load WhatsApp Settings
     const waSettingsRaw = localStorage.getItem('wa_settings');
-    if(waSettingsRaw) {
+    if (waSettingsRaw) {
         const waOpts = JSON.parse(waSettingsRaw);
         // If admin exists in storage, always prefer it over the HTML default.
-        if(waOpts.admin) inputWaAdmin.value = waOpts.admin;
+        if (waOpts.admin) inputWaAdmin.value = waOpts.admin;
         if (inputWaHubIp && waOpts.hubIp) inputWaHubIp.value = waOpts.hubIp;
-        if(waOpts.loans !== undefined) inputWaLoans.checked = waOpts.loans;
-        if(waOpts.reports !== undefined) inputWaReports.checked = waOpts.reports;
+        if (waOpts.loans !== undefined) inputWaLoans.checked = waOpts.loans;
+        if (waOpts.reports !== undefined) inputWaReports.checked = waOpts.reports;
         const setExpenses = document.getElementById('set-wa-expenses');
-        if(setExpenses && waOpts.expenses !== undefined) setExpenses.checked = waOpts.expenses;
-        if(inputWaSafe && waOpts.safeTransfers !== undefined) inputWaSafe.checked = waOpts.safeTransfers;
+        if (setExpenses && waOpts.expenses !== undefined) setExpenses.checked = waOpts.expenses;
+        if (inputWaSafe && waOpts.safeTransfers !== undefined) inputWaSafe.checked = waOpts.safeTransfers;
 
         // Repair case: wa_settings exists but admin is empty, while the UI has a value (HTML default or user-filled).
         // Without this, the input may look filled but staff/accounting pages will still read an empty admin and skip sending.
@@ -1512,7 +1596,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 localStorage.setItem('wa_settings', JSON.stringify(waOpts));
                 console.warn('[WA][Settings] wa_settings.admin was empty -> repaired from UI value.');
             }
-        } catch (e) {}
+        } catch (e) { }
     } else {
         // Bootstrap wa_settings from currently visible UI values (including default admin value)
         const waBootstrap = {
@@ -1547,7 +1631,9 @@ document.addEventListener('DOMContentLoaded', () => {
             btnWaLink.innerHTML = '<i class="ph-bold ph-app-window" id="btn-wa-link-icon"></i> <span id="btn-wa-link-text">فتح نافذة واتساب</span>';
         }
 
-        window.setWaStatus = function(status) {
+        let _waStatusMode = '';
+        window.setWaStatus = function (status, remotePeer) {
+            _waStatusMode = status;
             if (status === 'connected') {
                 if (waAuthCdTimer) {
                     clearInterval(waAuthCdTimer);
@@ -1561,14 +1647,36 @@ document.addEventListener('DOMContentLoaded', () => {
                     waDot.style.background = '#10b981';
                     waDot.style.boxShadow = '0 0 5px #10b981';
                 }
-                if (waStatusTextBadge) waStatusTextBadge.textContent = 'متصل نشط';
+                if (waStatusTextBadge) waStatusTextBadge.textContent = 'متصل نشط (هذا الجهاز)';
                 if (waStatusText) {
-                    waStatusText.innerText = 'الواتساب متصل ويعمل بشكل سليم';
+                    waStatusText.innerText = 'الواتساب متصل على هذا الجهاز — ويرسل تلقائياً جميع إشعارات المطعم لكل الأجهزة المرتبطة';
                     waStatusText.style.color = '#10b981';
                 }
                 if (waQrContainer) waQrContainer.style.display = 'none';
                 resetWaLinkButton();
                 localStorage.setItem('wa_connected', 'true');
+            } else if (status === 'remote_connected' && remotePeer) {
+                if (waAuthCdTimer) {
+                    clearInterval(waAuthCdTimer);
+                    waAuthCdTimer = null;
+                }
+                const peerLabel = (remotePeer.hostname || remotePeer.ip || 'جهاز المطعم') + (remotePeer.ip ? ' · ' + remotePeer.ip : '');
+                if (waBadge) {
+                    waBadge.style.background = 'rgba(14,165,233,0.16)';
+                    waBadge.style.color = '#38bdf8';
+                }
+                if (waDot) {
+                    waDot.style.background = '#38bdf8';
+                    waDot.style.boxShadow = '0 0 6px #38bdf8';
+                }
+                if (waStatusTextBadge) waStatusTextBadge.textContent = 'مربوط تلقائياً عبر الشبكة';
+                if (waStatusText) {
+                    waStatusText.innerText = `متصل تلقائياً عبر جهاز المطعم (${peerLabel}) — أي عملية من هذا الجهاز ستُرسل بواتساب تلقائياً دون الحاجة لربط واتساب هنا.`;
+                    waStatusText.style.color = '#38bdf8';
+                }
+                if (waQrContainer) waQrContainer.style.display = 'none';
+                resetWaLinkButton();
+                localStorage.setItem('wa_connected', 'false');
             } else if (status === 'loading') {
                 if (waBadge) {
                     waBadge.style.background = 'rgba(245,158,11,0.15)';
@@ -1625,7 +1733,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // زر التحديث - يعيد الاتصال بدون مسح الجلسة
         const btnWaRefresh = document.getElementById('btn-wa-refresh');
-        if(btnWaRefresh) {
+        if (btnWaRefresh) {
             btnWaRefresh.addEventListener('click', () => {
                 setWaStatus('loading');
                 ipcRenderer.send('wa-refresh');
@@ -1635,9 +1743,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // زر إلغاء الربط - يمسح الجلسة ويقطع الاتصال نهائياً
         const btnWaDisconnect = document.getElementById('btn-wa-disconnect');
-        if(btnWaDisconnect) {
+        if (btnWaDisconnect) {
             btnWaDisconnect.addEventListener('click', () => {
-                if(!confirm('هل أنت متأكد من إلغاء ربط واتساب؟\nسيتم مسح جلسة الاتصال وستحتاج لمسح QR من جديد.')) return;
+                if (!confirm('هل أنت متأكد من إلغاء ربط واتساب؟\nسيتم مسح جلسة الاتصال وستحتاج لمسح QR من جديد.')) return;
                 ipcRenderer.send('wa-disconnect');
                 setWaStatus('disconnected');
                 localStorage.removeItem('wa_connected');
@@ -1672,7 +1780,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     } else {
                         waQrContainer.innerHTML = '<div style="padding:12px; border-radius:10px; background:rgba(37,211,102,0.08); border:1px solid rgba(37,211,102,0.3); color:#10b981; font-size:13px; font-weight:700;">اضغط زر «فتح نافذة واتساب» بالأسفل لمسح رمز QR مباشرة داخل نافذة واتساب.</div>';
                     }
-                } catch(_) {
+                } catch (_) {
                     waQrContainer.innerHTML = '<div style="padding:12px; border-radius:10px; background:rgba(37,211,102,0.08); border:1px solid rgba(37,211,102,0.3); color:#10b981; font-size:13px; font-weight:700;">اضغط زر «فتح نافذة واتساب» بالأسفل لمسح رمز QR مباشرة.</div>';
                 }
             }
@@ -1680,6 +1788,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
         ipcRenderer.on('wa-ready', () => {
             setWaStatus('connected');
+        });
+
+        ipcRenderer.on('wa-remote-ready', (_e, data) => {
+            const peer = data && (data.peer || (Array.isArray(data.peers) ? data.peers[0] : null));
+            if (peer) setWaStatus('remote_connected', peer);
+        });
+
+        ipcRenderer.on('lan-mesh-state-changed', (_e, snap) => {
+            if (_waStatusMode === 'connected' || localStorage.getItem('wa_connected') === 'true') return;
+            const waPeers = snap && Array.isArray(snap.waReadyPeers) ? snap.waReadyPeers : [];
+            if (waPeers.length > 0) {
+                setWaStatus('remote_connected', waPeers[0]);
+            } else if (_waStatusMode === 'remote_connected') {
+                setWaStatus('disconnected');
+            }
         });
 
         ipcRenderer.on('wa-authenticated', () => {
@@ -1710,19 +1833,19 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             const fillEl = document.getElementById('wa-cd-fill');
-            const txtEl  = document.getElementById('wa-cd-text');
+            const txtEl = document.getElementById('wa-cd-text');
             if (waAuthCdTimer) clearInterval(waAuthCdTimer);
             waAuthCdTimer = setInterval(() => {
                 secondsLeft--;
-                if(fillEl) fillEl.style.width = Math.max((secondsLeft / 35) * 100, 0) + '%';
-                if(txtEl) {
-                    if(secondsLeft > 0) {
+                if (fillEl) fillEl.style.width = Math.max((secondsLeft / 35) * 100, 0) + '%';
+                if (txtEl) {
+                    if (secondsLeft > 0) {
                         txtEl.innerHTML = `يُتوقع الاتصال خلال <strong style="color:#10b981; font-size:18px;">${secondsLeft}</strong> ثانية`;
                     } else {
                         txtEl.innerHTML = '<strong style="color:#10b981;">جاري التأكيد النهائي...</strong>';
                     }
                 }
-                if(secondsLeft <= 0) {
+                if (secondsLeft <= 0) {
                     clearInterval(waAuthCdTimer);
                     waAuthCdTimer = null;
                 }
@@ -1751,7 +1874,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-    } catch(e) {
+    } catch (e) {
         // If not running in Electron
         if (waStatusText) waStatusText.innerText = 'تقنية الواتساب تتطلب تشغيل النظام عبر التطبيق الفعلي (.exe)';
         if (waQrContainer) {
@@ -1774,6 +1897,60 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('wa_settings', JSON.stringify(waData));
     });
 
+    // Live-refresh shared restaurant_settings & wa_settings when updated from another device (without interrupting typing)
+    function applySyncedSettingsToForm(ev) {
+        if (form && document.activeElement && form.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+            return;
+        }
+        const keys = (ev && ev.detail && Array.isArray(ev.detail.keys)) ? ev.detail.keys : null;
+        if (!keys || keys.includes('restaurant_settings')) {
+            try {
+                const raw = localStorage.getItem('restaurant_settings');
+                if (raw) {
+                    const d = JSON.parse(raw);
+                    if (inputName && d.name !== undefined) inputName.value = d.name;
+                    if (inputBranch && d.branch !== undefined) inputBranch.value = d.branch;
+                    if (inputTax && d.tax !== undefined) inputTax.value = d.tax;
+                    if (inputTaxRate && d.taxRate !== undefined && d.taxRate !== '') inputTaxRate.value = d.taxRate;
+                    if (inputPhone && d.phone !== undefined) inputPhone.value = d.phone;
+                    if (inputWhatsapp && d.whatsapp !== undefined) inputWhatsapp.value = d.whatsapp;
+                    if (inputFooter && d.footer !== undefined) inputFooter.value = d.footer;
+                    if (d.logo && previewLogo) {
+                        base64Logo = d.logo;
+                        previewLogo.src = base64Logo;
+                        previewLogo.style.display = 'block';
+                    }
+                    if (selCurrencyPreset && d.currencyPreset) selCurrencyPreset.value = d.currencyPreset;
+                    if (inputCurrencySymbol && d.currencySymbol !== undefined) inputCurrencySymbol.value = d.currencySymbol;
+                    if (inputCurrencyLabel && d.currencyLabel !== undefined) inputCurrencyLabel.value = d.currencyLabel;
+                    if (chkAutoDropShift) chkAutoDropShift.checked = d.autoDropOnShiftClose === true;
+                    if (chkAutoDropDay) chkAutoDropDay.checked = d.autoDropOnDayClose === true;
+                    if (chkAutoDropKeepEnabled) chkAutoDropKeepEnabled.checked = d.autoDropKeepFloatEnabled === true;
+                    if (inputAutoDropKeepAmount && d.autoDropKeepFloat != null) inputAutoDropKeepAmount.value = d.autoDropKeepFloat || '';
+                    toggleCurrencyCustom();
+                    toggleAutoDropKeepWrap();
+                }
+            } catch (_) { }
+        }
+        if (!keys || keys.includes('wa_settings')) {
+            try {
+                const waRaw = localStorage.getItem('wa_settings');
+                if (waRaw) {
+                    const w = JSON.parse(waRaw);
+                    if (inputWaAdmin && w.admin !== undefined) inputWaAdmin.value = w.admin;
+                    if (inputWaHubIp && w.hubIp !== undefined) inputWaHubIp.value = w.hubIp;
+                    if (inputWaLoans && w.loans !== undefined) inputWaLoans.checked = w.loans;
+                    if (inputWaReports && w.reports !== undefined) inputWaReports.checked = w.reports;
+                    const setExpenses = document.getElementById('set-wa-expenses');
+                    if (setExpenses && w.expenses !== undefined) setExpenses.checked = w.expenses;
+                    if (inputWaSafe && w.safeTransfers !== undefined) inputWaSafe.checked = w.safeTransfers;
+                }
+            } catch (_) { }
+        }
+    }
+    window.addEventListener('mc-settings-updated', applySyncedSettingsToForm);
+    window.addEventListener('storage', applySyncedSettingsToForm);
+
     async function verifyOwnerActionPassword(rawPwd) {
         const pwd = String(rawPwd || '').trim();
         if (!pwd) return false;
@@ -1781,7 +1958,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const { ipcRenderer } = require('electron');
             const res = await ipcRenderer.invoke('auth-verify-owner-password', { password: pwd });
             if (res && res.hasOwnerAccount) return Boolean(res.ok);
-        } catch (_) {}
+        } catch (_) { }
         const legacy = (localStorage.getItem('admin_pwd') || '').trim();
         return Boolean(legacy && pwd === legacy);
     }
@@ -1918,26 +2095,26 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- تصفير العمليات الحسابية فقط (يبقي المنتجات والأصناف والإعدادات) ---
     (function initOpsReset() {
-        const btnOpen   = document.getElementById('btn-ops-reset-open');
-        const mConfirm  = document.getElementById('modal-ops-reset-confirm');
-        const mPwd      = document.getElementById('modal-ops-reset-password');
-        const inpPwd    = document.getElementById('ops-pwd-input');
-        const btnNo     = document.getElementById('btn-ops-confirm-no');
-        const btnYes    = document.getElementById('btn-ops-confirm-yes');
+        const btnOpen = document.getElementById('btn-ops-reset-open');
+        const mConfirm = document.getElementById('modal-ops-reset-confirm');
+        const mPwd = document.getElementById('modal-ops-reset-password');
+        const inpPwd = document.getElementById('ops-pwd-input');
+        const btnNo = document.getElementById('btn-ops-confirm-no');
+        const btnYes = document.getElementById('btn-ops-confirm-yes');
         const btnCancel = document.getElementById('btn-ops-pwd-cancel');
         const btnSubmit = document.getElementById('btn-ops-pwd-submit');
         if (!btnOpen || !mConfirm || !mPwd || !inpPwd) return;
 
-        function openM(el)  { el.setAttribute('aria-hidden','false'); window.openModalLayer(el); }
-        function closeM(el) { window.closeModalLayer(el); el.setAttribute('aria-hidden','true'); }
+        function openM(el) { el.setAttribute('aria-hidden', 'false'); window.openModalLayer(el); }
+        function closeM(el) { window.closeModalLayer(el); el.setAttribute('aria-hidden', 'true'); }
 
         btnOpen.addEventListener('click', () => openM(mConfirm));
-        if (btnNo)    btnNo.addEventListener('click',    () => closeM(mConfirm));
-        if (btnYes)   btnYes.addEventListener('click',   () => { closeM(mConfirm); inpPwd.value = ''; openM(mPwd); setTimeout(() => inpPwd.focus(), 80); });
+        if (btnNo) btnNo.addEventListener('click', () => closeM(mConfirm));
+        if (btnYes) btnYes.addEventListener('click', () => { closeM(mConfirm); inpPwd.value = ''; openM(mPwd); setTimeout(() => inpPwd.focus(), 80); });
         if (btnCancel) btnCancel.addEventListener('click', () => { closeM(mPwd); inpPwd.value = ''; });
 
         mConfirm.addEventListener('click', (e) => { if (e.target === mConfirm) closeM(mConfirm); });
-        mPwd.addEventListener('click',     (e) => { if (e.target === mPwd)     closeM(mPwd); });
+        mPwd.addEventListener('click', (e) => { if (e.target === mPwd) closeM(mPwd); });
         inpPwd.addEventListener('keydown', (e) => { if (e.key === 'Enter') btnSubmit.click(); });
 
         if (btnSubmit) {
@@ -1961,30 +2138,30 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     // احتفظ بالبيانات الثابتة (المنتجات، الأصناف، المخزون، الموردين، الموظفين، إلخ)
                     const preserved = {
-                        products:         currentDb.products         || [],
-                        categories:       currentDb.categories       || [],
-                        inventory:        currentDb.inventory        || [],
-                        suppliers:        currentDb.suppliers        || [],
-                        employees:        currentDb.employees        || [],
-                        penaltyRules:     currentDb.penaltyRules     || [],
-                        chartOfAccounts:  currentDb.chartOfAccounts  || [],
-                        customers:        currentDb.customers        || [],
+                        products: currentDb.products || [],
+                        categories: currentDb.categories || [],
+                        inventory: currentDb.inventory || [],
+                        suppliers: currentDb.suppliers || [],
+                        employees: currentDb.employees || [],
+                        penaltyRules: currentDb.penaltyRules || [],
+                        chartOfAccounts: currentDb.chartOfAccounts || [],
+                        customers: currentDb.customers || [],
                         inventoryAlertState: currentDb.inventoryAlertState || {},
                     };
 
                     // قاعدة بيانات جديدة: احتفظ بالثوابت وصفّر العمليات
                     const newDb = {
                         ...preserved,
-                        orders:              [],
-                        purchases:           [],
-                        returns:             [],
-                        expenses:            [],
-                        bankTransfers:       [],
-                        hrExpenses:          [],
-                        otherIncome:         [],
-                        inventoryTx:         [],
-                        journalEntries:      [],
-                        attendance:          [],
+                        orders: [],
+                        purchases: [],
+                        returns: [],
+                        expenses: [],
+                        bankTransfers: [],
+                        hrExpenses: [],
+                        otherIncome: [],
+                        inventoryTx: [],
+                        journalEntries: [],
+                        attendance: [],
                         systemNotifications: [],
                     };
 
@@ -2001,7 +2178,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         'last_sale_no', 'last_purchase_no', 'last_expense_no',
                         'last_return_no', 'last_order_no',
                     ];
-                    keysToRemove.forEach(k => { try { localStorage.removeItem(k); } catch(e){} });
+                    keysToRemove.forEach(k => { try { localStorage.removeItem(k); } catch (e) { } });
 
                     closeM(mPwd);
                     alert('✅ تم تصفير جميع العمليات الحسابية بنجاح!\n\nالأصناف والمنتجات والإعدادات ظلت كما هي.\nسيتم إعادة تحميل الصفحة الآن.');
@@ -2037,7 +2214,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 pages.forEach(p => {
                     p.classList.remove('active');
                 });
-                
+
                 const targetPage = document.getElementById(targetId);
                 if (targetPage) {
                     targetPage.classList.add('active');
@@ -2065,19 +2242,19 @@ document.addEventListener('DOMContentLoaded', () => {
                                 const d = JSON.parse(saved);
                                 restaurantName = d.name || 'غير محدد';
                             }
-                        } catch (e) {}
-                        
+                        } catch (e) { }
+
                         const message = `السلام عليكم، أحتاج دعم فني لنظام مستر سمارت.\nاسم المطعم: ${restaurantName}`;
                         const encodedMessage = encodeURIComponent(message);
-                        
+
                         // Use direct web.whatsapp.com URL so the native window handles it smoothly without wa.me redirects
                         const waWebUrl = `https://web.whatsapp.com/send?phone=967780898998&text=${encodedMessage}`;
                         waSupportLink.href = `https://wa.me/967780898998?text=${encodedMessage}`;
-                        
+
                         // Add click event for "Direct" experience in the internal window
                         waSupportLink.onclick = (e) => {
                             e.preventDefault();
-                            
+
                             try {
                                 const { ipcRenderer } = require('electron');
                                 // Just show the window and let the URL pre-fill the text.
@@ -2094,10 +2271,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (emailSupportLink) {
                         emailSupportLink.onclick = (e) => {
                             e.preventDefault();
-                            
+
                             // Use Gmail web composer URL instead of mailto to force opening in browser
                             const gmailUrl = 'https://mail.google.com/mail/?view=cm&fs=1&to=info@basmasoft.com';
-                            
+
                             try {
                                 const { shell } = require('electron');
                                 shell.openExternal(gmailUrl);
@@ -2121,7 +2298,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     targetTabBtn.click();
                 }
             }
-        } catch (_) {}
+        } catch (_) { }
     }
 
     // --- بطاقة المساعدة في جلب ونسخ قاعدة البيانات من النظام السابق (الإغلاق + زر واتساب) ---
@@ -2132,13 +2309,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (localStorage.getItem('hide_backup_migration_help') === '1') {
                 backupMigrationHelpCard.style.display = 'none';
             }
-        } catch (_) {}
+        } catch (_) { }
 
         if (btnCloseBackupHelp) {
             btnCloseBackupHelp.addEventListener('click', () => {
                 try {
                     localStorage.setItem('hide_backup_migration_help', '1');
-                } catch (_) {}
+                } catch (_) { }
                 backupMigrationHelpCard.style.display = 'none';
             });
         }
@@ -2154,7 +2331,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const parsed = JSON.parse(savedSettings);
                     restaurantName = (parsed.name || '').trim();
                 }
-            } catch (_) {}
+            } catch (_) { }
 
             const baseMsg = 'السلام عليكم فريق خدمة العملاء، أرغب في المساعدة لجلب ونسخ قاعدة بيانات مطعمي من النظام السابق إلى نظامكم.';
             const fullMsg = restaurantName ? `${baseMsg}\nاسم المطعم: ${restaurantName}` : baseMsg;
@@ -2174,7 +2351,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const btnExport = document.getElementById('btn-export-products');
         const btnImport = document.getElementById('btn-import-products');
         const fileInput = document.getElementById('input-import-products-file');
-        const statusEl  = document.getElementById('products-transfer-status');
+        const statusEl = document.getElementById('products-transfer-status');
         if (!btnExport || !btnImport || !fileInput) return;
 
         function setStatus(msg, isError) {
@@ -2218,9 +2395,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 try {
                     const { ipcRenderer } = require('electron');
                     const dbProds = await ipcRenderer.invoke('db-get-products');
-                    const dbCats  = await ipcRenderer.invoke('db-get-categories');
+                    const dbCats = await ipcRenderer.invoke('db-get-categories');
                     if (Array.isArray(dbProds)) products = dbProds;
-                    if (Array.isArray(dbCats))  categories = dbCats;
+                    if (Array.isArray(dbCats)) categories = dbCats;
                 } catch (_) {
                     if (typeof window.dbRead === 'function') {
                         const fullDb = await window.dbRead();
@@ -2233,13 +2410,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     try {
                         const lsProds = JSON.parse(localStorage.getItem('pos_products') || '[]');
                         if (Array.isArray(lsProds)) products = lsProds;
-                    } catch (_) {}
+                    } catch (_) { }
                 }
                 if (categories.length === 0) {
                     try {
                         const lsCats = JSON.parse(localStorage.getItem('pos_categories') || '[]');
                         if (Array.isArray(lsCats)) categories = lsCats;
-                    } catch (_) {}
+                    } catch (_) { }
                 }
 
                 if (products.length === 0 && categories.length === 0) {
@@ -2326,7 +2503,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (typeof window.dbRead === 'function' && typeof window.dbWrite === 'function') {
                         const currentDb = (await window.dbRead()) || {};
                         finalCategories = mergeById(currentDb.categories, incomingCategories, 'CAT');
-                        finalProducts   = mergeById(currentDb.products, incomingProducts, 'ITM');
+                        finalProducts = mergeById(currentDb.products, incomingProducts, 'ITM');
                         const updatedDb = Object.assign({}, currentDb, {
                             categories: finalCategories,
                             products: finalProducts
@@ -2349,7 +2526,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         try {
                             localStorage.setItem('pos_categories', JSON.stringify(finalCategories));
                             localStorage.setItem('pos_products', JSON.stringify(finalProducts));
-                        } catch (_) {}
+                        } catch (_) { }
 
                         const msg = `✅ تم استيراد ${incomingProducts.length} منتج و ${incomingCategories.length} فئة بنجاح!`;
                         setStatus(msg, false);

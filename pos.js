@@ -170,35 +170,38 @@ document.addEventListener('DOMContentLoaded', async () => {
     let catData = _db.categories || JSON.parse(localStorage.getItem('pos_categories') || '[]');
 
     // Render dynamic delivery companies in POS payment modal (Pills UI)
-    if (document.getElementById('dynamic-delivery-companies-pills')) {
-        let companies = _db.deliveryCompanies || [];
-        const activeCompanies = companies.filter(c => c.isActive !== false);
+    function renderDeliveryCompaniesPills(companiesList) {
+        const pillsHost = document.getElementById('dynamic-delivery-companies-pills');
+        if (!pillsHost) return;
+        const prevSelectedRadio = pillsHost.querySelector('input[name="delivery_comp_select"]:checked');
+        const prevSelectedVal = prevSelectedRadio ? prevSelectedRadio.value : '';
+        const companies = Array.isArray(companiesList) ? companiesList : [];
+        const activeCompanies = companies.filter(c => c && c.isActive !== false);
 
         const deliveryPayRadio = document.querySelector('input[name="pay_method"][value="توصيل"]');
         const deliveryPayLabel = deliveryPayRadio ? deliveryPayRadio.closest('.payment-method') : null;
 
         if (activeCompanies.length === 0) {
-            // Hide the delivery payment option completely
-            if (deliveryPayLabel) {
-                deliveryPayLabel.style.display = 'none';
-            }
+            if (deliveryPayLabel) deliveryPayLabel.style.display = 'none';
+            pillsHost.innerHTML = '';
         } else {
-            // Ensure it's visible
-            if (deliveryPayLabel) {
-                deliveryPayLabel.style.display = '';
-            }
-
+            if (deliveryPayLabel) deliveryPayLabel.style.display = '';
+            const hasPrev = prevSelectedVal && activeCompanies.some((c) => c.name === prevSelectedVal);
             let html = '';
             activeCompanies.forEach((c, index) => {
-                const isSelected = index === 0 ? 'selected' : '';
+                const isSel = hasPrev ? (c.name === prevSelectedVal) : (index === 0);
                 html += `
-                <label class="delivery-pill ${isSelected}" style="display: inline-flex; align-items: center; justify-content: center; padding: 8px 15px; border: 1px solid #8b5cf6; border-radius: 20px; cursor: pointer; background: ${index === 0 ? '#8b5cf6' : 'transparent'}; color: ${index === 0 ? '#ffffff' : '#8b5cf6'} !important; font-size: 13px; font-weight: 700; transition: all 0.2s;">
-                    <input type="radio" name="delivery_comp_select" value="${c.name}" ${index === 0 ? 'checked' : ''} style="display:none;">
+                <label class="delivery-pill ${isSel ? 'selected' : ''}" style="display: inline-flex; align-items: center; justify-content: center; padding: 8px 15px; border: 1px solid #8b5cf6; border-radius: 20px; cursor: pointer; background: ${isSel ? '#8b5cf6' : 'transparent'}; color: ${isSel ? '#ffffff' : '#8b5cf6'} !important; font-size: 13px; font-weight: 700; transition: all 0.2s;">
+                    <input type="radio" name="delivery_comp_select" value="${c.name}" ${isSel ? 'checked' : ''} style="display:none;">
                     ${c.name}
                 </label>`;
             });
-            document.getElementById('dynamic-delivery-companies-pills').innerHTML = html;
+            pillsHost.innerHTML = html;
         }
+    }
+
+    if (document.getElementById('dynamic-delivery-companies-pills')) {
+        renderDeliveryCompaniesPills(_db.deliveryCompanies || []);
 
         // Add click events for pills via event delegation
         document.getElementById('dynamic-delivery-companies-pills').addEventListener('click', (e) => {
@@ -772,7 +775,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const [freshPromotions, freshDb] = await Promise.all([
                 ipcRenderer.invoke('db-get-promotions'),
-                window.dbReadSlice(['products'])
+                window.dbReadSlice(['products']),
+                refreshLiveNextOrderId()
             ]);
             if (Array.isArray(freshPromotions)) posPromotions = freshPromotions;
             if (freshDb && Array.isArray(freshDb.products)) {
@@ -1985,16 +1989,48 @@ document.addEventListener('DOMContentLoaded', async () => {
     populateTablesDropdown();
 
 
+    async function refreshLiveNextOrderId() {
+        if (isEditingOrder) return;
+        if (btnConfirmPay && btnConfirmPay.disabled) return;
+        try {
+            const freshOrderId = await generateOrderId();
+            if (freshOrderId && freshOrderId !== orderId) {
+                orderId = freshOrderId;
+                const dispEl = document.getElementById('display-order-id');
+                if (dispEl) {
+                    dispEl.innerText = orderId;
+                    dispEl.style.transition = 'color 0.25s ease, transform 0.25s ease';
+                    dispEl.style.color = '#10b981';
+                    dispEl.style.transform = 'scale(1.06)';
+                    setTimeout(() => {
+                        dispEl.style.color = '';
+                        dispEl.style.transform = '';
+                    }, 450);
+                }
+                const rOrderIdEl = document.getElementById('r-order-id');
+                if (rOrderIdEl) rOrderIdEl.innerText = orderId;
+                const kOrderIdEl = document.getElementById('k-order-id');
+                if (kOrderIdEl) kOrderIdEl.innerText = orderId;
+            }
+        } catch (e) {
+            console.warn('[POS] Live orderId refresh skipped:', e && e.message);
+        }
+    }
+
     async function reloadPosCatalogFromNetwork() {
         const prevCatBtn = document.querySelector('.category-btn.active');
         const prevCategory = prevCatBtn ? prevCatBtn.dataset.category : 'الكل';
 
         const [d, freshPromotions] = await Promise.all([
             window.dbReadSlice(['categories', 'products', 'deliveryCompanies']),
-            ipcRenderer.invoke('db-get-promotions').catch(() => null)
+            ipcRenderer.invoke('db-get-promotions').catch(() => null),
+            refreshLiveNextOrderId()
         ]);
         if (Array.isArray(freshPromotions)) {
             posPromotions = freshPromotions;
+        }
+        if (d && Array.isArray(d.deliveryCompanies)) {
+            renderDeliveryCompaniesPills(d.deliveryCompanies);
         }
         catData = d.categories || JSON.parse(localStorage.getItem('pos_categories') || '[]');
         prodData = d.products || JSON.parse(localStorage.getItem('pos_products') || '[]');
@@ -2033,6 +2069,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (typeof window.registerPosDatabaseRefresh === 'function') {
         window.registerPosDatabaseRefresh(() => reloadPosCatalogFromNetwork());
     }
+
+    // تحديث الطاولات المفتوحة والمخصصة والضريبة لحظياً عند وصول تحديث من الشبكة المحلية أو السحابة
+    const handleLivePosSettingsSync = (ev) => {
+        const keys = (ev && ev.detail && Array.isArray(ev.detail.keys)) ? ev.detail.keys : null;
+        if (!keys || keys.includes('pos_tables_status') || keys.includes('pos_custom_tables')) {
+            try {
+                populateTablesDropdown();
+                if (typeof renderStatusTables === 'function') renderStatusTables();
+                if (typeof renderManageTables === 'function') renderManageTables();
+            } catch (_) {}
+        }
+        if (!keys || keys.includes('restaurant_settings')) {
+            try { if (typeof updateTotals === 'function') updateTotals(); } catch (_) {}
+        }
+    };
+    window.addEventListener('mc-settings-updated', handleLivePosSettingsSync);
+    window.addEventListener('storage', handleLivePosSettingsSync);
 
     // ── 2027 POS UX Helpers: Clear Search, Shortcut (/), Live Clock, Quick Tables, Clear Cart, Quick Cash ──
     (function initPos2027UxHelpers() {
