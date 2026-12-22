@@ -957,6 +957,7 @@ function allowWaRelaySource(ip) {
   if (a === 10) return true;
   if (a === 192 && b === 168) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 169 && b === 254) return true;
   return false;
 }
 
@@ -1271,6 +1272,8 @@ function setupHTTPServer() {
 const joinedMulticastInterfaces = new Set();
 let joinRadarScanInFlight = null;
 let joinRadarLastAt = 0;
+let joinRadarGeneration = 0;
+let joinRadarPendingForce = null;
 
 function joinMulticastOnAllInterfaces(udpSocket) {
   if (!udpSocket) return;
@@ -1324,13 +1327,141 @@ function sendUdpMultiTarget(payloadOrBuffer, extraUnicastIps = [], targetPort = 
   }
 }
 
-async function scanLanForJoinableHubs(clientDeviceId, clientHostname = '') {
+async function pingJoinableHubIp(rawIp, clientDeviceId, clientHostname = '', opts = {}) {
+  const ip = normalizeLanIp(rawIp);
   const cid = String(clientDeviceId || licenseManager.getDeviceId() || '').trim();
-  if (!cid) return;
-  if (joinRadarScanInFlight) return joinRadarScanInFlight;
-  if (Date.now() - joinRadarLastAt < 4000) return;
+  if (!ip || !isPrivateIpv4(ip)) return { ok: false, reason: 'invalid_private_ip' };
+  if (!cid) return { ok: false, reason: 'missing_device_id' };
+  const ownIps = new Set(getLocalIpv4Interfaces().map((i) => i.address));
+  if (ownIps.has(ip)) return { ok: false, reason: 'self' };
+
+  const probe = await probeHostHttp(ip, HTTP_PORT, Number(opts.probeTimeoutMs) || 1500);
+  if (!probe || !probe.ok || !probe.data) {
+    return { ok: false, reason: (probe && probe.error) || 'unreachable' };
+  }
+  const info = probe.data;
+  if (info.instanceId && String(info.instanceId) === String(myInstanceId)) {
+    return { ok: false, reason: 'self' };
+  }
+  if (info.app && info.app !== 'mister-smart') {
+    return { ok: false, reason: 'not_mister_smart' };
+  }
+  if (info.isHub === false) {
+    return { ok: false, reason: 'not_hub', hostname: info.hostname || ip };
+  }
+
+  const body = Buffer.from(JSON.stringify({
+    deviceId: cid,
+    hostname: String(clientHostname || os.hostname() || 'POS').slice(0, 120),
+  }));
+  const pingTimeout = Number(opts.pingTimeoutMs) || 3500;
+  const decision = await new Promise((resolve) => {
+    let settled = false;
+    let req = null;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hardTimer);
+      resolve(val);
+    };
+    const hardTimer = setTimeout(() => {
+      try { if (req) req.destroy(); } catch (_) {}
+      finish(null);
+    }, pingTimeout);
+    if (hardTimer.unref) hardTimer.unref();
+    try {
+      req = http.request({
+        hostname: ip,
+        port: HTTP_PORT,
+        path: '/device-join/ping',
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': body.length },
+        timeout: pingTimeout,
+        agent: false,
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            finish({ statusCode: res.statusCode, ...parsed });
+          } catch (_) {
+            finish({ statusCode: res.statusCode });
+          }
+        });
+      });
+      req.on('timeout', () => { req.destroy(); finish(null); });
+      req.on('error', () => finish(null));
+      req.end(body);
+    } catch (_) {
+      finish(null);
+    }
+  });
+
+  if (!decision) return { ok: false, reason: 'unreachable' };
+  const silent = Boolean(opts && opts.silent);
+  if (decision.rejected) {
+    if (!silent) {
+      BrowserWindow.getAllWindows().forEach((win) => {
+        if (!win.isDestroyed()) {
+          win.webContents.send('license-peer-rejected', {
+            hubDeviceId: decision.hubDeviceId,
+            clientDeviceId: cid,
+            allowedClients: decision.allowedClients,
+            reason: decision.reason,
+          });
+        }
+      });
+    }
+    return {
+      ok: false,
+      rejected: true,
+      reason: decision.reason || 'max_clients',
+      allowedClients: Number(decision.allowedClients) || 0,
+    };
+  }
+  if (decision.accepted === true && decision.hubDeviceId) {
+    const expectedHubId = licenseManager.cache.hubDeviceId || '';
+    if (expectedHubId && String(decision.hubDeviceId) === expectedHubId) {
+      rememberDiscoveredHubIp(ip);
+    }
+    const peerObj = {
+      ip,
+      hostname: decision.hostname || info.hostname || ip,
+      restaurantName: String(decision.restaurantName || '').trim(),
+      hasData: true,
+      hubDeviceId: String(decision.hubDeviceId),
+      accepted: true,
+      allowedClients: Number(decision.allowedClients) || 0,
+    };
+    if (!silent) {
+      BrowserWindow.getAllWindows().forEach((win) => {
+        if (!win.isDestroyed()) {
+          win.webContents.send('peer-discovered', peerObj);
+        }
+      });
+    }
+    return { ok: true, peer: peerObj };
+  }
+  return { ok: false, reason: decision.error || 'not_joinable_hub' };
+}
+
+async function scanLanForJoinableHubs(clientDeviceId, clientHostname = '', opts = {}) {
+  const cid = String(clientDeviceId || licenseManager.getDeviceId() || '').trim();
+  if (!cid) return { found: 0 };
+  if (joinRadarScanInFlight) {
+    if (opts && opts.force) {
+      joinRadarGeneration++;
+      joinRadarPendingForce = { cid, clientHostname };
+    }
+    return joinRadarScanInFlight;
+  }
+  if (!opts.force && Date.now() - joinRadarLastAt < 3500) return { found: 0, skipped: true };
   joinRadarLastAt = Date.now();
+  const gen = joinRadarGeneration;
   joinRadarScanInFlight = (async () => {
+    let foundHubs = 0;
+    const scanStartedAt = Date.now();
     try {
       const ifaces = getLocalIpv4Interfaces();
       const ownIps = new Set(ifaces.map((i) => i.address));
@@ -1342,74 +1473,33 @@ async function scanLanForJoinableHubs(clientDeviceId, clientHostname = '') {
         rememberedIps: [lastDiscoveredHubIp, lan.hubIp].filter(Boolean),
         manualIps: lan.manualPeerIps || [],
         arpIps,
-        maxCandidates: 300,
+        maxCandidates: 260,
       });
-      await runBoundedPool(candidates, 32, async (ip) => {
-        const probe = await probeHostHttp(ip, HTTP_PORT, 420);
-        if (!probe || !probe.ok || !probe.data) return;
-        const info = probe.data;
-        if (info.instanceId && String(info.instanceId) === String(myInstanceId)) return;
-        if (info.app && info.app !== 'mister-smart') return;
-        if (info.isHub === false) return;
-        const body = Buffer.from(JSON.stringify({
-          deviceId: cid,
-          hostname: String(clientHostname || os.hostname() || 'POS').slice(0, 120),
-        }));
-        const decision = await new Promise((resolve) => {
-          const req = http.request({
-            hostname: ip,
-            port: HTTP_PORT,
-            path: '/device-join/ping',
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'content-length': body.length },
-            timeout: 2500,
-            agent: false,
-          }, (res) => {
-            const chunks = [];
-            res.on('data', (c) => chunks.push(c));
-            res.on('end', () => {
-              try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
-              catch (_) { resolve(null); }
-            });
+      await runBoundedPool(
+        candidates,
+        16,
+        async (ip) => {
+          if (gen !== joinRadarGeneration) return;
+          const res = await pingJoinableHubIp(ip, cid, clientHostname, {
+            probeTimeoutMs: 1400,
+            pingTimeoutMs: 3000,
           });
-          req.on('timeout', () => { req.destroy(); resolve(null); });
-          req.on('error', () => resolve(null));
-          req.end(body);
-        });
-        if (!decision) return;
-        if (decision.rejected) {
-          BrowserWindow.getAllWindows().forEach((win) => {
-            if (!win.isDestroyed()) {
-              win.webContents.send('license-peer-rejected', {
-                hubDeviceId: decision.hubDeviceId,
-                clientDeviceId: cid,
-                allowedClients: decision.allowedClients,
-                reason: decision.reason,
-              });
-            }
-          });
-        } else if (decision.accepted === true && decision.hubDeviceId) {
-          const expectedHubId = licenseManager.cache.hubDeviceId || '';
-          if (expectedHubId && String(decision.hubDeviceId) === expectedHubId) {
-            rememberDiscoveredHubIp(ip);
-          }
-          BrowserWindow.getAllWindows().forEach((win) => {
-            if (!win.isDestroyed()) {
-              win.webContents.send('peer-discovered', {
-                ip,
-                hostname: decision.hostname || info.hostname || ip,
-                hasData: true,
-                hubDeviceId: String(decision.hubDeviceId),
-                accepted: true,
-                allowedClients: Number(decision.allowedClients) || 0,
-              });
-            }
-          });
-        }
-      });
+          if (res && res.ok) foundHubs++;
+        },
+        () => gen !== joinRadarGeneration || (foundHubs > 0 && (Date.now() - scanStartedAt > 1800)) || (Date.now() - scanStartedAt > 14000)
+      );
+      return { found: foundHubs };
     } catch (_) {
+      return { found: foundHubs };
     } finally {
       joinRadarScanInFlight = null;
+      if (joinRadarPendingForce) {
+        const next = joinRadarPendingForce;
+        joinRadarPendingForce = null;
+        setImmediate(() => {
+          scanLanForJoinableHubs(next.cid, next.clientHostname, { force: true }).catch(() => {});
+        });
+      }
     }
   })();
   return joinRadarScanInFlight;
@@ -1503,14 +1593,17 @@ function setupNetworkSync() {
         }
         // A peer announced it has data — tell renderer (sync wizard)
         BrowserWindow.getAllWindows().forEach(win => {
-          win.webContents.send('peer-discovered', {
-            ip: rinfo.address,
-            hostname: data.hostname || rinfo.address,
-            hasData: data.hasData,
-            hubDeviceId: data.accepted === true ? String(data.hubDeviceId || '') : '',
-            accepted: data.accepted === true,
-            allowedClients: Number(data.allowedClients) || 0,
-          });
+          if (!win.isDestroyed()) {
+            win.webContents.send('peer-discovered', {
+              ip: rinfo.address,
+              hostname: data.hostname || rinfo.address,
+              restaurantName: String(data.restaurantName || '').trim(),
+              hasData: data.hasData,
+              hubDeviceId: data.accepted === true ? String(data.hubDeviceId || '') : '',
+              accepted: data.accepted === true,
+              allowedClients: Number(data.allowedClients) || 0,
+            });
+          }
         });
 
       } else if (data.type === 'db_sync_request') {
@@ -1685,7 +1778,7 @@ function setupNetworkSync() {
         syncRendererSettingToCloud(data);
       }
       if (data.type === 'peer_ping') {
-        scanLanForJoinableHubs(data.deviceId, data.hostname).catch(() => {});
+        scanLanForJoinableHubs(data.deviceId, data.hostname, { force: Boolean(data.force) }).catch(() => {});
       }
       if (!server) return;
       data.instanceId = myInstanceId;
@@ -2782,6 +2875,22 @@ ipcMain.handle('cloud-join-employee', async (event, data) => {
   } catch (e) {
     if (e.message === 'database_import_failed' || e.message === 'invalid_restaurant_license' || e.message === 'restaurant_trial_expired') getCloudClient().clearLink();
     return { success: false, error: e.message || 'join_failed', statusCode: e.statusCode || 0 };
+  }
+});
+
+ipcMain.handle('lan-join-probe-ip', async (event, arg) => {
+  if (!isTrustedMainWindow(event)) return { ok: false, reason: 'forbidden' };
+  try {
+    const rawIp = (arg && typeof arg === 'object') ? arg.ip : arg;
+    const silent = Boolean(arg && typeof arg === 'object' && arg.silent);
+    return await pingJoinableHubIp(
+      rawIp,
+      licenseManager.getDeviceId(),
+      os.hostname() || 'POS',
+      { probeTimeoutMs: 2500, pingTimeoutMs: 3500, silent }
+    );
+  } catch (e) {
+    return { ok: false, reason: (e && e.message) || 'unreachable' };
   }
 });
 

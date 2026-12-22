@@ -15,7 +15,7 @@ const allowedChannels = new Set([
   'google-drive-restore','google-drive-save-auto','google-drive-status','lan-broadcast-presence',
   'lan-factory-reset-clear-localstorage','lan-mesh-add-manual-ip','lan-mesh-remove-manual-ip','lan-mesh-scan-now','lan-mesh-state-changed','lan-mesh-status','lan-mesh-sync-now','lan-peer-seen','lan-sync-bootstrap-settings','lan-sync-hub-ip','license-check-status',
   'license-evaluate-access','license-get-device-id','license-get-info','license-killed',
-  'license-mark-setup-complete','license-open-web-portal','license-peer-rejected','license-refresh-manual','lan-join-restaurant',
+  'license-mark-setup-complete','license-open-web-portal','license-peer-rejected','license-refresh-manual','lan-join-probe-ip','lan-join-restaurant',
   'license-request-extra-devices','license-request-permanent','license-request-upgrade',
   'license-save-ls-trial-blob','license-start-trial','local-disk-auto-backup',
   'local-disk-backup-execute','local-disk-backup-get-settings','local-disk-backup-open-folder',

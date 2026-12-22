@@ -575,7 +575,7 @@ function isPrivateIpv4(ip) {
 }
 
 function isVirtualInterfaceName(name) {
-  return /(vethernet|hyper-v|vmware|virtualbox|vbox|wsl|docker|loopback|npcap|bluetooth|tailscale|zerotier|radmin|hamachi|tun|tap|wg\d|utun)/i.test(String(name || ''));
+  return /(vethernet|hyper-v|vmware|virtualbox|vbox|wsl|docker|loopback|npcap|bluetooth|tailscale|zerotier|radmin|hamachi|cloudflare|warp|wireguard|openvpn|nord|proton|expressvpn|mullvad|anyconnect|fortinet|fortissl|globalprotect|softether|vpn|ppp|tun|tap|wg\d|utun)/i.test(String(name || ''));
 }
 
 function getLocalIpv4Interfaces(osModule = os) {
@@ -593,6 +593,8 @@ function getLocalIpv4Interfaces(osModule = os) {
         const ipInt = ipv4ToInt(address);
         const maskInt = ipv4ToInt(netmask);
         if (ipInt === null || maskInt === null) continue;
+        // Skip /32 point-to-point VPN interfaces (e.g. Cloudflare WARP 172.16.0.2/32) which have zero LAN neighbors
+        if (maskInt === 0xffffffff) continue;
         const networkInt = ((ipInt & maskInt) >>> 0);
         const broadcastInt = ((networkInt | (~maskInt >>> 0)) >>> 0);
         const parts = address.split('.').map(Number);
@@ -774,22 +776,37 @@ function buildRadarCandidates({
   return out;
 }
 
-function probeHostHttp(ip, port = 41235, timeoutMs = 420) {
+function probeHostHttp(ip, port = 41235, timeoutMs = 1400) {
   return new Promise((resolve) => {
     let settled = false;
+    let req = null;
+    let hardTimer = null;
     const finish = (res) => {
       if (settled) return;
       settled = true;
+      if (hardTimer) {
+        clearTimeout(hardTimer);
+        hardTimer = null;
+      }
       resolve(res);
     };
-    let req;
+    const armDeadline = (ms) => {
+      if (hardTimer) clearTimeout(hardTimer);
+      hardTimer = setTimeout(() => {
+        try { if (req) req.destroy(); } catch (_) {}
+        finish({ ok: false, ip, error: 'timeout' });
+      }, ms);
+      if (hardTimer.unref) hardTimer.unref();
+    };
+    const connectDeadline = Math.max(300, Number(timeoutMs) || 1400);
+    armDeadline(connectDeadline);
     try {
       req = http.request({
         hostname: ip,
         port: Number(port) || 41235,
         path: '/',
         method: 'GET',
-        timeout: timeoutMs,
+        timeout: connectDeadline,
         agent: false,
       }, (res) => {
         if (res.statusCode !== 200) {
@@ -818,6 +835,15 @@ function probeHostHttp(ip, port = 41235, timeoutMs = 420) {
           }
         });
         res.on('error', (err) => finish({ ok: false, ip, error: (err && err.code) || 'res_error' }));
+      });
+      req.on('socket', (sock) => {
+        sock.once('connect', () => {
+          if (!settled) {
+            const respDeadline = Math.max(connectDeadline, 1800);
+            armDeadline(respDeadline);
+            try { sock.setTimeout(respDeadline); } catch (_) {}
+          }
+        });
       });
       req.on('timeout', () => {
         req.destroy();
@@ -887,8 +913,8 @@ function createLanMeshCoordinator(deps) {
   const syncBatchLimit = Number(options.syncBatchLimit) || 150;
   const requestTimeoutMs = Number(options.requestTimeoutMs) || 12000;
   const radarCooldownMs = options.radarCooldownMs !== undefined ? Number(options.radarCooldownMs) : 15000;
-  const radarProbeTimeoutMs = Number(options.radarProbeTimeoutMs) || 420;
-  const radarConcurrency = Number(options.radarConcurrency) || 32;
+  const radarProbeTimeoutMs = Number(options.radarProbeTimeoutMs) || 1200;
+  const radarConcurrency = Number(options.radarConcurrency) || 20;
   const enableRadar = options.enableRadar !== false;
 
   const peers = new Map(); // deviceId -> { deviceId, ip, httpPort, isHub, hostname, lastSeen, lastUdpSeen, lastTcpSeen, vectorDigest, totalOps, lastKnownVector, lastSyncAt, waReady, waLive, consecutiveFailures }

@@ -1217,11 +1217,13 @@ class LicenseManager {
       };
     }
 
+    const setup = this.getSetupData() || {};
     return {
       accepted: true,
       rejected: false,
       hubDeviceId: hubId,
       hostname: require('os').hostname(),
+      restaurantName: String(this.cache.restaurantName || setup.restaurantName || '').trim(),
       hasData: true,
       allowedClients: allowed,
     };
@@ -1262,6 +1264,7 @@ class LicenseManager {
     send({
       type: 'peer_pong',
       hostname: decision.hostname,
+      restaurantName: decision.restaurantName || '',
       hasData: true,
       hubDeviceId: decision.hubDeviceId,
       accepted: true,
