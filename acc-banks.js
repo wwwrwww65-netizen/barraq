@@ -41,30 +41,73 @@
     let _allDrawerTransfers = [];
 
     function computeLiveShiftDrawer(db) {
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const tomorrowStart = todayStart + 86400000;
         const lastZ = parseInt(localStorage.getItem('last_z_report_time')) || 0;
+        const shiftStart = Math.max(todayStart, lastZ);
         const shiftFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
+        const parseRecTs = (raw) => {
+            if (raw == null || raw === '') return 0;
+            if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+            const s = String(raw).trim();
+            const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+            const ms = new Date(s).getTime();
+            return Number.isFinite(ms) ? ms : 0;
+        };
+        const isInShift = (rec) => {
+            const ts = parseRecTs(rec && (rec.timestamp || rec.createdAt || rec.date));
+            if (!ts || ts < shiftStart || ts >= tomorrowStart) return false;
+            if (lastZ > todayStart && !rec.timestamp && !rec.createdAt && typeof rec.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rec.date.trim())) {
+                return false;
+            }
+            return true;
+        };
+
+        const returnedIds = new Set();
+        (db.returns || []).forEach((r) => {
+            if (r && r.orderId != null && String(r.orderId).trim()) returnedIds.add(String(r.orderId).trim());
+        });
         let cashSales = 0;
         (db.orders || []).forEach((o) => {
             if (!o || o.status === 'returned') return;
-            const t = Number(o.timestamp) || Number(o.createdAt) || new Date(o.dateStr || o.date || 0).getTime() || 0;
-            if (t < lastZ) return;
-            if (typeof window.isDateInPeriod === 'function' && !window.isDateInPeriod(t, 'today')) return;
+            if (o.orderId != null && returnedIds.has(String(o.orderId).trim())) return;
+            const t = parseRecTs(o.timestamp || o.createdAt || o.dateStr || o.date);
+            if (!t || t < shiftStart || t >= tomorrowStart) return;
             const x = window.PaymentSplit ? window.PaymentSplit.orderToCashBank(o) : { c: 0, b: 0 };
             cashSales += Number(x.c) || 0;
         });
         let cashExp = 0;
         ((db.hrExpenses || []).concat(db.expenses || [])).forEach((h) => {
-            if (!h) return;
-            const t = Number(h.timestamp) || new Date(h.date || 0).getTime() || 0;
-            if (t < lastZ) return;
-            if (typeof window.isDateInPeriod === 'function' && !window.isDateInPeriod(t, 'today')) return;
+            if (!h || !isInShift(h)) return;
+            if (h.type && window.PaymentSplit && typeof window.PaymentSplit.hrAffectsLiquidity === 'function' && !window.PaymentSplit.hrAffectsLiquidity(h)) return;
             const isCash = window.PaymentSplit ? window.PaymentSplit.isCashPaymentMethod(h.pMethod) : h.pMethod === 'cash';
             if (isCash) cashExp += Number(h.amount) || 0;
         });
+        let cashPur = 0;
+        (db.purchases || []).forEach((p) => {
+            if (!p || p.status === 'ملغاة' || p.payMethod !== 'cash' || !isInShift(p)) return;
+            cashPur += Number(p.total) || 0;
+        });
+        let otherCashIn = 0;
+        (db.otherIncome || []).forEach((oi) => {
+            if (!oi || !isInShift(oi)) return;
+            const isCash = window.PaymentSplit ? window.PaymentSplit.isCashPaymentMethod(oi.pMethod) : (!oi.pMethod || oi.pMethod === 'cash');
+            if (isCash) otherCashIn += Number(oi.amount) || 0;
+        });
+        let bankTrxCashNet = 0;
+        (db.bankTransfers || []).forEach((bt) => {
+            if (!bt || !isInShift(bt)) return;
+            const a = Number(bt.amount) || 0;
+            if (a <= 0) return;
+            if (bt.type === 'deposit_cash' || bt.type === 'transfer_to_cash') bankTrxCashNet += a;
+            else if (bt.type === 'transfer_to_bank') bankTrxCashNet -= a;
+        });
         const moves = window.SafeCore
-            ? window.SafeCore.summarizeDrawerTransfers(db.drawerTransfers || [], lastZ, null)
+            ? window.SafeCore.summarizeDrawerTransfers(db.drawerTransfers || [], shiftStart, tomorrowStart)
             : { drawerToSafe: 0, safeToDrawer: 0 };
-        return Math.round((shiftFloat + cashSales - cashExp - (moves.drawerToSafe || 0) + (moves.safeToDrawer || 0)) * 100) / 100;
+        return Math.round((shiftFloat + cashSales + otherCashIn + bankTrxCashNet - cashPur - cashExp - (moves.drawerToSafe || 0) + (moves.safeToDrawer || 0)) * 100) / 100;
     }
 
     function applySafeButtonsPermissions() {
@@ -180,7 +223,7 @@
 
         const db =
             (await window.dbReadSlice([
-                'orders',
+                'orders_all',
                 'purchases',
                 'expenses',
                 'bankTransfers',
@@ -698,5 +741,8 @@
         if (typeof window.registerPosDatabaseRefresh === 'function') {
             window.registerPosDatabaseRefresh(() => refreshLiquidity());
         }
+        window.addEventListener('mc-settings-updated', () => {
+            refreshLiquidity().catch((err) => console.error('Safe refresh on settings update failed:', err));
+        });
     });
 })();

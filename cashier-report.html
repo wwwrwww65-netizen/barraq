@@ -12,10 +12,14 @@
                 de.style.backgroundColor = isLight ? '#f1f5f9' : '#0b0f19';
             } catch (_) {}
         })();
-    </script>    <meta charset="UTF-8">
+    </script>
+    <script src="demo-mock.js"></script>
+    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تقارير الكاشيرين — Mister Smart</title>
+    <title>تقارير الكواشير — Mister Smart</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="modern-select.css">
+    <link rel="stylesheet" href="modern-date.css">
     <!-- Preload Fonts to prevent FOUC -->
     <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="node_modules/@fontsource/cairo/files/cairo-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -25,7 +29,7 @@
     <style>
         body { background: var(--bg-dark, #0a0f1e); color: var(--text-primary, #f1f5f9); font-family: 'Cairo', sans-serif; margin: 0; }
         .page-wrapper { display: flex; min-height: 100vh; }
-        
+
         /* Sidebar */
         .sidebar { width: 220px; background: var(--bg-sidebar, #0f172a); border-left: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; padding: 20px 0; flex-shrink: 0; }
         .sidebar-logo { text-align: center; padding: 10px 20px 24px; border-bottom: 1px solid rgba(255,255,255,0.06); }
@@ -41,20 +45,26 @@
         .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; flex-wrap: wrap; gap: 14px; }
         .page-title { font-size: 24px; font-weight: 800; }
         .page-title span { color: #10b981; }
+        .header-export-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .btn-report-action { display: inline-flex; align-items: center; gap: 7px; padding: 10px 16px; border-radius: 10px; font-family: 'Cairo', sans-serif; font-weight: 700; cursor: pointer; font-size: 13.5px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: #f1f5f9; }
+        .btn-report-action.excel { border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.14); color: #34d399; }
+        .btn-report-action.pdf { border-color: rgba(244,63,94,0.45); background: rgba(225,29,72,0.14); color: #fb7185; }
+        .btn-report-action:hover { opacity: 0.9; transform: translateY(-1px); }
 
         /* Filters Bar */
-        .filters-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 14px; padding: 14px 18px; margin-bottom: 24px; }
-        .filter-group { display: flex; flex-direction: column; gap: 4px; }
-        .filter-group label { font-size: 11px; color: var(--text-muted,#64748b); font-weight: 700; text-transform: uppercase; }
-        .filter-group select, .filter-group input { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: var(--text-primary,#f1f5f9); padding: 8px 12px; font-family: 'Cairo',sans-serif; font-size: 13px; min-width: 140px; }
-        .btn-apply { background: #10b981; border: none; color: white; padding: 10px 22px; border-radius: 10px; font-family: 'Cairo',sans-serif; font-weight: 700; cursor: pointer; font-size: 14px; display: flex; align-items: center; gap: 8px; transition: all .2s; margin-top: 18px; }
+        .filters-bar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 14px; padding: 14px 18px; margin-bottom: 24px; position: relative; z-index: 25; }
+        .filter-group { display: flex; flex-direction: column; gap: 5px; }
+        .filter-group label { font-size: 11px; color: var(--text-muted,#64748b); font-weight: 700; }
+        .filter-group .modern-select-wrap { min-width: 190px; }
+        .filter-group .modern-date-wrap { min-width: 155px; }
+        .btn-apply { background: #10b981; border: none; color: white; padding: 10px 20px; border-radius: 10px; font-family: 'Cairo',sans-serif; font-weight: 700; cursor: pointer; font-size: 13.5px; display: flex; align-items: center; gap: 7px; height: 42px; }
         .btn-apply:hover { background: #059669; transform: translateY(-1px); }
 
         /* Summary KPI Cards */
         .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 28px; }
         .kpi-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 16px; padding: 18px; }
         .kpi-card .kpi-label { font-size: 12px; color: var(--text-muted,#64748b); font-weight: 700; margin-bottom: 8px; }
-        .kpi-card .kpi-val { font-size: 22px; font-weight: 900; }
+        .kpi-card .kpi-val { font-size: 21px; font-weight: 900; font-variant-numeric: tabular-nums; }
         .kpi-card .kpi-val.green { color: #10b981; }
         .kpi-card .kpi-val.blue { color: #60a5fa; }
         .kpi-card .kpi-val.orange { color: #f59e0b; }
@@ -65,7 +75,7 @@
         .table-card-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,0.06); }
         .table-card-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
         table { width: 100%; border-collapse: collapse; }
-        th { background: rgba(255,255,255,0.04); padding: 12px 16px; text-align: right; font-size: 12px; font-weight: 700; color: var(--text-muted,#64748b); text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+        th { background: rgba(255,255,255,0.04); padding: 12px 16px; text-align: right; font-size: 12px; font-weight: 700; color: var(--text-muted,#64748b); border-bottom: 1px solid rgba(255,255,255,0.06); }
         td { padding: 13px 16px; font-size: 14px; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: middle; }
         tr:last-child td { border-bottom: none; }
         tr:hover td { background: rgba(255,255,255,0.02); }
@@ -78,11 +88,20 @@
         .no-data { text-align: center; padding: 50px 20px; color: var(--text-muted,#64748b); }
         .no-data i { font-size: 48px; opacity: .4; display: block; margin-bottom: 12px; }
 
-        /* My report banner (for non-admin) */
+        /* My report banner (for scoped cashier) */
         .my-report-banner { background: linear-gradient(135deg, rgba(16,185,129,0.12), rgba(52,211,153,0.06)); border: 1px solid rgba(16,185,129,0.25); border-radius: 14px; padding: 16px 20px; margin-bottom: 22px; display: flex; align-items: center; gap: 14px; }
         .my-report-banner i { font-size: 32px; color: #10b981; }
         .my-report-banner h3 { margin: 0; font-size: 18px; font-weight: 800; }
         .my-report-banner p { margin: 3px 0 0; font-size: 13px; color: var(--text-muted,#64748b); }
+
+        body.light-theme .filters-bar,
+        body.light-theme .kpi-card,
+        body.light-theme .table-card { background: #ffffff !important; border-color: rgba(15,23,42,0.09) !important; }
+        body.light-theme .btn-report-action { background: #ffffff; border-color: #cbd5e1; color: #0f172a; }
+        body.light-theme .btn-report-action.excel { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
+        body.light-theme .btn-report-action.pdf { background: #fff1f2; border-color: #fda4af; color: #e11d48; }
+        body.light-theme th { background: #f8fafc !important; color: #475569 !important; border-bottom-color: #e2e8f0 !important; }
+        body.light-theme td { color: #1e293b !important; border-bottom-color: #f1f5f9 !important; }
     </style>
     <link rel="stylesheet" href="light-theme-fixes.css">
 </head>
@@ -103,14 +122,16 @@
         </div>
         <nav>
             <a href="index.html" class="nav-item"><i class="ph ph-squares-four"></i> الرئيسية</a>
+            <a href="orders.html" class="nav-item"><i class="ph ph-list-numbers"></i> سجل الطلبات</a>
+            <a href="sales.html" class="nav-item"><i class="ph ph-receipt"></i> المبيعات</a>
             <a href="accounting.html" class="nav-item"><i class="ph ph-vault"></i> المحاسبة</a>
             <a href="statistics.html" class="nav-item"><i class="ph ph-chart-pie-slice"></i> الإحصائيات</a>
-            <a href="cashier-report.html" class="nav-item active"><i class="ph ph-identification-card"></i> تقارير الكاشيرين</a>
+            <a href="cashier-report.html" class="nav-item active"><i class="ph ph-identification-card"></i> تقارير الكواشير</a>
             <a href="day-closures.html" class="nav-item"><i class="ph ph-folder-open"></i> سجلات الاقفال</a>
             <a href="staff.html" class="nav-item"><i class="ph ph-users-three"></i> شؤون الموظفين</a>
             <a href="inventory.html" class="nav-item"><i class="ph ph-package"></i> المخزون</a>
             <a href="delivery-companies.html" class="nav-item"><i class="ph ph-buildings"></i><span>شركات التوصيل</span></a>
-                    <a href="settings.html" class="nav-item"><i class="ph ph-gear"></i> الإعدادات</a>
+            <a href="settings.html" class="nav-item"><i class="ph ph-gear"></i> الإعدادات</a>
         </nav>
     </aside>
 
@@ -118,66 +139,69 @@
     <main class="main-content">
         <div class="page-header">
             <div>
-                <div class="page-title">تقارير <span>الكاشيرين</span></div>
-                <p style="color:var(--text-muted,#64748b); margin:4px 0 0; font-size:13px;">أداء كل موظف — المبيعات، الورديات، والعمليات</p>
+                <div class="page-title">تقارير <span>الكواشير</span></div>
+                <p style="color:var(--text-muted,#64748b); margin:4px 0 0; font-size:13px;">أداء كل كاشير — المبيعات، المدفوعات، والمرتجعات بدقة محاسبية موحدة</p>
             </div>
-            <button onclick="window.print()" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1); color:#f1f5f9; padding:10px 18px; border-radius:10px; font-family:'Cairo',sans-serif; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:8px; font-size:14px;">
-                <i class="ph ph-printer"></i> طباعة التقرير
-            </button>
+            <div class="header-export-actions no-print">
+                <button type="button" class="btn-report-action excel" onclick="exportCashierReportExcel()"><i class="ph-fill ph-file-xls"></i> تصدير (Excel)</button>
+                <button type="button" class="btn-report-action pdf" onclick="exportCashierReportPdfBtn()"><i class="ph-fill ph-file-pdf"></i> تصدير (PDF)</button>
+                <button type="button" class="btn-report-action" onclick="window.print()"><i class="ph ph-printer"></i> طباعة التقرير</button>
+            </div>
         </div>
 
-        <!-- My Report Banner (shown for non-admins) -->
-        <div class="my-report-banner" id="my-report-banner" style="display:none;">
+        <!-- My Report Banner (shown when scoped to own operations only) -->
+        <div class="my-report-banner" id="my-report-banner" style="display:none;" data-active-cashier-label="">
             <i class="ph ph-identification-badge"></i>
             <div>
                 <h3 id="banner-name">مرحباً، الكاشير</h3>
-                <p id="banner-desc">يعرض هذا التقرير أداءك الشخصي فقط. يستطيع المدير الاطلاع على تقارير جميع الكاشيرين.</p>
+                <p id="banner-desc">يعرض هذا التقرير أداءك الشخصي فقط. يستطيع المدير أو من لديه صلاحية الاطلاع على مبيعات جميع الكواشير عرض كافة التقارير.</p>
             </div>
         </div>
 
         <!-- Filters -->
-        <div class="filters-bar">
+        <div class="filters-bar no-print">
             <div class="filter-group">
                 <label>الفترة الزمنية</label>
-                <select id="filter-period">
+                <select id="filter-period" data-modern-select>
                     <option value="today">اليوم</option>
                     <option value="yesterday">الأمس</option>
-                    <option value="this_week">هذا الأسبوع</option>
+                    <option value="this_week">آخر 7 أيام</option>
                     <option value="this_month" selected>هذا الشهر</option>
                     <option value="all">كل الوقت</option>
+                    <option value="custom">تاريخ مخصص...</option>
                 </select>
             </div>
             <div class="filter-group" id="cashier-filter-group">
                 <label>الكاشير</label>
-                <select id="filter-cashier">
-                    <option value="all">الكل</option>
+                <select id="filter-cashier" data-modern-select>
+                    <option value="all">جميع الكواشير</option>
                 </select>
             </div>
             <div class="filter-group" style="display:none;" id="date-from-group">
                 <label>من تاريخ</label>
-                <input type="date" id="filter-from">
+                <input type="date" id="filter-from" data-modern-date>
             </div>
             <div class="filter-group" style="display:none;" id="date-to-group">
                 <label>إلى تاريخ</label>
-                <input type="date" id="filter-to">
+                <input type="date" id="filter-to" data-modern-date>
             </div>
-            <button class="btn-apply" onclick="applyFilters()"><i class="ph ph-funnel"></i> تحديث</button>
+            <button type="button" class="btn-apply" onclick="applyFilters()"><i class="ph ph-funnel"></i> تحديث</button>
         </div>
 
         <!-- KPI Summary -->
         <div class="kpi-grid" id="kpi-grid">
-            <div class="kpi-card"><div class="kpi-label">إجمالي المبيعات</div><div class="kpi-val green" id="kpi-total">0.00 <span class="js-cur-sym">ر.س</span></div></div>
-            <div class="kpi-card"><div class="kpi-label">عدد الطلبات</div><div class="kpi-val blue" id="kpi-orders">0 طلب</div></div>
+            <div class="kpi-card"><div class="kpi-label">صافي المبيعات</div><div class="kpi-val green" id="kpi-total">0.00 <span class="js-cur-sym">ر.س</span></div></div>
+            <div class="kpi-card"><div class="kpi-label">عدد الطلبات المكتملة</div><div class="kpi-val blue" id="kpi-orders">0 طلب</div></div>
             <div class="kpi-card"><div class="kpi-label">متوسط الفاتورة</div><div class="kpi-val orange" id="kpi-avg">0.00 <span class="js-cur-sym">ر.س</span></div></div>
             <div class="kpi-card"><div class="kpi-label">مبيعات كاش</div><div class="kpi-val green" id="kpi-cash">0.00 <span class="js-cur-sym">ر.س</span></div></div>
             <div class="kpi-card"><div class="kpi-label">مبيعات شبكة</div><div class="kpi-val blue" id="kpi-network">0.00 <span class="js-cur-sym">ر.س</span></div></div>
             <div class="kpi-card"><div class="kpi-label">إجمالي المرتجعات</div><div class="kpi-val red" id="kpi-returns">0.00 <span class="js-cur-sym">ر.س</span></div></div>
         </div>
 
-        <!-- Per-Cashier Summary Table (Admin only) -->
+        <!-- Per-Cashier Summary Table (Only for users with sales_view_all) -->
         <div class="table-card" id="cashier-summary-card">
             <div class="table-card-header">
-                <h3><i class="ph ph-identification-card" style="color:#10b981;margin-left:8px;"></i> ملخص أداء كل كاشير</h3>
+                <h3><i class="ph ph-identification-card" style="color:#10b981;margin-left:8px;"></i> ملخص أداء الكواشير</h3>
             </div>
             <div style="overflow-x:auto;">
                 <table>
@@ -188,12 +212,13 @@
                             <th>إجمالي المبيعات</th>
                             <th>كاش</th>
                             <th>شبكة</th>
+                            <th>توصيل</th>
                             <th>متوسط الفاتورة</th>
                             <th>المرتجعات</th>
                         </tr>
                     </thead>
                     <tbody id="cashier-summary-tbody">
-                        <tr><td colspan="7" class="no-data"><i class="ph ph-circle-notch ph-spin"></i>جاري التحميل...</td></tr>
+                        <tr><td colspan="8" class="no-data"><i class="ph ph-circle-notch ph-spin"></i>جاري التحميل...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -230,188 +255,302 @@
 <script src="script.js"></script>
 <script src="db-helper.js"></script>
 <script src="payment-split.js"></script>
+<script src="cashier-report-core.js"></script>
+<script src="modern-select.js"></script>
+<script src="modern-date.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', async () => {
-    // ── Determine current user ───────────────────────────────────────
-    let currentUser = { name: 'كاشير', role: 'كاشير' };
-    try { currentUser = JSON.parse(localStorage.getItem('currentUser') || '{}'); } catch(e) {}
+    const { ipcRenderer } = require('electron');
+    const core = window.CashierReportCore;
+    const esc = (v) => core.escapeHtml(v);
+    const fmt = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.format(n || 0) : (Number(n) || 0).toFixed(2) + ' ر.س');
 
-    const isAdmin = ['المدير العام', 'مدير', 'أدمن', 'admin', 'manager'].includes(currentUser.role);
+    const isViewAllAllowed = () => core.canViewAllCashiers();
+    let ownerMeta = await core.fetchOwnerMeta();
+    let currentUser = core.getCurrentSessionUser(null, ownerMeta);
 
-    // ── Setup UI based on role ───────────────────────────────────────
-    if (!isAdmin) {
-        // Non-admin: show only their own data, hide cashier filter
-        document.getElementById('cashier-filter-group').style.display = 'none';
-        document.getElementById('cashier-summary-card').style.display = 'none';
+    const periodSelect = document.getElementById('filter-period');
+    const cashierSelect = document.getElementById('filter-cashier');
+    const dateFromGroup = document.getElementById('date-from-group');
+    const dateToGroup = document.getElementById('date-to-group');
+    const dateFromInput = document.getElementById('filter-from');
+    const dateToInput = document.getElementById('filter-to');
+
+    function syncAccessScopeUI() {
+        const canViewAll = isViewAllAllowed();
+        const filterGroup = document.getElementById('cashier-filter-group');
+        const summaryCard = document.getElementById('cashier-summary-card');
         const banner = document.getElementById('my-report-banner');
-        banner.style.display = 'flex';
-        document.getElementById('banner-name').textContent = 'مرحباً، ' + (currentUser.name || 'الكاشير');
+        const bannerName = document.getElementById('banner-name');
+        if (!canViewAll) {
+            if (filterGroup) filterGroup.style.display = 'none';
+            if (summaryCard) summaryCard.style.display = 'none';
+            if (banner) {
+                banner.style.display = 'flex';
+                banner.setAttribute('data-active-cashier-label', currentUser.name || 'الكاشير');
+            }
+            if (bannerName) bannerName.textContent = 'مرحباً، ' + (currentUser.name || 'الكاشير');
+        } else {
+            if (filterGroup) filterGroup.style.display = '';
+            if (summaryCard) summaryCard.style.display = '';
+            if (banner) {
+                banner.style.display = 'none';
+                banner.setAttribute('data-active-cashier-label', '');
+            }
+        }
     }
 
-    // ── Load data ────────────────────────────────────────────────────
+    syncAccessScopeUI();
+
     let allOrders = [];
     let allReturns = [];
-    const cashierSelect = document.getElementById('filter-cashier');
+    let allEmployees = [];
+    let returnedIds = new Set();
+    let cashierOptions = [];
+    let lastFilteredOrders = [];
+    let lastFilteredReturns = [];
+    let lastSummary = null;
+    let loadedFullArchive = false;
+    let pullSeq = 0;
+
+    function getCustomRange() {
+        return {
+            from: dateFromInput ? dateFromInput.value : '',
+            to: dateToInput ? dateToInput.value : '',
+        };
+    }
+
+    function getActiveCashierKey() {
+        if (!isViewAllAllowed()) {
+            return core.getCurrentUserFilterKey(currentUser, allEmployees, ownerMeta);
+        }
+        return cashierSelect ? (cashierSelect.value || 'all') : 'all';
+    }
+
+    function getActiveCashierMeta() {
+        const key = getActiveCashierKey();
+        if (key === 'all') return { key: 'all', name: 'جميع الكواشير', label: 'جميع الكواشير' };
+        const hit = cashierOptions.find((o) => o.key === key);
+        if (hit) return hit;
+        const fallbackName = currentUser.name || 'الكاشير';
+        return { key, name: fallbackName, label: fallbackName };
+    }
+
+    function rebuildCashierOptionsUI() {
+        cashierOptions = core.buildCashierOptions(allOrders, allEmployees, ownerMeta);
+        if (isViewAllAllowed() && cashierSelect) {
+            const prev = cashierSelect.value || 'all';
+            cashierSelect.innerHTML = '';
+            cashierOptions.forEach((opt) => {
+                const el = document.createElement('option');
+                el.value = opt.key;
+                el.textContent = opt.label;
+                cashierSelect.appendChild(el);
+            });
+            cashierSelect.value = cashierOptions.some((o) => o.key === prev) ? prev : 'all';
+            if (typeof cashierSelect.refreshModernSelect === 'function') {
+                cashierSelect.refreshModernSelect();
+            }
+        }
+    }
 
     async function pullCashierReportDb() {
-        const db = typeof window.dbReadSlice === 'function' ? await window.dbReadSlice(['orders', 'returns']) : await window.dbReadArchive();
-        allOrders = db.orders || [];
-        allReturns = db.returns || [];
-        if (isAdmin && cashierSelect) {
-            cashierSelect.innerHTML = '<option value="all">الكل</option>';
-            const cashierNames = [...new Set(allOrders.map(o => o.cashier || 'غير معروف'))];
-            cashierNames.forEach(name => {
-                const opt = document.createElement('option');
-                opt.value = name;
-                opt.textContent = name;
-                cashierSelect.appendChild(opt);
-            });
-        }
+        const period = periodSelect ? periodSelect.value : 'this_month';
+        const needsAll = period !== 'today';
+        const mySeq = ++pullSeq;
+        const [ordersRes, sliceDb, fetchedOwner] = await Promise.all([
+            ipcRenderer.invoke(needsAll ? 'db-get-orders-all' : 'db-get-orders').catch(() => []),
+            window.dbReadSlice(['returns', 'employees']).catch(() => ({})),
+            core.fetchOwnerMeta(),
+        ]);
+
+        if (mySeq !== pullSeq) return;
+
+        ownerMeta = fetchedOwner || ownerMeta;
+        currentUser = core.getCurrentSessionUser(null, ownerMeta);
+        allOrders = Array.isArray(ordersRes) ? ordersRes : [];
+        loadedFullArchive = needsAll;
+        allReturns = Array.isArray(sliceDb && sliceDb.returns) ? sliceDb.returns : [];
+        allEmployees = Array.isArray(sliceDb && sliceDb.employees) ? sliceDb.employees : [];
+        returnedIds = core.buildReturnedIdsSet(allReturns);
+
+        syncAccessScopeUI();
+        rebuildCashierOptionsUI();
     }
 
-    await pullCashierReportDb();
-
-    window.applyFilters = function() {
-        const period = document.getElementById('filter-period').value;
-        const cashierFilter = isAdmin
-            ? document.getElementById('filter-cashier').value
-            : (currentUser.name || '');
-
-        const now = new Date();
-        function inPeriod(ts) {
-            if (!ts) return false;
-            const d = new Date(typeof ts === 'number' ? ts : ts);
-            if (isNaN(d)) return false;
-            const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-            const startOfYest  = new Date(startOfToday); startOfYest.setDate(startOfYest.getDate() - 1);
-            const startOfWeek  = new Date(startOfToday); startOfWeek.setDate(startOfToday.getDate() - startOfToday.getDay());
-            const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-            if (period === 'today')      return d >= startOfToday;
-            if (period === 'yesterday')  return d >= startOfYest && d < startOfToday;
-            if (period === 'this_week')  return d >= startOfWeek;
-            if (period === 'this_month') return d >= startOfMonth;
-            return true; // 'all'
+    window.applyFilters = async function () {
+        const period = periodSelect ? periodSelect.value : 'this_month';
+        const isCustom = period === 'custom';
+        if (dateFromGroup) dateFromGroup.style.display = isCustom ? 'flex' : 'none';
+        if (dateToGroup) dateToGroup.style.display = isCustom ? 'flex' : 'none';
+        if (isCustom) {
+            if (dateFromInput && typeof dateFromInput.refreshModernDate === 'function') dateFromInput.refreshModernDate();
+            if (dateToInput && typeof dateToInput.refreshModernDate === 'function') dateToInput.refreshModernDate();
         }
 
-        // Resolve cashier name: use saved or fallback to 'المدير' for legacy orders
-        function resolveCashier(o) {
-            if (o.cashier && o.cashier.trim()) return o.cashier;
-            // Legacy order before multi-cashier feature — attribute to manager
-            return 'المدير';
+        if (period !== 'today' && !loadedFullArchive) {
+            await pullCashierReportDb();
         }
 
-        let orders = allOrders
-            .filter(o => o.status !== 'returned' && inPeriod(o.timestamp || o.createdAt))
-            .map(o => ({ ...o, cashier: resolveCashier(o) }));
+        const customRange = getCustomRange();
+        const cashierKey = getActiveCashierKey();
+        const empIdx = core.buildEmployeeIndexes(allEmployees);
 
-        let returns = allReturns.filter(r => inPeriod(r.timestamp));
+        const ordersInPeriod = allOrders.filter((o) =>
+            !core.isOrderReturned(o, returnedIds) && core.isTimestampInPeriod(o, period, customRange)
+        );
 
-        if (cashierFilter && cashierFilter !== 'all') {
-            orders = orders.filter(o => o.cashier === cashierFilter);
-        }
+        lastFilteredOrders = ordersInPeriod
+            .filter((o) => cashierKey === 'all' || core.resolveOrderCashier(o, empIdx, ownerMeta).key === cashierKey)
+            .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
 
-        renderKPIs(orders, returns);
-        if (isAdmin) renderCashierSummary(orders, returns);
-        renderOrdersTable(orders);
+        lastFilteredReturns = allReturns.filter((r) => core.isTimestampInPeriod(r.timestamp || r.date, period, customRange));
+
+        lastSummary = core.computeOrdersSummary(lastFilteredOrders, lastFilteredReturns, {
+            employees: allEmployees,
+            ownerMeta,
+            returnedIds,
+            ordersLookup: allOrders,
+            cashierFilterKey: cashierKey,
+        });
+
+        renderKPIs(lastSummary);
+        if (isViewAllAllowed()) renderCashierSummary(lastSummary);
+        renderOrdersTable(lastFilteredOrders, empIdx);
     };
 
-    function orderPay(o) {
-        if (window.PaymentSplit) {
-            const p = window.PaymentSplit.splitOrderAmounts(o);
-            return { cash: p.cash, network: p.network };
-        }
-        const t = o.total || 0;
-        const pm = o.paymentMethod || '';
-        if (pm === 'كاش' || pm === 'cash') return { cash: t, network: 0 };
-        if (pm === 'مجزأ') return { cash: o.splitCash || 0, network: o.splitNetwork || 0 };
-        if (pm.includes('شبكة') || pm.includes('بطاقة')) return { cash: 0, network: t };
-        return { cash: 0, network: t };
+    function renderKPIs(summary) {
+        document.getElementById('kpi-total').textContent = fmt(summary.grossSales);
+        document.getElementById('kpi-orders').textContent = summary.completedCount + ' طلب';
+        document.getElementById('kpi-avg').textContent = fmt(summary.averageOrder);
+        document.getElementById('kpi-cash').textContent = fmt(summary.cashSales);
+        document.getElementById('kpi-network').textContent = fmt(summary.networkSales);
+        document.getElementById('kpi-returns').textContent = fmt(summary.returnsTotal);
     }
 
-    function renderKPIs(orders, returns) {
-        let total = 0, cash = 0, network = 0;
-        orders.forEach(o => {
-            total += o.total || 0;
-            const p = orderPay(o);
-            cash += p.cash;
-            network += p.network;
-        });
-        let totalReturns = returns.reduce((s, r) => s + (r.amount || 0), 0);
-        const fmt = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.format(n) : n.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س');
-        document.getElementById('kpi-total').textContent = fmt(total);
-        document.getElementById('kpi-orders').textContent = orders.length + ' طلب';
-        document.getElementById('kpi-avg').textContent = fmt(orders.length ? total / orders.length : 0);
-        document.getElementById('kpi-cash').textContent = fmt(cash);
-        document.getElementById('kpi-network').textContent = fmt(network);
-        document.getElementById('kpi-returns').textContent = fmt(totalReturns);
-    }
-
-    function renderCashierSummary(orders, returns, names) {
+    function renderCashierSummary(summary) {
         const tbody = document.getElementById('cashier-summary-tbody');
-        const allCashiers = [...new Set(orders.map(o => o.cashier || 'غير معروف'))];
-        if (allCashiers.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="7" class="no-data"><i class="ph ph-user-circle"></i> لا توجد بيانات للفترة المحددة</td></tr>`;
+        const rows = summary && Array.isArray(summary.perCashier) ? summary.perCashier : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="8" class="no-data"><i class="ph ph-user-circle"></i> لا توجد بيانات للفترة المحددة</td></tr>`;
             return;
         }
-        const fmt = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.format(n) : n.toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س');
-        tbody.innerHTML = allCashiers.map(name => {
-            const myOrders = orders.filter(o => (o.cashier || 'غير معروف') === name);
-            const myReturns = returns.filter(r => (r.emp || '') === name);
-            let total=0, cash=0, network=0, retTotal=0;
-            myOrders.forEach(o => {
-                total += o.total||0;
-                const p = orderPay(o);
-                cash += p.cash;
-                network += p.network;
-            });
-            myReturns.forEach(r => retTotal += r.amount||0);
-            const initials = name.split(' ').map(w=>w[0]||'').join('').substring(0,2);
+        tbody.innerHTML = rows.map((row) => {
+            const initials = row.name.split(' ').map((w) => w[0] || '').join('').substring(0, 2);
             return `<tr>
-                <td><span class="cashier-avatar">${initials}</span>${name}</td>
-                <td><span class="badge badge-blue">${myOrders.length} طلب</span></td>
-                <td style="font-weight:800; color:#10b981;">${fmt(total)}</td>
-                <td>${fmt(cash)}</td>
-                <td>${fmt(network)}</td>
-                <td>${fmt(myOrders.length ? total/myOrders.length : 0)}</td>
-                <td style="color:#ef4444;">${fmt(retTotal)}</td>
+                <td><span class="cashier-avatar">${esc(initials)}</span>${esc(row.name)}${row.isFormer ? ' <span style="font-size:11px;color:var(--text-muted);">(سابق)</span>' : ''}</td>
+                <td><span class="badge badge-blue">${row.orderCount} طلب</span></td>
+                <td style="font-weight:800; color:#10b981;">${fmt(row.total)}</td>
+                <td>${fmt(row.cash)}</td>
+                <td>${fmt(row.network)}</td>
+                <td>${fmt(row.delivery)}</td>
+                <td>${fmt(row.avg)}</td>
+                <td style="color:#ef4444;">${fmt(row.returnsTotal)}</td>
             </tr>`;
         }).join('');
     }
 
-    function renderOrdersTable(orders) {
+    function renderOrdersTable(orders, empIdx) {
         const tbody = document.getElementById('orders-tbody');
         document.getElementById('orders-count-badge').textContent = orders.length + ' طلب';
         if (orders.length === 0) {
             tbody.innerHTML = `<tr><td colspan="6" class="no-data"><i class="ph ph-receipt"></i> لا توجد طلبات للفترة المحددة</td></tr>`;
             return;
         }
-        const sorted = [...orders].sort((a,b) => (b.timestamp||0)-(a.timestamp||0));
-        const fmt = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.format(n || 0) : (n || 0).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س');
-        const payClass = m => m==='كاش' ? 'badge-green' : m==='مجزأ' ? 'badge-orange' : 'badge-blue';
-        const typeClass = t => t==='سفري' ? 'badge-orange' : 'badge-blue';
-        tbody.innerHTML = sorted.map(o => `<tr>
-            <td><strong>${o.orderId||'—'}</strong></td>
-            <td>${o.cashier||'غير معروف'}</td>
-            <td style="font-size:12px;color:var(--text-muted,#64748b);">${o.date||'—'}</td>
-            <td><span class="badge ${typeClass(o.type)}">${o.type||'محلي'}</span></td>
-            <td><span class="badge ${payClass(o.paymentMethod)}">${o.paymentMethod||'—'}</span></td>
-            <td style="font-weight:800;color:#10b981;">${fmt(o.total)}</td>
-        </tr>`).join('');
+        const payClass = (m) => (m || '').includes('كاش') ? 'badge-green' : m === 'مجزأ' ? 'badge-orange' : 'badge-blue';
+        const typeClass = (t) => (t || '').includes('سفري') ? 'badge-orange' : 'badge-blue';
+        tbody.innerHTML = orders.map((o) => {
+            const resolved = core.resolveOrderCashier(o, empIdx, ownerMeta);
+            return `<tr>
+                <td><strong>${esc(o.orderId || '—')}</strong></td>
+                <td>${esc(resolved.name)}</td>
+                <td style="font-size:12px;color:var(--text-muted,#64748b);">${esc(o.date || o.dateStr || '—')}</td>
+                <td><span class="badge ${typeClass(o.type)}">${esc(o.type || 'محلي')}</span></td>
+                <td><span class="badge ${payClass(o.paymentMethod)}">${esc(o.paymentMethod || '—')}</span></td>
+                <td style="font-weight:800;color:#10b981;">${fmt(o.total)}</td>
+            </tr>`;
+        }).join('');
     }
 
-    // Initial load
-    applyFilters();
+    window.exportCashierReportExcel = function () {
+        if (!lastFilteredOrders.length) {
+            alert('لا توجد بيانات مطابقة للتصدير حالياً.');
+            return;
+        }
+        const cMeta = getActiveCashierMeta();
+        const periodLabel = core.getPeriodLabel(periodSelect ? periodSelect.value : 'this_month', getCustomRange());
+        core.exportOrdersCSV({
+            orders: lastFilteredOrders,
+            returns: lastFilteredReturns,
+            returnedIds,
+            employees: allEmployees,
+            ownerMeta,
+            reportTitle: 'تقرير الكواشير',
+            filenamePrefix: 'تقرير_الكواشير',
+            cashierName: cMeta.name,
+            cashierLabel: cMeta.label,
+            periodLabel,
+            includeStatus: false,
+        });
+    };
 
-    // Period change handler
-    document.getElementById('filter-period').addEventListener('change', applyFilters);
-    document.getElementById('filter-cashier').addEventListener('change', applyFilters);
+    window.exportCashierReportPdfBtn = async function () {
+        if (!lastFilteredOrders.length) {
+            alert('لا توجد بيانات مطابقة لتصديرها كـ PDF.');
+            return;
+        }
+        const cMeta = getActiveCashierMeta();
+        const periodLabel = core.getPeriodLabel(periodSelect ? periodSelect.value : 'this_month', getCustomRange());
+        await core.exportCashierReportPDF({
+            orders: lastFilteredOrders,
+            returns: lastFilteredReturns,
+            returnedIds,
+            summary: lastSummary,
+            employees: allEmployees,
+            ownerMeta,
+            reportTitle: cMeta.key === 'all' ? 'تقرير أداء الكواشير — جميع الكواشير' : `تقرير أداء الكاشير — ${cMeta.name}`,
+            filenamePrefix: 'تقرير_الكواشير',
+            cashierKey: cMeta.key,
+            cashierName: cMeta.name,
+            cashierLabel: cMeta.label,
+            periodLabel,
+            issuerName: currentUser.name || 'المدير العام',
+            includeStatus: false,
+        });
+    };
+
+    await pullCashierReportDb();
+    await applyFilters();
+
+    if (periodSelect) periodSelect.addEventListener('change', applyFilters);
+    if (cashierSelect) cashierSelect.addEventListener('change', applyFilters);
+    if (dateFromInput) dateFromInput.addEventListener('change', applyFilters);
+    if (dateToInput) dateToInput.addEventListener('change', applyFilters);
 
     if (typeof window.registerPosDatabaseRefresh === 'function') {
         window.registerPosDatabaseRefresh(async () => {
             await pullCashierReportDb();
-            applyFilters();
+            await applyFilters();
         });
     }
+
+    // Live LAN / Cloud settings & RBAC permission updates without page reload
+    function handleCashierReportSettingsUpdate(ev) {
+        const keys = ev && ev.detail && Array.isArray(ev.detail.keys) ? ev.detail.keys : null;
+        if (keys && !keys.some((k) => k === 'system_roles' || k === 'currentUser' || k === 'restaurant_settings')) {
+            return;
+        }
+        currentUser = core.getCurrentSessionUser(null, ownerMeta);
+        syncAccessScopeUI();
+        rebuildCashierOptionsUI();
+        applyFilters();
+    }
+    window.addEventListener('mc-settings-updated', handleCashierReportSettingsUpdate);
+    window.addEventListener('storage', (ev) => {
+        if (!ev || !ev.key || ev.key === 'system_roles' || ev.key === 'currentUser' || ev.key === 'restaurant_settings') {
+            handleCashierReportSettingsUpdate(null);
+        }
+    });
 });
 </script>
 </body>

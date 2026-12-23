@@ -18,6 +18,8 @@
     <title>Mister Smart - سجل المبيعات والطلبات</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="light-theme-fixes.css">
+    <link rel="stylesheet" href="modern-select.css">
+    <link rel="stylesheet" href="modern-date.css">
     <link rel="stylesheet" href="sales.css">
     <!-- Google Fonts -->
     
@@ -79,12 +81,12 @@
         <!-- Main Content -->
         <main class="main-content">
             <!-- Header -->
-            <header class="top-header">`n    <script src="page-transition.js"></script>
+            <header class="top-header">
                 <div>
                     <h2>سجل المبيعات والطلبات</h2>
-                    <div style="display:flex;gap:10px;">
-                        <button class="btn btn-primary" style="font-size:13px" onclick="window.exportTableToCSV('sales.csv')"><i class="ph ph-export"></i> تصدير (Excel)</button>
-                        <button class="btn btn-outline" style="font-size:13px; margin-right:10px; border-color:#e11d48; color:#e11d48;" onclick="exportSalesPDF()"><i class="ph ph-file-pdf"></i> تصدير (PDF)</button>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                        <button class="btn btn-primary" style="font-size:13px" onclick="exportSalesExcel()"><i class="ph ph-export"></i> تصدير (Excel)</button>
+                        <button class="btn btn-outline" style="font-size:13px; border-color:#e11d48; color:#e11d48;" onclick="exportSalesPDF()"><i class="ph ph-file-pdf"></i> تصدير (PDF)</button>
                         <button class="btn btn-outline" style="font-size:13px" onclick="window.print()"><i class="ph ph-printer"></i> طباعة التقرير</button>
                         <button class="btn btn-outline" style="font-size:13px; border-color:#8b5cf6; color:#8b5cf6;" onclick="openInvoicesFolder()"><i class="ph ph-folder-open"></i> الفواتير</button>
                     </div>
@@ -108,29 +110,55 @@
             <!-- Sales Dashboard -->
             <div class="sales-container">
                 <div class="sales-header no-print">
-                    <div style="display:flex; justify-content:space-between; align-items:center; width: 100%;">
+                    <div class="sales-header-inner">
                         <div>
                             <h2 style="font-size:18px; margin-bottom:5px;">قائمة مبيعات الفروع المجمعة</h2>
                             <p style="color:var(--text-secondary); font-size:13px;">تتم مزامنة ومتابعة المبيعات الصادرة من الكاشير هنا لحظياً</p>
                         </div>
-                        <div style="display:flex; gap:10px; align-items:center;">
-                            <button class="btn" style="background: rgba(34, 197, 94, 0.1); color: #22c55e; border: 1px solid #22c55e; font-size:13px;" onclick="fixNegativeBalances()"><i class="ph ph-wrench"></i> إصلاح الأرصدة</button>
-                            <button class="btn" style="background: rgba(239, 68, 68, 0.1); color: var(--accent-red); border: 1px solid var(--accent-red); font-size:13px;" onclick="clearSales()"><i class="ph ph-trash"></i> مسح السجل</button>
-                            <select id="sales-period-filter" class="input-modern" style="width:160px; font-size:13px; padding:6px 10px;">
-                                <option value="all">كافة المبيعات (منذ أول عملية)</option>
-                                <option value="today" selected>اليوم</option>
-                                <option value="yesterday">أمس</option>
-                                <option value="week">هذا الأسبوع</option>
-                                <option value="month">هذا الشهر</option>
-                                <option value="custom">تاريخ محدد...</option>
-                            </select>
-                            <div id="sales-custom-date-wrap" style="display:none; gap:5px; align-items:center;">
-                                <input type="date" id="sales-date-from" class="input-modern" style="padding:5px; font-size:12px; width:110px;">
-                                <span style="color:var(--text-muted); font-size:12px;">إلى</span>
-                                <input type="date" id="sales-date-to" class="input-modern" style="padding:5px; font-size:12px; width:110px;">
-                                <button class="btn btn-primary" onclick="loadSales()" style="padding:5px 10px; font-size:12px;">تصفية</button>
+                        <div class="sales-toolbar-controls">
+                            <button id="btn-fix-balances" class="btn" style="background: rgba(34, 197, 94, 0.1); color: #22c55e; border: 1px solid #22c55e; font-size:13px;" onclick="fixNegativeBalances()"><i class="ph ph-wrench"></i> إصلاح الأرصدة</button>
+                            <button id="btn-clear-sales" class="btn" style="background: rgba(239, 68, 68, 0.1); color: var(--accent-red); border: 1px solid var(--accent-red); font-size:13px;" onclick="clearSales()"><i class="ph ph-trash"></i> مسح السجل</button>
+                            <div id="sales-cashier-filter-wrap" class="cashier-filter-wrap">
+                                <select id="sales-cashier-filter" data-modern-select>
+                                    <option value="all">جميع الكواشير</option>
+                                </select>
+                            </div>
+                            <div id="sales-cashier-scoped-badge" class="cashier-scoped-badge" style="display:none;" data-active-cashier-label="">
+                                <i class="ph-fill ph-user-circle"></i>
+                                <span id="sales-cashier-scoped-text"></span>
+                            </div>
+                            <div class="sales-period-wrap">
+                                <select id="sales-period-filter" data-modern-select>
+                                    <option value="all">كافة المبيعات (منذ أول عملية)</option>
+                                    <option value="today" selected>اليوم</option>
+                                    <option value="yesterday">أمس</option>
+                                    <option value="week">هذا الأسبوع</option>
+                                    <option value="month">هذا الشهر</option>
+                                    <option value="custom">تاريخ محدد...</option>
+                                </select>
+                            </div>
+                            <div id="sales-custom-date-wrap" class="sales-custom-date-wrap" style="display:none;">
+                                <input type="date" id="sales-date-from" data-modern-date>
+                                <span style="color:var(--text-muted); font-size:12px; font-weight:700;">إلى</span>
+                                <input type="date" id="sales-date-to" data-modern-date>
+                                <button class="btn btn-primary" onclick="loadSales()" style="padding:8px 14px; font-size:12.5px;">تصفية</button>
                             </div>
                         </div>
+                    </div>
+                </div>
+
+                <!-- Active Cashier Filter Context Bar -->
+                <div id="sales-active-filter-bar" class="active-filter-bar no-print" style="display:none;">
+                    <div class="afb-info">
+                        <span class="afb-icon"><i class="ph-fill ph-identification-badge"></i></span>
+                        <div class="afb-text">
+                            <span class="afb-title">تقرير المبيعات مفلتر حسب الكاشير: <strong id="sales-afb-cashier">—</strong></span>
+                            <span class="afb-sub" id="sales-afb-meta">—</span>
+                        </div>
+                    </div>
+                    <div class="afb-actions">
+                        <button type="button" class="btn-afb-pdf" onclick="exportSalesPDF()"><i class="ph-fill ph-file-pdf"></i> تصدير تقرير الكاشير PDF</button>
+                        <button type="button" class="btn-afb-clear" id="sales-afb-clear" onclick="resetSalesCashierFilter()"><i class="ph ph-x"></i> مسح الفلتر</button>
                     </div>
                 </div>
 
@@ -165,9 +193,9 @@
                 <div class="sales-table-card">
                     <div class="sales-list-header no-print">
                         <h3 style="font-size:16px;">تفاصيل حركة المبيعات</h3>
-                        <div class="search-box" style="margin: 0; max-width: 300px;">
+                        <div class="search-box" style="margin: 0; max-width: 340px;">
                             <i class="ph ph-magnifying-glass"></i>
-                            <input type="text" id="sales-search" placeholder="ابحث برقم الطلب أو الطريقة..." class="input-modern" style="background:rgba(0,0,0,0.2)">
+                            <input type="text" id="sales-search" placeholder="ابحث برقم الطلب، اسم الكاشير، أو الطريقة..." class="input-modern" style="background:rgba(0,0,0,0.2)">
                         </div>
                     </div>
 
@@ -181,7 +209,7 @@
                                     <th>طريقة الدفع</th>
                                     <th>عدد الأصناف</th>
                                     <th>تفاصيل الطلب</th>
-                                    <th>المستخدم</th>
+                                    <th>الكاشير</th>
                                     <th>إجمالي الفاتورة</th>
                                     <th style="text-align: center;" class="no-print">خيارات</th>
                                 </tr>
@@ -204,9 +232,13 @@
     </div>
 
     <!-- Scripts -->
-    <script src="sales.js"></script>
     <script src="currency-helper.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
+    <script src="payment-split.js"></script>
+    <script src="cashier-report-core.js"></script>
+    <script src="modern-select.js"></script>
+    <script src="modern-date.js"></script>
+    <script src="sales.js"></script>
 </body>
 </html>

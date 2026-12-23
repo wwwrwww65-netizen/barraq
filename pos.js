@@ -740,7 +740,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 uuid: draft.uuid,
                 icv: draft.icv,
                 pih: draft.pih,
-                invoiceHash: draft.invoiceHash
+                invoiceHash: draft.invoiceHash,
+                cashier: draft.cashier || draft.emp || '',
+                cashierId: draft.cashierId || '',
+                cashierUsername: draft.cashierUsername || ''
             };
 
             setEditModeBadge(true, editingOrderId);
@@ -992,11 +995,34 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             const currentUserConf = localStorage.getItem('currentUser');
-            let cashierName = 'كاشير';
+            let operatorName = 'كاشير';
+            let operatorId = '';
+            let operatorUsername = '';
             try {
                 const u = JSON.parse(currentUserConf || '{}');
-                cashierName = u.username || u.name || 'كاشير';
+                const isOwnerUser = Boolean(u && (u.isOwner === true || u.role === 'المدير العام'));
+                if (isOwnerUser) {
+                    const rawOwnerName = String(u.displayName || u.name || localStorage.getItem('admin_fullname') || 'المدير العام')
+                        .replace(/\s*system\s*admin\s*/gi, '')
+                        .trim();
+                    operatorName = rawOwnerName || 'المدير العام';
+                    operatorId = 'owner';
+                    operatorUsername = String(u.loginUsername || localStorage.getItem('admin_username') || '').trim();
+                } else {
+                    operatorName = String(u.displayName || u.name || u.username || 'كاشير').trim() || 'كاشير';
+                    operatorId = String(u.empId || u.id || '').trim();
+                    operatorUsername = String(u.loginUsername || '').trim();
+                }
             } catch (e) { }
+
+            // معيار المحاسبة العالمي (Audit Trail): عند تعديل طلب سابق نُبقي الكاشير الأصلي كما هو ونسجّل من عدّله
+            const preservedCashier = (isEditingOrder && editDraftMeta && editDraftMeta.cashier) ? editDraftMeta.cashier : operatorName;
+            const preservedCashierId = (isEditingOrder && editDraftMeta && (editDraftMeta.cashier || editDraftMeta.cashierId))
+                ? (editDraftMeta.cashierId || '')
+                : operatorId;
+            const preservedCashierUsername = (isEditingOrder && editDraftMeta && (editDraftMeta.cashier || editDraftMeta.cashierUsername))
+                ? (editDraftMeta.cashierUsername || '')
+                : operatorUsername;
 
             const invoiceSubtotal = cart.reduce((sum, item) => sum + (Number(item.originalPrice != null ? item.originalPrice : item.price) || 0) * (Number(item.qty) || 1), 0);
             const invoicePromotionDiscount = Math.max(0, Number(promotionDiscountAmount) || 0);
@@ -1009,7 +1035,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 icv: (isEditingOrder && editDraftMeta && editDraftMeta.icv) ? editDraftMeta.icv : zatcaMeta.icv,
                 pih: (isEditingOrder && editDraftMeta && editDraftMeta.pih) ? editDraftMeta.pih : zatcaMeta.pih,
                 invoiceHash: (isEditingOrder && editDraftMeta && editDraftMeta.invoiceHash) ? editDraftMeta.invoiceHash : await createInvoiceHash(zatcaMeta.uuid + orderId + totalOrder + now.getTime()),
-                cashier: cashierName,
+                cashier: preservedCashier,
+                cashierId: preservedCashierId,
+                cashierUsername: preservedCashierUsername,
+                ...(isEditingOrder ? {
+                    editedBy: operatorName,
+                    editedById: operatorId,
+                    editedAt: now.getTime()
+                } : {}),
                 date: (isEditingOrder && editDraftMeta && editDraftMeta.date) ? editDraftMeta.date : now.toLocaleDateString('ar-u-nu-latn') + " " + now.toLocaleTimeString('ar-u-nu-latn'),
                 timestamp: (isEditingOrder && editDraftMeta && editDraftMeta.timestamp) ? editDraftMeta.timestamp : now.getTime(),
                 type: currentOrderType,

@@ -134,12 +134,21 @@
                 </section>
 
                 <!-- Search and Filters -->
-                <div class="orders-toolbar">
+                <div class="orders-toolbar no-print">
                     <div class="search-box">
                         <span class="orders-search-icon-wrap"><i class="ph-fill ph-magnifying-glass"></i></span>
-                        <input type="text" id="order-search" placeholder="ابحث برقم الطلب، اسم العميل، طريقة الدفع...">
+                        <input type="text" id="order-search" placeholder="ابحث برقم الطلب، اسم الكاشير، العميل، طريقة الدفع...">
                     </div>
                     <div class="filter-box">
+                        <div id="order-cashier-filter-wrap" class="cashier-filter-wrap">
+                            <select id="order-cashier-filter" data-modern-select>
+                                <option value="all">جميع الكواشير</option>
+                            </select>
+                        </div>
+                        <div id="order-cashier-scoped-badge" class="cashier-scoped-badge" style="display: none;" data-active-cashier-label="">
+                            <i class="ph-fill ph-user-circle"></i>
+                            <span id="order-cashier-scoped-text"></span>
+                        </div>
                         <select id="order-type-filter" data-modern-select>
                             <option value="all">جميع أنواع الطلبات</option>
                             <option value="محلي">محلي</option>
@@ -156,9 +165,24 @@
                         <div id="order-date-filter-wrap" class="order-date-filter-wrap" style="display: none;">
                             <input type="date" id="order-date-filter" data-modern-date>
                         </div>
-                        <button type="button" class="btn btn-outline orders-tool-btn btn-excel" onclick="window.exportTableToCSV('orders.csv')"><i class="ph-fill ph-file-xls"></i> Excel</button>
-                        <button type="button" class="btn btn-outline orders-tool-btn btn-pdf" onclick="window.exportPageToPDF('تقرير_مستر_كاشير.pdf')"><i class="ph-fill ph-file-pdf"></i> PDF</button>
+                        <button type="button" class="btn btn-outline orders-tool-btn btn-excel" onclick="exportOrdersExcel()"><i class="ph-fill ph-file-xls"></i> Excel</button>
+                        <button type="button" class="btn btn-outline orders-tool-btn btn-pdf" onclick="exportOrdersPDF()"><i class="ph-fill ph-file-pdf"></i> PDF</button>
                         <button type="button" class="btn btn-outline orders-tool-btn btn-print-page" onclick="window.print()"><i class="ph-fill ph-printer"></i> طباعة</button>
+                    </div>
+                </div>
+
+                <!-- Active Cashier Filter Context Strip -->
+                <div id="orders-active-filter-bar" class="active-filter-bar no-print" style="display: none;">
+                    <div class="afb-info">
+                        <span class="afb-icon"><i class="ph-fill ph-identification-badge"></i></span>
+                        <div class="afb-text">
+                            <span class="afb-title">التقرير مفلتر حسب الكاشير: <strong id="orders-afb-cashier">—</strong></span>
+                            <span class="afb-sub" id="orders-afb-meta">—</span>
+                        </div>
+                    </div>
+                    <div class="afb-actions">
+                        <button type="button" class="btn-afb-pdf" onclick="exportOrdersPDF()"><i class="ph-fill ph-file-pdf"></i> تصدير تقرير الكاشير PDF</button>
+                        <button type="button" class="btn-afb-clear" id="orders-afb-clear" onclick="resetOrdersCashierFilter()"><i class="ph ph-x"></i> مسح الفلتر</button>
                     </div>
                 </div>
 
@@ -166,6 +190,9 @@
                 <div class="orders-grid border-container" id="orders-grid">
                     <!-- JS Inject -->
                 </div>
+
+                <!-- Structured Print-Only Report Table (All Filtered Orders) -->
+                <div id="orders-print-report" class="orders-print-report print-only" style="display: none;"></div>
             </div>
         </main>
     </div>
@@ -190,8 +217,12 @@
                         <h4 id="mod-method">كاش</h4>
                     </div>
                     <div class="om-status-item">
-                        <p>الكاشير / الموظف</p>
-                        <h4 id="mod-cashier">الكاشير الرئيسي</h4>
+                        <p>الكاشير</p>
+                        <h4 id="mod-cashier">—</h4>
+                    </div>
+                    <div class="om-status-item" id="mod-edited-wrap" style="display:none;">
+                        <p>آخر تعديل بواسطة</p>
+                        <h4 id="mod-edited-by">—</h4>
                     </div>
                     <div class="om-status-item">
                         <p>نوع الطلب</p>
@@ -227,6 +258,8 @@
     <script src="currency-helper.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
+    <script src="payment-split.js"></script>
+    <script src="cashier-report-core.js"></script>
     <script src="modern-select.js"></script>
     <script src="modern-date.js"></script>
     <script src="orders.js"></script>

@@ -13,10 +13,16 @@ document.addEventListener('DOMContentLoaded', () => {
         'promotions_create', 'promotions_edit', 'promotions_toggle', 'promotions_delete'
     ];
     const SAFE_PERM_KEYS = [
-        'safe_view', 'drawer_drop', 'safe_manage', 'safe_withdraw'
+        'safe_view', 'drawer_drop', 'safe_manage', 'safe_withdraw', 'shift_close', 'day_close'
     ];
     const SAFE_VIEW_CHILD_KEYS = [
         'safe_manage', 'safe_withdraw'
+    ];
+    const KITCHEN_PERM_KEYS = [
+        'kitchen_access', 'kitchen_receive', 'kitchen_handover', 'kitchen_reports'
+    ];
+    const KITCHEN_CHILD_KEYS = [
+        'kitchen_receive', 'kitchen_handover', 'kitchen_reports'
     ];
 
     const defaultRoles = [
@@ -25,10 +31,12 @@ document.addEventListener('DOMContentLoaded', () => {
             icon: "ph-crown",
             desc: "صلاحيات مطلقة غير مقيدة",
             perms: { 
-                pos_access: true, pos_discount: true, pos_return: true, sales_access: true,
+                pos_access: true, pos_discount: true, pos_return: true, sales_access: true, sales_view_all: true,
                 promotions_access: true, promotions_create: true, promotions_edit: true,
                 promotions_toggle: true, promotions_delete: true,
                 safe_view: true, drawer_drop: true, safe_manage: true, safe_withdraw: true,
+                shift_close: true, day_close: true,
+                kitchen_access: true, kitchen_receive: true, kitchen_handover: true, kitchen_reports: true,
                 menu_manage: true, inv_manage: true, hr_manage: true, stats_access: true, sys_admin: true,
                 fatora_access: true
             }
@@ -38,10 +46,12 @@ document.addEventListener('DOMContentLoaded', () => {
             icon: "ph-monitor",
             desc: "إنطباع واستقبال طلبات الزبائن",
             perms: { 
-                pos_access: true, pos_discount: false, pos_return: false, sales_access: false,
+                pos_access: true, pos_discount: false, pos_return: false, sales_access: false, sales_view_all: false,
                 promotions_access: false, promotions_create: false, promotions_edit: false,
                 promotions_toggle: false, promotions_delete: false,
                 safe_view: false, drawer_drop: false, safe_manage: false, safe_withdraw: false,
+                shift_close: true, day_close: true,
+                kitchen_access: false, kitchen_receive: false, kitchen_handover: false, kitchen_reports: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }
@@ -51,10 +61,12 @@ document.addEventListener('DOMContentLoaded', () => {
             icon: "ph-package",
             desc: "توريد الأغذية ومراقبة الاستهلاك",
             perms: { 
-                pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
+                pos_access: false, pos_discount: false, pos_return: false, sales_access: false, sales_view_all: false,
                 promotions_access: false, promotions_create: false, promotions_edit: false,
                 promotions_toggle: false, promotions_delete: false,
                 safe_view: false, drawer_drop: false, safe_manage: false, safe_withdraw: false,
+                shift_close: false, day_close: false,
+                kitchen_access: true, kitchen_receive: true, kitchen_handover: true, kitchen_reports: true,
                 menu_manage: true, inv_manage: true, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }
@@ -64,10 +76,12 @@ document.addEventListener('DOMContentLoaded', () => {
             icon: "ph-link",
             desc: "منصة فوترة / ZATCA دون صلاحيات محاسبة كاملة",
             perms: {
-                pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
+                pos_access: false, pos_discount: false, pos_return: false, sales_access: false, sales_view_all: false,
                 promotions_access: false, promotions_create: false, promotions_edit: false,
                 promotions_toggle: false, promotions_delete: false,
                 safe_view: false, drawer_drop: false, safe_manage: false, safe_withdraw: false,
+                shift_close: false, day_close: false,
+                kitchen_access: false, kitchen_receive: false, kitchen_handover: false, kitchen_reports: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: true
             }
@@ -101,10 +115,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 });
                 const isAccManager = isSuperRole || r.perms.hr_manage === true;
+                const isOpsOrFinance = isSuperRole || r.perms.sys_admin === true || r.perms.pos_access === true || r.perms.sales_access === true || r.perms.hr_manage === true;
+                const isKitchenDefault = isSuperRole || r.perms.inv_manage === true;
                 if (r.perms.safe_view === undefined) { r.perms.safe_view = isAccManager; migrated = true; }
                 if (r.perms.drawer_drop === undefined) { r.perms.drawer_drop = isAccManager; migrated = true; }
                 if (r.perms.safe_manage === undefined) { r.perms.safe_manage = isAccManager; migrated = true; }
                 if (r.perms.safe_withdraw === undefined) { r.perms.safe_withdraw = isSuperRole; migrated = true; }
+                if (r.perms.shift_close === undefined) { r.perms.shift_close = isOpsOrFinance; migrated = true; }
+                if (r.perms.day_close === undefined) { r.perms.day_close = isOpsOrFinance; migrated = true; }
+                KITCHEN_PERM_KEYS.forEach((pk) => {
+                    if (r.perms[pk] === undefined) {
+                        r.perms[pk] = isKitchenDefault;
+                        migrated = true;
+                    }
+                });
+                if (r.perms.sales_view_all === undefined) { r.perms.sales_view_all = isSuperRole || r.perms.sys_admin === true; migrated = true; }
             });
             if (migrated) saveRoles();
         }
@@ -163,11 +188,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const editingTitle = document.getElementById('editing-role-name');
 
     const permKeys = [
-        'pos_access', 'pos_discount', 'pos_return', 'sales_access',
+        'pos_access', 'pos_discount', 'pos_return', 'sales_access', 'sales_view_all',
         'promotions_access', 'promotions_create', 'promotions_edit', 'promotions_toggle', 'promotions_delete',
-        'safe_view', 'drawer_drop', 'safe_manage', 'safe_withdraw',
+        'safe_view', 'drawer_drop', 'safe_manage', 'safe_withdraw', 'shift_close', 'day_close',
+        'kitchen_access', 'kitchen_receive', 'kitchen_handover', 'kitchen_reports',
         'menu_manage', 'inv_manage', 'hr_manage', 'stats_access', 'sys_admin', 'fatora_access'
     ];
+
+    // Smart dependency between sales_access and sales_view_all
+    const salesAccessCheckbox = document.getElementById('p_sales_access');
+    const salesViewAllCheckbox = document.getElementById('p_sales_view_all');
+    if (salesAccessCheckbox && salesViewAllCheckbox) {
+        salesAccessCheckbox.addEventListener('change', () => {
+            if (!salesAccessCheckbox.checked) salesViewAllCheckbox.checked = false;
+        });
+        salesViewAllCheckbox.addEventListener('change', () => {
+            if (salesViewAllCheckbox.checked) salesAccessCheckbox.checked = true;
+        });
+    }
 
     // Smart dependency between promotions_access and its 4 sub-actions
     const promoAccessCheckbox = document.getElementById('p_promotions_access');
@@ -210,6 +248,29 @@ document.addEventListener('DOMContentLoaded', () => {
             el.addEventListener('change', () => {
                 if (el.checked && safeViewCheckbox) {
                     safeViewCheckbox.checked = true;
+                }
+            });
+        }
+    });
+
+    // Smart dependency between kitchen_access and its 3 sub-actions
+    const kitchenAccessCheckbox = document.getElementById('p_kitchen_access');
+    if (kitchenAccessCheckbox) {
+        kitchenAccessCheckbox.addEventListener('change', () => {
+            if (!kitchenAccessCheckbox.checked) {
+                KITCHEN_CHILD_KEYS.forEach((ck) => {
+                    const el = document.getElementById(`p_${ck}`);
+                    if (el) el.checked = false;
+                });
+            }
+        });
+    }
+    KITCHEN_CHILD_KEYS.forEach((ck) => {
+        const el = document.getElementById(`p_${ck}`);
+        if (el) {
+            el.addEventListener('change', () => {
+                if (el.checked && kitchenAccessCheckbox) {
+                    kitchenAccessCheckbox.checked = true;
                 }
             });
         }
@@ -258,6 +319,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const el = document.getElementById(`p_${k}`);
                 if (el) roles[currentRoleIndex].perms[k] = el.checked;
             });
+            // Guarantee consistency: viewing all cashiers' sales implies sales_access
+            if (roles[currentRoleIndex].perms.sales_view_all === true) {
+                roles[currentRoleIndex].perms.sales_access = true;
+            }
             // Guarantee consistency: any promotion action implies page access
             if (PROMOTION_CHILD_KEYS.some(ck => roles[currentRoleIndex].perms[ck] === true)) {
                 roles[currentRoleIndex].perms.promotions_access = true;
@@ -265,6 +330,10 @@ document.addEventListener('DOMContentLoaded', () => {
             // Guarantee consistency: managing/withdrawing from Main Safe implies viewing Main Safe
             if (SAFE_VIEW_CHILD_KEYS.some(ck => roles[currentRoleIndex].perms[ck] === true)) {
                 roles[currentRoleIndex].perms.safe_view = true;
+            }
+            // Guarantee consistency: any kitchen sub-action implies kitchen_access
+            if (KITCHEN_CHILD_KEYS.some(ck => roles[currentRoleIndex].perms[ck] === true)) {
+                roles[currentRoleIndex].perms.kitchen_access = true;
             }
             
             saveRoles();
@@ -300,10 +369,12 @@ document.addEventListener('DOMContentLoaded', () => {
             icon: "ph-user", // generic
             desc: "دور وظيفي مخصص",
             perms: { 
-                pos_access: false, pos_discount: false, pos_return: false, sales_access: false,
+                pos_access: false, pos_discount: false, pos_return: false, sales_access: false, sales_view_all: false,
                 promotions_access: false, promotions_create: false, promotions_edit: false,
                 promotions_toggle: false, promotions_delete: false,
                 safe_view: false, drawer_drop: false, safe_manage: false, safe_withdraw: false,
+                shift_close: false, day_close: false,
+                kitchen_access: false, kitchen_receive: false, kitchen_handover: false, kitchen_reports: false,
                 menu_manage: false, inv_manage: false, hr_manage: false, stats_access: false, sys_admin: false,
                 fatora_access: false
             }

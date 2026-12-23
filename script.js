@@ -104,14 +104,30 @@ if (!_isPublicAuthPage) {
                             }
                         });
                         const isAccManager = isSuperRole || r.perms.hr_manage === true;
+                        const isOpsOrFinance = isSuperRole || r.perms.sys_admin === true || r.perms.pos_access === true || r.perms.sales_access === true || r.perms.hr_manage === true;
+                        const isKitchenDefault = isSuperRole || r.perms.inv_manage === true;
                         if (r.perms.safe_view === undefined) { r.perms.safe_view = isAccManager; changed = true; }
                         if (r.perms.drawer_drop === undefined) { r.perms.drawer_drop = isAccManager; changed = true; }
                         if (r.perms.safe_manage === undefined) { r.perms.safe_manage = isAccManager; changed = true; }
                         if (r.perms.safe_withdraw === undefined) { r.perms.safe_withdraw = isSuperRole; changed = true; }
+                        if (r.perms.shift_close === undefined) { r.perms.shift_close = isOpsOrFinance; changed = true; }
+                        if (r.perms.day_close === undefined) { r.perms.day_close = isOpsOrFinance; changed = true; }
+                        if (r.perms.kitchen_access === undefined) { r.perms.kitchen_access = isKitchenDefault; changed = true; }
+                        if (r.perms.kitchen_receive === undefined) { r.perms.kitchen_receive = isKitchenDefault; changed = true; }
+                        if (r.perms.kitchen_handover === undefined) { r.perms.kitchen_handover = isKitchenDefault; changed = true; }
+                        if (r.perms.kitchen_reports === undefined) { r.perms.kitchen_reports = isKitchenDefault; changed = true; }
+                        if (r.perms.sales_view_all === undefined) { r.perms.sales_view_all = isSuperRole || r.perms.sys_admin === true; changed = true; }
                     });
                     if (changed) localStorage.setItem('system_roles', JSON.stringify(roles));
                 } catch (_) { /* ignore */ }
             })();
+
+            const isSuperAdminUser = (u) => {
+                if (!u || typeof u !== 'object') return false;
+                if (u.isOwner === true) return true;
+                const rName = String(u.role || '');
+                return rName === 'المدير العام' || rName.includes('Super Admin') || rName.includes('المدير العام');
+            };
 
             // Map each page to the exact permission key defined in permissions.js
             const pageMap = {
@@ -124,19 +140,21 @@ if (!_isPublicAuthPage) {
                 'orders.html':        'sales_access',
                 'cashier-report.html': 'sales_access',
                 'delivery-companies.html': 'delivery_companies_access',
+                'hungerstation.html': 'delivery_companies_access',
                 'promotions.html':    'promotions_access',
+                'day-closures.html':  'day_close',
 
                 // الأصناف والمنيو
                 'menu.html':          'menu_manage',
                 'add-category.html':  'menu_manage',
                 'add-item.html':      'menu_manage',
 
-                // المخازن والمشتريات
+                // المخازن والمشتريات والمطبخ
                 'inventory.html':     'inv_manage',
                 'purchases.html':     'inv_manage',
                 'inv-documents.html': 'inv_manage',
                 'suppliers.html':     'inv_manage',
-                'kitchen-production.html': 'inv_manage',
+                'kitchen-production.html': 'kitchen_access',
 
                 // الموظفين والمحاسبة
                 'staff.html':         'hr_manage',
@@ -149,8 +167,10 @@ if (!_isPublicAuthPage) {
                 'profit-loss.html':   'hr_manage',
                 'fatora.html':        'fatora_access',
 
-                // الإحصائيات
+                // الإحصائيات والتحليلات
                 'statistics.html':    'stats_access',
+                'analytics-bestsellers.html': 'analytics_bestsellers_access',
+                'analytics-delivery.html': 'analytics_bestsellers_access',
 
                 // إعدادات النظام والصلاحيات
                 'settings.html':      'sys_admin',
@@ -169,6 +189,23 @@ if (!_isPublicAuthPage) {
                 if (requiredPerm === 'delivery_companies_access') {
                     return perms.sales_access === true || perms.menu_manage === true || perms.sys_admin === true;
                 }
+                if (requiredPerm === 'analytics_bestsellers_access') {
+                    return perms.stats_access === true || perms.sales_access === true;
+                }
+                if (requiredPerm === 'kitchen_access') {
+                    return perms.kitchen_receive === true ||
+                        perms.kitchen_handover === true ||
+                        perms.kitchen_reports === true ||
+                        (perms.kitchen_access === undefined && perms.inv_manage === true);
+                }
+                if (requiredPerm === 'shift_close' || requiredPerm === 'day_close') {
+                    return perms[requiredPerm] === undefined && (
+                        perms.pos_access === true ||
+                        perms.sales_access === true ||
+                        perms.hr_manage === true ||
+                        perms.sys_admin === true
+                    );
+                }
                 if (requiredPerm === 'safe_view') {
                     return perms.safe_manage === true ||
                         perms.safe_withdraw === true ||
@@ -182,8 +219,8 @@ if (!_isPublicAuthPage) {
                     const raw = localStorage.getItem('currentUser');
                     if (!raw) return false;
                     const u = JSON.parse(raw);
+                    if (isSuperAdminUser(u)) return true;
                     const rName = String(u.role || '');
-                    if (rName === 'المدير العام' || rName.includes('Super Admin') || rName.includes('المدير العام')) return true;
                     const sysRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
                     const roleObj = sysRoles.find((r) => r && r.name === rName);
                     if (!roleObj || !roleObj.perms) return false;
@@ -199,9 +236,9 @@ if (!_isPublicAuthPage) {
 
             // 1. الحماية الصارمة للمسارات (Route Guard)
             if (currentPageKey) {
-                if (cUser.role !== 'المدير العام') {
+                if (!isSuperAdminUser(cUser)) {
                     const systemRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
-                    const myRole = systemRoles.find(r => r.name === cUser.role);
+                    const myRole = systemRoles.find(r => r && r.name === cUser.role);
                     const requiredPerm = pageMap[currentPageKey];
 
                     if (!myRole || !hasPagePermission(myRole.perms, requiredPerm)) {
@@ -217,18 +254,19 @@ if (!_isPublicAuthPage) {
 
             // 2. وظيفة إخفاء/إظهار العناصر حسب الصلاحيات المحدّثة لحظياً (UI Filtering)
             window.syncGlobalPermissionsUI = function() {
-                if (cUser.role === 'المدير العام' || cUser.isOwner === true) return; // المدير يرى كل شيء
+                if (isSuperAdminUser(cUser)) return; // المدير يرى كل شيء
 
                 const systemRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
                 const myRole = systemRoles.find(r => r && r.name === cUser.role);
                 if (!myRole || !myRole.perms) return;
 
-                // فحص كل الروابط في الصفحة (Sidebar + Dashboard Buttons) مع إظهار المسموح وإخفاء الممنوع
+                // فحص كل الروابط في الصفحة (Sidebar + Dashboard Buttons) مع دعم الروابط ذات query string
                 const links = document.querySelectorAll('a[href]');
                 links.forEach(link => {
-                    const href = link.getAttribute('href');
-                    if (!href) return;
-                    const targetPage = Object.keys(pageMap).find(p => href.endsWith(p));
+                    const rawHref = link.getAttribute('href');
+                    if (!rawHref) return;
+                    const cleanHref = rawHref.split('?')[0].split('#')[0];
+                    const targetPage = Object.keys(pageMap).find(p => cleanHref.endsWith(p));
                     
                     if (targetPage) {
                         const requiredPerm = pageMap[targetPage];
@@ -241,7 +279,8 @@ if (!_isPublicAuthPage) {
 
                 // إظهار أو إخفاء المجموعات حسب وجود عناصر مرئية داخلها
                 document.querySelectorAll('.nav-group').forEach(group => {
-                    const visibleItems = Array.from(group.querySelectorAll('.nav-item')).filter(i => i.style.display !== 'none');
+                    const items = Array.from(group.querySelectorAll('.nav-item'));
+                    const visibleItems = items.filter(i => i.style.display !== 'none');
                     group.style.display = visibleItems.length === 0 ? 'none' : '';
                 });
             };
@@ -253,7 +292,7 @@ if (!_isPublicAuthPage) {
                         window.syncGlobalPermissionsUI();
                     }
                     if (_permRevokedRedirected || !currentPageKey) return;
-                    if (cUser.role === 'المدير العام' || cUser.isOwner === true) return;
+                    if (isSuperAdminUser(cUser)) return;
                     const systemRoles = JSON.parse(localStorage.getItem('system_roles') || '[]');
                     const myRole = systemRoles.find(r => r && r.name === cUser.role);
                     const requiredPerm = pageMap[currentPageKey];
@@ -1538,6 +1577,7 @@ window.syncGlobalSettings = function() {
             ev.stopPropagation();
             _globalDrop.style.display = 'none';
             localStorage.removeItem('currentUser');
+            try { localStorage.removeItem('_dashboard_kpi_snap'); } catch (_) {}
             window.location.href = 'login.html';
         });
 
@@ -1629,7 +1669,7 @@ window.syncGlobalSettings = function() {
         const adminUser = (localStorage.getItem('admin_username') || '').trim();
         const adminFull = (localStorage.getItem('admin_fullname') || '').trim();
         if (adminUser) {
-            knownUsers.push({ username: adminUser, display: adminFull || 'المدير العام System Admin', role: 'المدير العام' });
+            knownUsers.push({ username: adminUser, display: adminFull || 'المدير العام', role: 'المدير العام' });
         }
 
         // 2. الموظفون من system_roles
@@ -1694,6 +1734,7 @@ window.syncGlobalSettings = function() {
                 _globalDrop.style.display = 'none';
                 // تسجيل خروج وانتقال لصفحة الدخول مع username جاهز
                 localStorage.removeItem('currentUser');
+                try { localStorage.removeItem('_dashboard_kpi_snap'); } catch (_) {}
                 window.location.href = 'login.html?switch=' + encodeURIComponent(u.username);
             });
             section.appendChild(item);
@@ -2371,6 +2412,18 @@ document.addEventListener("DOMContentLoaded", function() {
                 }
             });
             dynDelivNav.innerHTML = html;
+            if (typeof window.syncGlobalPermissionsUI === 'function') {
+                window.syncGlobalPermissionsUI();
+            } else {
+                const group = dynDelivNav.closest('.nav-group');
+                if (group && !html.trim()) group.style.display = 'none';
+            }
+            // Also hide delivery group cleanly if empty even for super admins
+            const delivGroup = dynDelivNav.closest('.nav-group');
+            if (delivGroup) {
+                const visibleDeliv = Array.from(delivGroup.querySelectorAll('.nav-item')).filter((i) => i.style.display !== 'none');
+                delivGroup.style.display = visibleDeliv.length === 0 ? 'none' : '';
+            }
             
             // Remove active state from original hungerstation link if we are viewing a different company
             const urlParams = new URLSearchParams(window.location.search);

@@ -290,6 +290,26 @@ window.addEventListener('beforeprint', () => {
         }
         periodInfo = `<div style="font-size:14px; font-weight:800; color:#334155 !important; margin-top:6px; text-align:center; line-height:1.4;">${text} ${dateDetails}</div>`;
     }
+
+    // Detect active cashier filter on the page for direct print / PDF header
+    const escPrint = (v) => String(v == null ? '' : v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    let cashierInfo = '';
+    const cashierSelect =
+        document.querySelector('select[id*="cashier-filter"]') ||
+        document.getElementById('filter-cashier');
+    const scopedCashierEl = document.querySelector('[data-active-cashier-label]');
+    if (scopedCashierEl && scopedCashierEl.getAttribute('data-active-cashier-label')) {
+        cashierInfo = `<div style="font-size:13px; font-weight:800; color:#0369a1 !important; margin-top:4px; text-align:center;">الكاشير: ${escPrint(scopedCashierEl.getAttribute('data-active-cashier-label'))}</div>`;
+    } else if (cashierSelect && cashierSelect.value && cashierSelect.value !== 'all') {
+        const cLabel = cashierSelect.options[cashierSelect.selectedIndex]?.text || '';
+        if (cLabel) {
+            cashierInfo = `<div style="font-size:13px; font-weight:800; color:#0369a1 !important; margin-top:4px; text-align:center;">الكاشير: ${escPrint(cLabel)}</div>`;
+        }
+    }
     
     const dateStr = new Date().toLocaleString('en-GB', { 
         year: 'numeric', 
@@ -321,6 +341,7 @@ window.addEventListener('beforeprint', () => {
                     <div style="background:#f8fafc !important; padding:8px 24px; border:2px solid #cbd5e1 !important; border-radius:25px; box-shadow:0 2px 8px rgba(0,0,0,0.05) !important;">
                         <span style="font-size:16px; font-weight:800; color:#0f172a !important;">${pageTitle}</span>
                         ${periodInfo}
+                        ${cashierInfo}
                     </div>
                 </div>
                 

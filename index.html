@@ -401,6 +401,329 @@
             font-variant-numeric: tabular-nums;
         }
 
+        /* Featured Main Safe (1115) & Bank (1120) KPI Cards + Interactive Affordance */
+        .dashboard-grid .kpi-cards .kpi-card[data-kpi-id="main_safe"] {
+            background: linear-gradient(155deg, rgba(16, 185, 129, 0.22), rgba(15, 23, 42, 0.94) 68%) !important;
+            border-color: rgba(16, 185, 129, 0.42) !important;
+        }
+
+        .dashboard-grid .kpi-cards .kpi-card[data-kpi-id="bank_balance"] {
+            background: linear-gradient(155deg, rgba(99, 102, 241, 0.2), rgba(15, 23, 42, 0.94) 68%) !important;
+            border-color: rgba(129, 140, 248, 0.36) !important;
+        }
+
+        .dashboard-grid .kpi-card.kpi-clickable {
+            cursor: pointer;
+        }
+
+        .dashboard-grid .kpi-card .kpi-link-hint {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            font-size: 14px;
+            color: var(--text-muted);
+            opacity: 0.55;
+            transition: opacity 0.2s ease, transform 0.2s ease, color 0.2s ease;
+        }
+
+        .dashboard-grid .kpi-card.kpi-clickable:hover .kpi-link-hint {
+            opacity: 1;
+            color: #34d399;
+            transform: translate(-2px, -2px);
+        }
+
+        .kpi-icon.indigo {
+            background: rgba(99, 102, 241, 0.16);
+            color: #818cf8;
+        }
+
+        .kpi-icon.teal {
+            background: rgba(20, 184, 166, 0.16);
+            color: #2dd4bf;
+        }
+
+        /* Hero Pills Row + Cashier Scope Pill */
+        .dashboard-grid .hero-pills-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .dashboard-grid .hero-scope-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: rgba(245, 158, 11, 0.14);
+            border: 1px solid rgba(245, 158, 11, 0.38);
+            color: #fbbf24;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+
+        /* Delivery Channel Badge in Recent Orders */
+        .order-type.delivery {
+            background: rgba(245, 158, 11, 0.15);
+            color: #fbbf24;
+            border: 1px solid rgba(245, 158, 11, 0.35);
+        }
+
+        /* Live Inventory Alerts Rows */
+        .inv-alert-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 11px 13px;
+            border-radius: 12px;
+            border: 1px solid rgba(148, 163, 184, 0.12);
+            background: rgba(2, 6, 23, 0.28);
+            margin-bottom: 8px;
+            text-decoration: none;
+            color: inherit;
+            transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+        }
+
+        .inv-alert-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .inv-alert-row:hover {
+            transform: translateX(-2px);
+            border-color: rgba(245, 158, 11, 0.45);
+            background: rgba(245, 158, 11, 0.08);
+        }
+
+        .inv-alert-row.inv-alert-critical {
+            border-right: 3px solid #ef4444;
+        }
+
+        .inv-alert-row.inv-alert-warning {
+            border-right: 3px solid #f59e0b;
+        }
+
+        .inv-alert-main {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+
+        .inv-alert-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            font-size: 18px;
+        }
+
+        .inv-alert-critical .inv-alert-icon {
+            background: rgba(239, 68, 68, 0.16);
+            color: #f87171;
+        }
+
+        .inv-alert-warning .inv-alert-icon {
+            background: rgba(245, 158, 11, 0.16);
+            color: #fbbf24;
+        }
+
+        .inv-alert-info h4 {
+            margin: 0;
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 180px;
+        }
+
+        .inv-alert-info p {
+            margin: 2px 0 0;
+            font-size: 0.74rem;
+            color: var(--text-muted);
+        }
+
+        .inv-alert-qty {
+            text-align: left;
+            flex-shrink: 0;
+        }
+
+        .inv-alert-qty strong {
+            display: block;
+            font-size: 0.86rem;
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .inv-alert-critical .inv-alert-qty strong {
+            color: #f87171;
+        }
+
+        .inv-alert-warning .inv-alert-qty strong {
+            color: #fbbf24;
+        }
+
+        .inv-alert-qty span {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+        }
+
+        /* Clean Role Workspace Card when User Has No Financial Dashboard Widgets */
+        .role-workspace-empty {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            padding: 26px 28px;
+            border-radius: 20px;
+            border: 1px solid rgba(59, 130, 246, 0.25);
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.92));
+            box-shadow: 0 14px 32px rgba(2, 6, 23, 0.25);
+        }
+
+        .role-workspace-empty h3 {
+            margin: 0 0 6px;
+            font-size: 1.15rem;
+            font-weight: 800;
+            color: var(--text-primary);
+        }
+
+        .role-workspace-empty p {
+            margin: 0;
+            font-size: 0.88rem;
+            color: var(--text-secondary);
+        }
+
+        /* Global Command Search Dropdown (Fixed on body — zero clipping) */
+        #dashboard-search-results {
+            position: fixed;
+            z-index: 2147482900;
+            background: rgba(15, 23, 42, 0.98);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            border-radius: 16px;
+            box-shadow: 0 22px 50px rgba(2, 6, 23, 0.65);
+            max-height: 420px;
+            overflow-y: auto;
+            direction: rtl;
+            font-family: 'Cairo', sans-serif;
+            display: none;
+            padding: 8px;
+        }
+
+        .ds-group-title {
+            font-size: 0.72rem;
+            font-weight: 800;
+            color: #94a3b8;
+            padding: 6px 10px 4px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .ds-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 9px 11px;
+            border-radius: 10px;
+            text-decoration: none;
+            color: #f1f5f9;
+            font-size: 0.84rem;
+            transition: background 0.14s ease;
+        }
+
+        .ds-item:hover {
+            background: rgba(59, 130, 246, 0.16);
+        }
+
+        .ds-item-sub {
+            font-size: 0.74rem;
+            color: #94a3b8;
+            margin-top: 2px;
+        }
+
+        .ds-item-val {
+            font-weight: 800;
+            font-size: 0.82rem;
+            color: #34d399;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .ds-empty {
+            padding: 22px 14px;
+            text-align: center;
+            font-size: 0.84rem;
+            color: #94a3b8;
+        }
+
+        /* Light Theme Overrides for New Dashboard 2027 Components */
+        body.light-theme .dashboard-grid .kpi-cards .kpi-card[data-kpi-id="main_safe"] {
+            background: linear-gradient(155deg, rgba(16, 185, 129, 0.12), #ffffff 68%) !important;
+            border-color: rgba(16, 185, 129, 0.35) !important;
+        }
+
+        body.light-theme .dashboard-grid .kpi-cards .kpi-card[data-kpi-id="bank_balance"] {
+            background: linear-gradient(155deg, rgba(99, 102, 241, 0.1), #ffffff 68%) !important;
+            border-color: rgba(99, 102, 241, 0.3) !important;
+        }
+
+        body.light-theme .dashboard-grid .hero-scope-pill {
+            background: rgba(245, 158, 11, 0.12);
+            color: #b45309;
+        }
+
+        body.light-theme .order-type.delivery {
+            background: rgba(245, 158, 11, 0.14);
+            color: #b45309;
+        }
+
+        body.light-theme .inv-alert-row {
+            background: #f8fafc;
+            border-color: rgba(15, 23, 42, 0.08);
+        }
+
+        body.light-theme .inv-alert-row:hover {
+            background: #fffbeb;
+        }
+
+        body.light-theme .role-workspace-empty {
+            background: linear-gradient(135deg, #ffffff, #f8fafc);
+            border-color: rgba(59, 130, 246, 0.22);
+        }
+
+        body.light-theme #dashboard-search-results {
+            background: rgba(255, 255, 255, 0.99);
+            border-color: rgba(15, 23, 42, 0.12);
+            box-shadow: 0 20px 45px rgba(15, 23, 42, 0.16);
+        }
+
+        body.light-theme .ds-item {
+            color: #0f172a;
+        }
+
+        body.light-theme .ds-item:hover {
+            background: #eff6ff;
+        }
+
+        body.light-theme .ds-item-sub,
+        body.light-theme .ds-group-title,
+        body.light-theme .ds-empty {
+            color: #64748b;
+        }
+
+        body.light-theme .ds-item-val {
+            color: #047857;
+        }
+
         /* Middle & Bottom Bento Cards */
         .dashboard-grid .chart-card,
         .dashboard-grid .top-items-card,
@@ -894,6 +1217,8 @@
                     <a href="customers.html" class="nav-item"><i class="ph ph-users-three"></i><span>العملاء</span></a>
                     <a href="accounting.html" class="nav-item"><i class="ph ph-calculator"></i><span>النظام
                             المحاسبي</span></a>
+                    <a href="acc-banks.html" class="nav-item"><i class="ph ph-vault"></i><span>الخزينة
+                            والبنوك</span></a>
                     <a href="statistics.html" class="nav-item"><i
                             class="ph ph-chart-pie"></i><span>الإحصائيات</span></a>
                     <a href="profit-loss.html" class="nav-item"><i class="ph ph-scales"></i><span>الأرباح
@@ -927,16 +1252,16 @@
             <header class="top-header">
                 <div class="search-bar">
                     <i class="ph ph-magnifying-glass"></i>
-                    <input type="text" placeholder="ابحث عن طلب، صنف، أو عميل...">
+                    <input type="text" id="dashboard-global-search" autocomplete="off" placeholder="ابحث عن طلب، صنف، عميل، أو مخزون...">
                 </div>
 
                 <div class="header-actions">
                     <div class="datetime" id="datetime-display">
                         <!-- Time injected via JS -->
                     </div>
-                    <button class="icon-btn notification-btn">
+                    <button class="icon-btn notification-btn" type="button" title="مركز الإشعارات">
                         <i class="ph ph-bell"></i>
-                        <span class="badge">3</span>
+                        <span class="badge" style="display:none;"></span>
                     </button>
                     <div class="user-profile">
                         <img src="avatar.svg" alt="صورة المستخدم" class="avatar">
@@ -955,31 +1280,37 @@
                 <div class="dashboard-top-bar">
                     <div class="dashboard-top-row">
                         <div class="hero-title-wrap">
-                            <span class="hero-live-pill">
-                                <span class="hero-live-dot"></span>
-                                <span>النظام نشط • تحديث لحظي</span>
-                            </span>
+                            <div class="hero-pills-row">
+                                <span class="hero-live-pill">
+                                    <span class="hero-live-dot"></span>
+                                    <span>النظام نشط • تحديث لحظي</span>
+                                </span>
+                                <span class="hero-scope-pill" id="dashboard-scope-pill" style="display:none;">
+                                    <i class="ph-fill ph-user-focus"></i>
+                                    <span>نطاق العرض: عملياتك الشخصية فقط</span>
+                                </span>
+                            </div>
                             <div class="page-title">
                                 <h1>نظرة عامة على الكاشير</h1>
-                                <p>الوردية الحالية مفتوحة منذ 04:22 ساعة</p>
+                                <p id="shift-duration-text">جاري حساب مدة الوردية الحالية...</p>
                             </div>
                         </div>
 
                         <div class="hero-controls">
-                            <div class="time-filters">
-                                <button class="filter-btn active">اليوم</button>
-                                <button class="filter-btn">الأمس</button>
-                                <button class="filter-btn">الـ 7 أيام</button>
+                            <div class="time-filters" id="dashboard-time-filters">
+                                <button type="button" class="filter-btn active" data-period="today">اليوم</button>
+                                <button type="button" class="filter-btn" data-period="yesterday">الأمس</button>
+                                <button type="button" class="filter-btn" data-period="week">الـ 7 أيام</button>
                             </div>
-                            <a href="pos.html" class="hero-pos-cta">
+                            <a href="pos.html" id="btn-hero-new-order" class="hero-pos-cta">
                                 <i class="ph-fill ph-plus-circle" style="font-size: 20px;"></i>
                                 <span>طلب جديد</span>
                             </a>
                         </div>
                     </div>
 
-                    <div class="top-bar-actions">
-                        <div class="command-zone command-zone-nav">
+                    <div class="top-bar-actions" id="dashboard-command-dock">
+                        <div class="command-zone command-zone-nav" id="command-zone-nav">
                             <div class="command-zone-label">
                                 <i class="ph-fill ph-lightning" style="color: #60a5fa;"></i>
                                 <span>الوصول السريع للأقسام</span>
@@ -987,8 +1318,10 @@
                             <div class="action-buttons">
                                 <a href="statistics.html" class="btn btn-outline" style="text-decoration: none;"><i
                                         class="ph-fill ph-chart-pie-slice" style="color: #fbbf24;"></i> الإحصائيات</a>
+                                <a href="acc-banks.html" class="btn btn-outline" style="text-decoration: none;"><i
+                                        class="ph-fill ph-vault" style="color: #10b981;"></i> الخزينة والبنوك</a>
                                 <a href="accounting.html" class="btn btn-outline" style="text-decoration: none;"><i
-                                        class="ph-fill ph-vault" style="color: #34d399;"></i> النظام المحاسبي</a>
+                                        class="ph-fill ph-calculator" style="color: #34d399;"></i> النظام المحاسبي</a>
                                 <a href="inventory.html" class="btn btn-outline" style="text-decoration: none;"><i
                                         class="ph-fill ph-package" style="color: #60a5fa;"></i> المخازن</a>
                                 <a href="returns.html" class="btn btn-outline" style="text-decoration: none;"><i
@@ -997,7 +1330,7 @@
                                         class="ph-fill ph-hand-coins" style="color: #f472b6;"></i> مصروف</a>
                                 <a href="cashier-report.html" class="btn btn-outline" style="text-decoration: none;"><i
                                         class="ph-fill ph-identification-card" style="color: #c084fc;"></i> تقارير
-                                    الكاشيرين</a>
+                                    الكواشير</a>
                                 <a href="day-closures.html" class="btn btn-outline" style="text-decoration: none;"><i
                                         class="ph-fill ph-lock-key" style="color: #10b981;"></i> سجلات الاقفال</a>
                                 <a href="promotions.html" class="btn btn-outline" style="text-decoration: none;"><i
@@ -1005,111 +1338,125 @@
                             </div>
                         </div>
 
-                        <div class="command-zone command-zone-shift">
+                        <div class="command-zone command-zone-shift" id="command-zone-shift">
                             <div class="command-zone-label">
                                 <i class="ph-fill ph-sliders-horizontal" style="color: #34d399;"></i>
                                 <span>إدارة الدرج والوردية</span>
                             </div>
                             <div class="action-buttons">
-                                <button class="btn btn-outline" onclick="openShiftFloatModal()"><i
-                                        class="ph-fill ph-money" style="color: #fcd34d;"></i> رصيد مبدئي للدرج</button>
-                                <button class="btn btn-outline" onclick="addExtraDrawerFloat()"><i
-                                        class="ph-fill ph-plus-circle" style="color: #22c55e;"></i> إضافة رصيد إضافي
-                                    للدرج</button>
-                                <button id="btn-drawer-safe-drop" class="btn btn-outline" onclick="openSafeDropModal()" style="border-color: rgba(16, 185, 129, 0.45);"><i
+                                <button type="button" id="btn-drawer-safe-drop" class="btn btn-outline" onclick="openSafeDropModal()" style="border-color: rgba(16, 185, 129, 0.45);"><i
                                         class="ph-fill ph-vault" style="color: #10b981;"></i> ترحيل للخزينة</button>
-                                <button class="btn btn-outline" onclick="openRetroCloseModal()"><i
+                                <button type="button" id="btn-retro-close" class="btn btn-outline" onclick="openRetroCloseModal()"><i
                                         class="ph-fill ph-calendar-dots" style="color: #818cf8;"></i> إقفال
                                     مخصص</button>
-                                <button class="btn btn-danger" onclick="openShiftReport()"><i
+                                <button type="button" id="btn-shift-close" class="btn btn-danger" onclick="openShiftReport()"><i
                                         class="ph-fill ph-lock-key"></i> إغلاق الوردية</button>
-                                <button class="btn btn-danger btn-day-close" onclick="openDayCloseReport()"><i
+                                <button type="button" id="btn-day-close" class="btn btn-danger btn-day-close" onclick="openDayCloseReport()"><i
                                         class="ph-fill ph-moon-stars"></i> اقفال اليوم</button>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Top KPI Cards -->
-                <div class="kpi-cards">
-                    <div class="card kpi-card">
+                <!-- Clean Workspace Banner for Restricted Roles Without Financial KPIs -->
+                <div class="role-workspace-empty" id="role-workspace-empty">
+                    <div>
+                        <h3 id="role-workspace-title">مرحباً بك في مساحة عملك</h3>
+                        <p id="role-workspace-desc">تظهر لك هنا الأدوات والأقسام المصرح بها لدورك الوظيفي فقط وفق سياسة صلاحيات النظام.</p>
+                    </div>
+                </div>
+
+                <!-- Top KPI Cards (Stable data-kpi-id Architecture) -->
+                <div class="kpi-cards" id="dashboard-kpi-grid">
+                    <div class="card kpi-card" data-kpi-id="sales">
                         <div class="kpi-icon blue">
                             <i class="ph-fill ph-wallet"></i>
                         </div>
                         <div class="kpi-details">
-                            <p class="kpi-title">مبيعات اليوم</p>
-                            <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
+                            <p class="kpi-title" id="kpi-title-sales">مبيعات اليوم</p>
+                            <h3 class="kpi-value" id="kpi-val-sales">...<span class="currency js-cur-sym">ر.س</span></h3>
                             <p class="kpi-trend" id="trend-sales"></p>
                         </div>
                     </div>
-                    <div class="card kpi-card">
+                    <div class="card kpi-card" data-kpi-id="orders">
                         <div class="kpi-icon green">
                             <i class="ph-fill ph-receipt"></i>
                         </div>
                         <div class="kpi-details">
-                            <p class="kpi-title">الطلبات المنجزة</p>
-                            <h3 class="kpi-value">...</h3>
+                            <p class="kpi-title" id="kpi-title-orders">الطلبات المنجزة</p>
+                            <h3 class="kpi-value" id="kpi-val-orders">...</h3>
                             <p class="kpi-trend" id="trend-orders"></p>
                         </div>
                     </div>
-                    <div class="card kpi-card">
-                        <div class="kpi-icon red">
-                            <i class="ph-fill ph-warning-circle"></i>
+                    <div class="card kpi-card" data-kpi-id="drawer_balance">
+                        <div class="kpi-icon teal">
+                            <i class="ph-fill ph-cash-register"></i>
                         </div>
                         <div class="kpi-details">
-                            <p class="kpi-title">نواقص المخزن</p>
-                            <h3 class="kpi-value">... <span class="text-sm">أصناف</span></h3>
-                            <p class="kpi-trend" id="trend-stock"></p>
+                            <p class="kpi-title" id="kpi-title-drawer_balance">رصيد درج الكاشير</p>
+                            <h3 class="kpi-value" id="kpi-val-drawer_balance">...<span class="currency js-cur-sym">ر.س</span></h3>
+                            <p class="kpi-trend" id="trend-drawer"><i class="ph ph-money"></i> النقد الفعلي بالدرج الآن</p>
                         </div>
                     </div>
-                    <div class="card kpi-card">
-                        <div class="kpi-icon red-light">
-                            <i class="ph-fill ph-hand-coins"></i>
-                        </div>
-                        <div class="kpi-details">
-                            <p class="kpi-title">المصروفات (الخوارج)</p>
-                            <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
-                            <p class="kpi-trend" id="trend-expenses"></p>
-                        </div>
-                    </div>
-                    <div class="card kpi-card">
+                    <div class="card kpi-card kpi-clickable" data-kpi-id="main_safe" data-href="acc-banks.html" title="انقر لفتح شاشة الخزينة الرئيسية والبنوك">
+                        <i class="ph ph-arrow-up-left kpi-link-hint"></i>
                         <div class="kpi-icon emerald">
                             <i class="ph-fill ph-vault"></i>
                         </div>
                         <div class="kpi-details">
-                            <p class="kpi-title">رصيد الكاش</p>
-                            <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
+                            <p class="kpi-title" id="kpi-title-main_safe">الخزينة الرئيسية</p>
+                            <h3 class="kpi-value" id="kpi-val-main_safe">...<span class="currency js-cur-sym">ر.س</span></h3>
                         </div>
                     </div>
-                    <div class="card kpi-card">
-                        <div class="kpi-icon purple">
-                            <i class="ph-fill ph-credit-card"></i>
+                    <div class="card kpi-card kpi-clickable" data-kpi-id="bank_balance" data-href="acc-banks.html" title="انقر لفتح شاشة الخزينة والبنوك">
+                        <i class="ph ph-arrow-up-left kpi-link-hint"></i>
+                        <div class="kpi-icon indigo">
+                            <i class="ph-fill ph-bank"></i>
                         </div>
                         <div class="kpi-details">
-                            <p class="kpi-title">دخل الشبكة</p>
-                            <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
-                            <p class="kpi-trend positive"><i class="ph ph-credit-card"></i> إجمالي التحصيل الإلكتروني
-                                قبل المصروفات</p>
+                            <p class="kpi-title" id="kpi-title-bank_balance">رصيد البنك والشبكة</p>
+                            <h3 class="kpi-value" id="kpi-val-bank_balance">...<span class="currency js-cur-sym">ر.س</span></h3>
                         </div>
                     </div>
-                    <div class="card kpi-card">
+                    <div class="card kpi-card" data-kpi-id="cash_income">
                         <div class="kpi-icon green">
                             <i class="ph-fill ph-money"></i>
                         </div>
                         <div class="kpi-details">
-                            <p class="kpi-title">دخل الكاش</p>
-                            <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
-                            <p class="kpi-trend"><i class="ph ph-wallet"></i> إجمالي التحصيل النقدي قبل المصروفات</p>
+                            <p class="kpi-title" id="kpi-title-cash_income">تحصيل الكاش</p>
+                            <h3 class="kpi-value" id="kpi-val-cash_income">...<span class="currency js-cur-sym">ر.س</span></h3>
+                            <p class="kpi-trend" id="trend-cash-income"><i class="ph ph-wallet"></i> إجمالي التحصيل النقدي في الفترة</p>
                         </div>
                     </div>
-                    <div class="card kpi-card">
+                    <div class="card kpi-card" data-kpi-id="network_income">
                         <div class="kpi-icon purple">
                             <i class="ph-fill ph-credit-card"></i>
                         </div>
                         <div class="kpi-details">
-                            <p class="kpi-title">رصيد الشبكة</p>
-                            <h3 class="kpi-value">...<span class="currency js-cur-sym">ر.س</span></h3>
-                            <p class="kpi-trend"><i class="ph ph-credit-card"></i> دخل الشبكة بعد خصم مصروفات الشبكة</p>
+                            <p class="kpi-title" id="kpi-title-network_income">تحصيل الشبكة</p>
+                            <h3 class="kpi-value" id="kpi-val-network_income">...<span class="currency js-cur-sym">ر.س</span></h3>
+                            <p class="kpi-trend positive" id="trend-network-income"><i class="ph ph-credit-card"></i> إجمالي التحصيل الإلكتروني في الفترة</p>
+                        </div>
+                    </div>
+                    <div class="card kpi-card" data-kpi-id="expenses">
+                        <div class="kpi-icon red-light">
+                            <i class="ph-fill ph-hand-coins"></i>
+                        </div>
+                        <div class="kpi-details">
+                            <p class="kpi-title" id="kpi-title-expenses">إجمالي المصروفات</p>
+                            <h3 class="kpi-value" id="kpi-val-expenses">...<span class="currency js-cur-sym">ر.س</span></h3>
+                            <p class="kpi-trend" id="trend-expenses"></p>
+                        </div>
+                    </div>
+                    <div class="card kpi-card kpi-clickable" data-kpi-id="low_stock" data-href="inventory.html" title="انقر لفتح شاشة المخازن والمستودعات">
+                        <i class="ph ph-arrow-up-left kpi-link-hint"></i>
+                        <div class="kpi-icon red">
+                            <i class="ph-fill ph-warning-circle"></i>
+                        </div>
+                        <div class="kpi-details">
+                            <p class="kpi-title" id="kpi-title-low_stock">نواقص المخزون</p>
+                            <h3 class="kpi-value" id="kpi-val-low_stock">... <span class="text-sm">صنف</span></h3>
+                            <p class="kpi-trend" id="trend-stock"></p>
                         </div>
                     </div>
                     <!-- Dynamic Delivery Company Cards (Injected via dashboard.js) -->
@@ -1117,15 +1464,15 @@
                 </div>
 
                 <!-- Charts and Tables Area -->
-                <div class="middle-section">
+                <div class="middle-section" id="dashboard-middle-section">
                     <!-- Chart area -->
-                    <div class="card chart-card">
+                    <div class="card chart-card" id="dashboard-chart-card">
                         <div class="card-header">
-                            <h2 class="card-title">مؤشر المبيعات (أسبوعي)</h2>
+                            <h2 class="card-title" id="sales-chart-title">مؤشر المبيعات (آخر 7 أيام)</h2>
                             <div class="card-actions">
                                 <select class="filter-select" id="sales-chart-period-select" data-modern-select>
-                                    <option value="هذا الأسبوع">هذا الأسبوع</option>
-                                    <option value="هذا الشهر">هذا الشهر</option>
+                                    <option value="week">هذا الأسبوع</option>
+                                    <option value="month">هذا الشهر</option>
                                 </select>
                             </div>
                         </div>
@@ -1135,7 +1482,7 @@
                     </div>
 
                     <!-- Top Selling Items -->
-                    <div class="card top-items-card">
+                    <div class="card top-items-card" id="dashboard-top-items-card">
                         <div class="card-header">
                             <h2 class="card-title">الأصناف الأكثر مبيعاً</h2>
                             <a href="analytics-bestsellers.html" class="btn-text"
@@ -1149,11 +1496,12 @@
                 </div>
 
                 <!-- Bottom Section: Recent Orders & Inventory Alerts -->
-                <div class="bottom-section">
+                <div class="bottom-section" id="dashboard-bottom-section">
                     <!-- Recent Orders -->
-                    <div class="card recent-orders">
+                    <div class="card recent-orders" id="dashboard-recent-orders-card">
                         <div class="card-header">
-                            <h2 class="card-title">الطلبات المنجزة</h2>
+                            <h2 class="card-title">أحدث الطلبات</h2>
+                            <a href="orders.html" class="btn-text" style="text-decoration:none;color:inherit;">سجل الطلبات</a>
                         </div>
                         <div class="table-responsive">
                             <table class="data-table">
@@ -1177,16 +1525,14 @@
                         </div>
                     </div>
 
-
-
                     <!-- Inventory Alerts -->
-                    <div class="card inventory-alerts">
+                    <div class="card inventory-alerts" id="dashboard-inventory-alerts-card">
                         <div class="card-header">
                             <h2 class="card-title">تنبيهات المخزون والمشتريات</h2>
                             <a href="purchases.html" class="btn-text" style="text-decoration:none;color:inherit;">إدارة
                                 المشتريات</a>
                         </div>
-                        <div class="alerts-list">
+                        <div class="alerts-list" id="dashboard-alerts-list">
                             <div style="padding:30px; text-align:center; color:var(--text-muted)">لا توجد تنبيهات حالياً
                             </div>
                         </div>
@@ -1230,7 +1576,7 @@
                     </div>
                     <div id="shift-delivery-breakdown-container"></div>
                     <div class="receipt-row bold highlight">
-                        <span>إجمال دخل اليوم:</span>
+                        <span>إجمالي دخل الوردية:</span>
                         <span id="shift-total-income">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
 
@@ -1303,7 +1649,7 @@
                     <div class="receipt-header">
                         <img src="2222.png" alt="الشعار" class="restaurant-logo" id="day-logo">
                         <h3 id="day-res-name">Mister Smart</h3>
-                        <p style="font-weight:800; font-size:14px;">تقرير إقفال اليوم الكامل (X-Report)</p>
+                        <p style="font-weight:800; font-size:14px;">تقرير إقفال اليوم الكامل (Z-Report)</p>
                         <div class="receipt-datetime" style="font-weight:bold;border:none;" id="day-cashier-name">
                             المسؤول: —</div>
                         <div class="receipt-datetime" id="day-datetime"></div>
@@ -1412,26 +1758,6 @@
                     <button type="button" class="btn btn-danger"
                         style="background: linear-gradient(135deg,#7c3aed,#4f46e5); border:none; color:white;"
                         onclick="confirmCloseDay()"><i class="ph ph-moon-stars"></i> تأكيد الاقفال</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Modal رصيد مبدئي للدرج / إضافة رصيد إضافي للدرج -->
-        <div id="floatModal" class="shift-modal" style="display:none;">
-            <div class="shift-modal-content float-modal-card" style="width: 400px;">
-                <div class="shift-modal-header">
-                    <h2 id="floatModalTitle"><i class="ph-fill ph-money" style="color: #10b981;"></i> رصيد مبدئي للدرج</h2>
-                    <button class="close-btn" onclick="closeShiftFloatModal()"><i class="ph ph-x"></i></button>
-                </div>
-                <div style="padding: 24px;">
-                    <label id="floatModalLabel" class="float-modal-label">أدخل العهدة المبدئية للدرج:</label>
-                    <input type="number" id="floatInput" class="form-input modern-number-input"
-                        placeholder="0.00" min="0" step="0.01">
-                </div>
-                <div class="shift-modal-actions">
-                    <button class="btn btn-outline float-cancel-btn" onclick="closeShiftFloatModal()">إلغاء</button>
-                    <button id="floatModalSaveBtn" class="btn btn-primary float-save-btn"
-                        onclick="saveShiftFloatModal()"><i class="ph-fill ph-check-circle"></i> حفظ الرصيد</button>
                 </div>
             </div>
         </div>
@@ -2309,6 +2635,8 @@
         <script src="safe-core.js"></script>
         <script src="safe-voucher.js"></script>
         <script src="day-close-pdf.js"></script>
+        <script src="cashier-report-core.js"></script>
+        <script src="dashboard-core.js"></script>
         <!-- Live Dashboard Injector -->
         <script src="dashboard.js"></script>
 </body>

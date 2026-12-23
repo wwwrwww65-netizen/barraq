@@ -20,12 +20,28 @@ document.addEventListener('DOMContentLoaded', async () => {
             ? MisterCasherCurrency.format(n)
             : Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س';
 
-    function currentOperatorName() {
+    function currentOperatorInfo() {
         try {
             const current = JSON.parse(localStorage.getItem('currentUser') || '{}');
-            if (current && (current.name || current.username)) return current.name || current.username;
+            const isOwner = Boolean(current && (current.isOwner === true || current.role === 'المدير العام'));
+            if (isOwner) {
+                const rawName = String(current.displayName || current.name || localStorage.getItem('admin_fullname') || 'المدير العام')
+                    .replace(/\s*system\s*admin\s*/gi, '')
+                    .trim();
+                return { name: rawName || 'المدير العام', id: 'owner' };
+            }
+            if (current && (current.displayName || current.name || current.username)) {
+                return {
+                    name: String(current.displayName || current.name || current.username).trim(),
+                    id: String(current.empId || current.id || '').trim(),
+                };
+            }
         } catch (_) {}
-        return 'المشرف';
+        return { name: 'المشرف', id: '' };
+    }
+
+    function currentOperatorName() {
+        return currentOperatorInfo().name;
     }
 
     function normalizeDigits(str) {
@@ -208,13 +224,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         const selectedMethod = modal.querySelector('input[name="return-method"]:checked')?.value || 'نقدي';
         const methodDb = selectedMethod === 'شبكة' ? 'card' : 'cash';
 
+        const op = currentOperatorInfo();
         const row = {
             id: 'RET-' + Math.floor(Math.random() * 90000 + 10000),
             orderId: selectedOrder.orderId,
             amount: Number(selectedOrder.total) || 0,
             method: methodDb,
             reason: 'إلغاء الطلب من شاشة المرتجعات',
-            by: currentOperatorName(),
+            by: op.name,
+            byId: op.id,
+            orderCashier: selectedOrder.cashier || selectedOrder.emp || '',
+            orderCashierId: selectedOrder.cashierId || '',
             date: new Date().toISOString().split('T')[0],
             timestamp: Date.now(),
         };

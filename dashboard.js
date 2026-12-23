@@ -1,93 +1,45 @@
 document.addEventListener('DOMContentLoaded', async () => {
+    const DC = window.DashboardCore;
+    if (!DC) {
+        console.error('[Dashboard] DashboardCore is not loaded.');
+        return;
+    }
 
     function curPlain(n) {
-        return window.MisterCasherCurrency ? MisterCasherCurrency.format(n) : Number(n).toFixed(2) + ' ر.س';
+        return window.MisterCasherCurrency ? MisterCasherCurrency.format(n) : Number(n || 0).toFixed(2) + ' ر.س';
     }
     function curNum(n) {
-        return window.MisterCasherCurrency ? MisterCasherCurrency.formatNumber(n) : Number(n).toFixed(2);
+        return window.MisterCasherCurrency ? MisterCasherCurrency.formatNumber(n) : Number(n || 0).toFixed(2);
     }
     function curSym() {
         return window.MisterCasherCurrency ? MisterCasherCurrency.getConfig().symbol : 'ر.س';
     }
+
     function splitOrderAmountsGlobal(o) {
-        const pm = String(o?.paymentMethod || '').trim();
-        const total = Number(o?.total) || 0;
-        const isHS = o?.hungerStation === true || o?.orderType === 'توصيل';
-        const isHSPaid = o?.hsPaymentStatus === 'paid';
-
-        let deliveryCompany = o?.deliveryCompany || 'توصيل';
-        if (o?.hungerStation === true && !o?.deliveryCompany) deliveryCompany = 'هنقرستيشن';
-
-        // Delivery unpaid orders should NOT affect drawer balance
-        if (isHS && !isHSPaid) {
-            let db = {}; db[deliveryCompany] = total;
-            return { cash: 0, network: 0, hungerStation: total, deliveryBreakdown: db };
-        }
-        
-        // Delivery paid - check payment method
-        if (isHS && isHSPaid) {
-            const hsMethod = (o?.hsPaymentMethod || '').trim();
-            if (hsMethod.includes('كاش') || hsMethod === 'cash') {
-                return { cash: total, network: 0, hungerStation: 0, deliveryBreakdown: {} };
-            } else {
-                return { cash: 0, network: total, hungerStation: 0, deliveryBreakdown: {} };
-            }
-        }
-        
-        if (pm === 'مجزأ') {
-            const c = Number(o?.splitCash) || 0;
-            const n = Number(o?.splitNetwork) || 0;
-            
-            // Validation: if split values are invalid, use total as cash
-            if (c < 0 || n < 0) {
-                console.warn(`[Dashboard Global] Order ${o?.orderId}: Invalid split values (cash=${c}, net=${n}), using total as cash`);
-                return { cash: total, network: 0, hungerStation: 0, deliveryBreakdown: {} };
-            }
-            
-            if (c || n) return { cash: c, network: n, hungerStation: 0, deliveryBreakdown: {} };
-            return { cash: total, network: 0, hungerStation: 0, deliveryBreakdown: {} };
-        }
-        if (pm.includes('كاش') || pm === 'cash') return { cash: total, network: 0, hungerStation: 0, deliveryBreakdown: {} };
-        return { cash: 0, network: total, hungerStation: 0, deliveryBreakdown: {} };
-    }
-    function splitReturnAmountsGlobal(r) {
-        const pm = String(r?.method || '').trim();
-        const amount = Number(r?.amount) || 0;
-        if (pm === 'مجزأ') {
-            const c = Number(r?.splitCash) || 0;
-            const n = Number(r?.splitNetwork) || 0;
-            if (c || n) return { cash: c, network: n };
-            return { cash: 0, network: amount };
-        }
-        if (pm.includes('كاش') || pm === 'cash') return { cash: amount, network: 0 };
-        return { cash: 0, network: amount };
+        const pay = DC.splitOrderPayment(o);
+        return {
+            cash: pay.cash,
+            network: pay.network,
+            hungerStation: pay.deliveryUnpaid,
+            deliveryBreakdown: pay.deliveryBreakdown || {},
+        };
     }
 
-    /** هل وسيلة دفع المصروف «حساب خارجي» (لا يُخصم من الدرج أو الشبكة أو البنك)؟ */
     function isExternalExpenseMethod(pMethod) {
-        if (window.PaymentSplit && typeof window.PaymentSplit.isExternalPaymentMethod === 'function') {
-            return window.PaymentSplit.isExternalPaymentMethod(pMethod);
-        }
-        const pm = String(pMethod || '').trim().toLowerCase();
-        return pm === 'external' || pm === 'حساب خارجي' || pm.includes('خارجي');
+        return DC.isExternalPm(pMethod);
     }
 
-    /** هل وسيلة دفع المصروف «الخزينة الرئيسية» (يُخصم من الخزينة 1115 لا من درج الكاشير)؟ */
     function isSafeExpenseMethod(pMethod) {
-        if (window.PaymentSplit && typeof window.PaymentSplit.isSafePaymentMethod === 'function') {
-            return window.PaymentSplit.isSafePaymentMethod(pMethod);
-        }
-        const pm = String(pMethod || '').trim().toLowerCase();
-        return pm === 'safe' || pm === 'main_safe' || pm === 'vault' || pm.includes('خزينة رئيسية') || pm.includes('الخزينة الرئيسية');
+        return DC.isSafePm(pMethod);
     }
 
-    /** مصروفات الكاش فقط — مصروفات الشبكة/البنك والخزينة الرئيسية والحساب الخارجي لا تُخصم من الدرج */
     function sumCashDrawerExpenses(expenseList) {
         let total = 0;
         (expenseList || []).forEach((ex) => {
+            if (!ex) return;
+            if (ex.type && !DC.hrAffectsLiquidity(ex)) return;
             if (isExternalExpenseMethod(ex.pMethod) || isSafeExpenseMethod(ex.pMethod)) return;
-            const pm = String(ex.pMethod || 'cash').trim().toLowerCase();
-            if (!['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm)) {
+            if (!DC.isBankPm(ex.pMethod)) {
                 total += Number(ex.amount) || 0;
             }
         });
@@ -98,698 +50,960 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (window.SafeCore && typeof window.SafeCore.summarizeDrawerTransfers === 'function') {
             return window.SafeCore.summarizeDrawerTransfers(transfers, startTs, endTs);
         }
-        let drawerToSafe = 0, safeToDrawer = 0;
-        (transfers || []).forEach((tr) => {
-            if (!tr || (tr.type !== 'drawer_to_safe' && tr.type !== 'safe_to_drawer')) return;
-            const t = Number(tr.timestamp) || new Date(tr.date || 0).getTime() || 0;
-            if (startTs != null && t < startTs) return;
-            if (endTs != null && t >= endTs) return;
-            const amt = Number(tr.amount) || 0;
-            if (amt <= 0) return;
-            if (tr.type === 'drawer_to_safe') drawerToSafe += amt;
-            else if (tr.type === 'safe_to_drawer') safeToDrawer += amt;
-        });
-        return { drawerToSafe, safeToDrawer, netOutFromDrawer: drawerToSafe - safeToDrawer };
+        return { drawerToSafe: 0, safeToDrawer: 0, netOutFromDrawer: 0 };
+    }
+
+    function getCurrentUserObj() {
+        try {
+            return JSON.parse(localStorage.getItem('currentUser') || 'null');
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function getUserSnapKey() {
+        const u = getCurrentUserObj();
+        if (!u) return 'anon';
+        return `${String(u.empId || u.username || u.name || 'user').trim()}|${String(u.role || '').trim()}`;
+    }
+
+    function getCurrentUserPerms() {
+        const u = getCurrentUserObj();
+        return DC.computeDashboardPermissions(
+            typeof window.mcHasPerm === 'function' ? window.mcHasPerm : () => true,
+            u
+        );
+    }
+
+    async function showPermDenied(msg) {
+        if (typeof window.mcasherAlert === 'function') {
+            await window.mcasherAlert(msg, 'صلاحية مطلوبة');
+        } else {
+            alert(msg);
+        }
     }
 
     const { getReceiptFooterLine, escapeHtmlPrint } = window.MisterCasherReceipt;
 
-    const kpiValues = document.querySelectorAll('.kpi-card .kpi-value');
-    if(!kpiValues || kpiValues.length < 6) return; // Not on index page
+    const kpiGrid = document.getElementById('dashboard-kpi-grid') || document.querySelector('.kpi-cards');
+    if (!kpiGrid) return; // Not on index page
 
-    // ⚡ عرض آخر قيم محفوظة فوراً من localStorage قبل جلب البيانات
-    // هذا يمنع ظهور ... ويعرض الأرقام الأخيرة فوراً على الأجهزة الضعيفة
+    function setElVisible(el, visible) {
+        if (!el) return;
+        el.style.display = visible ? '' : 'none';
+    }
+
+    function applyDashboardPermissions(perms) {
+        if (typeof window.syncGlobalPermissionsUI === 'function') {
+            try { window.syncGlobalPermissionsUI(); } catch (_) {}
+        }
+
+        const cardVisibility = {
+            sales: perms.showSalesKpis,
+            orders: perms.showSalesKpis,
+            drawer_balance: perms.showDrawerKpi,
+            main_safe: perms.showMainSafeKpi,
+            bank_balance: perms.showBankKpi,
+            cash_income: perms.showSalesKpis,
+            network_income: perms.showSalesKpis,
+            expenses: perms.showExpensesKpi,
+            low_stock: perms.showLowStock,
+        };
+
+        kpiGrid.querySelectorAll(':scope > .kpi-card[data-kpi-id]').forEach((card) => {
+            const id = card.getAttribute('data-kpi-id') || '';
+            if (id.startsWith('delivery:')) {
+                setElVisible(card, perms.showSalesKpis);
+            } else if (Object.prototype.hasOwnProperty.call(cardVisibility, id)) {
+                setElVisible(card, cardVisibility[id]);
+            }
+        });
+
+        setElVisible(kpiGrid, perms.hasAnyKpi);
+        setElVisible(document.getElementById('dashboard-time-filters'), perms.showTimeFilters);
+        setElVisible(document.getElementById('btn-hero-new-order'), perms.canPos || perms.isSuperAdmin);
+        setElVisible(document.getElementById('dashboard-scope-pill'), perms.scopeOrdersToSelf);
+
+        // أزرار إدارة الدرج والوردية
+        setElVisible(document.getElementById('btn-drawer-safe-drop'), perms.canDrawerDrop);
+        setElVisible(document.getElementById('btn-shift-quick-drop'), perms.canDrawerDrop);
+        setElVisible(document.getElementById('btn-shift-close'), perms.canShiftClose);
+        setElVisible(document.getElementById('btn-day-close'), perms.canDayClose);
+        setElVisible(document.getElementById('btn-retro-close'), perms.canDayClose);
+
+        // إخفاء حاويات الأوامر إذا فرغت بالكامل
+        const navZone = document.getElementById('command-zone-nav');
+        if (navZone) {
+            const visNav = Array.from(navZone.querySelectorAll('a, button')).filter((el) => el.style.display !== 'none');
+            setElVisible(navZone, visNav.length > 0);
+        }
+        const shiftZone = document.getElementById('command-zone-shift');
+        if (shiftZone) {
+            const visShift = Array.from(shiftZone.querySelectorAll('a, button')).filter((el) => el.style.display !== 'none');
+            setElVisible(shiftZone, visShift.length > 0);
+        }
+        const dock = document.getElementById('dashboard-command-dock');
+        if (dock) {
+            const anyZone = (navZone && navZone.style.display !== 'none') || (shiftZone && shiftZone.style.display !== 'none');
+            setElVisible(dock, anyZone);
+        }
+
+        // القسم الأوسط: الرسم البياني + الأكثر مبيعاً
+        const chartCard = document.getElementById('dashboard-chart-card');
+        const topCard = document.getElementById('dashboard-top-items-card');
+        const midSec = document.getElementById('dashboard-middle-section');
+        setElVisible(chartCard, perms.showChart);
+        setElVisible(topCard, perms.showTopItems);
+        if (midSec) {
+            const midCount = (perms.showChart ? 1 : 0) + (perms.showTopItems ? 1 : 0);
+            setElVisible(midSec, midCount > 0);
+            midSec.style.gridTemplateColumns = midCount === 1 ? 'minmax(0, 1fr)' : '';
+        }
+
+        // القسم السفلي: أحدث الطلبات + تنبيهات المخزون
+        const recentCard = document.getElementById('dashboard-recent-orders-card');
+        const alertsCard = document.getElementById('dashboard-inventory-alerts-card');
+        const botSec = document.getElementById('dashboard-bottom-section');
+        setElVisible(recentCard, perms.showRecentOrders);
+        setElVisible(alertsCard, perms.showInventoryAlerts);
+        if (botSec) {
+            const botCount = (perms.showRecentOrders ? 1 : 0) + (perms.showInventoryAlerts ? 1 : 0);
+            setElVisible(botSec, botCount > 0);
+            botSec.style.gridTemplateColumns = botCount === 1 ? 'minmax(0, 1fr)' : '';
+        }
+
+        // شريط البحث العلوي: يُخفى إذا لم يملك المستخدم أي صلاحية بحث
+        const searchWrap = document.querySelector('.top-header .search-bar');
+        const canSearchAny = perms.isSuperAdmin || perms.canSales || perms.canMenu || perms.canPos || perms.canInv;
+        setElVisible(searchWrap, canSearchAny);
+
+        // بطاقة مساحة العمل النظيفة للأدوار المحدودة بدون بطاقات مالية
+        const emptyWorkspace = document.getElementById('role-workspace-empty');
+        const hasAnyWidget =
+            perms.hasAnyKpi || perms.showChart || perms.showTopItems || perms.showRecentOrders || perms.showInventoryAlerts;
+        if (emptyWorkspace) {
+            emptyWorkspace.style.display = hasAnyWidget ? 'none' : 'flex';
+            if (!hasAnyWidget) {
+                const u = getCurrentUserObj();
+                const name = (u && (u.name || u.username)) || 'بك';
+                const titleEl = document.getElementById('role-workspace-title');
+                if (titleEl) titleEl.textContent = `مرحباً ${name} — مساحة عملك جاهزة`;
+            }
+        }
+    }
+
+    // تطبيق الصلاحيات فوراً قبل جلب البيانات لمنع أي وميض لبطاقات غير مصرّح بها
+    applyDashboardPermissions(getCurrentUserPerms());
+
+    // استعادة آخر لقطة للمستخدم الحالي فقط (بالـ data-kpi-id لا بالفهرس!)
     try {
         const snap = JSON.parse(localStorage.getItem('_dashboard_kpi_snap') || 'null');
-        if (snap && Array.isArray(snap.kpis) && snap.kpis.length >= 8) {
-            snap.kpis.forEach((html, i) => { if(kpiValues[i]) kpiValues[i].innerHTML = html; });
-        }
-        // لا تستعد شرائح شركات التوصيل من لقطة قديمة؛
-        // تُنشأ فقط بعد قراءة قائمة الشركات المسجلة حالياً من قاعدة البيانات.
-        // Restore recent orders and top items
-        if (snap && snap.recentOrdersHtml) {
-            const tbody = document.querySelector('.recent-orders tbody');
-            if(tbody) tbody.innerHTML = snap.recentOrdersHtml;
-        }
-        if (snap && snap.topItemsHtml) {
-            const itemsContainer = document.querySelector('.items-list');
-            if(itemsContainer) itemsContainer.innerHTML = snap.topItemsHtml;
-        }
-    } catch(e) {}
-
-    let dashboardChart = null;
-    /** الفترة المعروضة حالياً — تُحدَّث عند تغيير أزرار اليوم/الأسبوع ليعاد التحميل بعد المزامنة */
-    let currentDashboardPeriod = 'today';
-    async function loadDashboardData(period = 'today') {
-        let db;
-        if (typeof window.dbReadSlice === 'function') {
-            db = await window.dbReadSlice(['orders', 'returns', 'hrExpenses', 'expenses', 'deliveryCompanies', 'inventory', 'drawerTransfers']);
-        } else {
-            db = await window.dbReadArchive();
-        }
-        let orders = db.orders || [];
-        let returns = db.returns || [];
-        
-        // Combine all expenses into one central expense array to be subtracted during shift close
-        let hrExpenses = (db.hrExpenses || []).concat(db.expenses || []);
-
-        const lastZReport = parseInt(localStorage.getItem('last_z_report_time')) || 0;
-
-        // Apply global date filter and Z-report session cutoff
-        if(window.isDateInPeriod) {
-            orders = orders.filter(o => {
-                const t = o.timestamp || o.createdAt || o.dateStr || o.date || 0;
-                return o.status !== 'returned' &&
-                       window.isDateInPeriod(t, period) &&
-                       (period !== 'today' || t >= lastZReport);
+        if (snap && snap.userKey === getUserSnapKey() && snap.kpiMap && typeof snap.kpiMap === 'object') {
+            Object.entries(snap.kpiMap).forEach(([kpiId, html]) => {
+                const valEl = document.getElementById('kpi-val-' + kpiId);
+                if (valEl && typeof html === 'string') valEl.innerHTML = html;
             });
-            returns = returns.filter(r => {
-                const t = r.timestamp || r.date || 0;
-                return window.isDateInPeriod(t, period) &&
-                       (period !== 'today' || t >= lastZReport);
-            });
-            hrExpenses = hrExpenses.filter(h => {
-                const t = h.timestamp || h.createdAt || h.date || 0;
-                return window.isDateInPeriod(t, period) &&
-                       (period !== 'today' || t >= lastZReport);
-            });
-        }
-
-        // تم إعادة فلتر الوردية لكي تتصفر بيانات لوحة القيادة عند إقفال اليوم/الوردية
-        // وتصحيح حساب رصيد الدرج لتجنب التكرار.
-
-        // --- 1. CALCULATE KPIs ---
-    let dailySales = 0;
-    let cashSales = 0;
-    let networkSales = 0;
-    let totalTax = 0;
-    let totalItemsNum = 0;
-    let totalReturnsAmt = 0;
-
-    // الحصول على نسبة الضريبة من الإعدادات
-    let taxRateStr = 15;
-    const sysSet = localStorage.getItem('restaurant_settings');
-    if(sysSet) {
-        try {
-            const data = JSON.parse(sysSet);
-            if(data.taxRate !== undefined) taxRateStr = parseFloat(data.taxRate);
-        } catch(e){}
-    }
-    const TAX_RATE = taxRateStr / 100;
-
-    // Item sales tracking for Top Selling
-    let itemSalesMap = {}; 
-
-    function splitOrderAmounts(o) {
-        const pm = String(o.paymentMethod || '').trim();
-        const total = Number(o.total) || 0;
-        const isHS = o.hungerStation === true || o.orderType === 'توصيل';
-        const isHSPaid = o.hsPaymentStatus === 'paid';
-
-        let deliveryCompany = o.deliveryCompany || 'توصيل';
-        if (o.hungerStation === true && !o.deliveryCompany) deliveryCompany = 'هنقرستيشن';
-
-        // Delivery unpaid orders should NOT affect drawer balance
-        if (isHS && !isHSPaid) {
-            let db = {}; db[deliveryCompany] = total;
-            return { cash: 0, network: 0, hungerStation: total, deliveryBreakdown: db };
-        }
-        
-        // Delivery paid - check payment method
-        if (isHS && isHSPaid) {
-            const hsMethod = (o.hsPaymentMethod || '').trim();
-            if (hsMethod.includes('كاش') || hsMethod === 'cash') {
-                return { cash: total, network: 0, hungerStation: 0, deliveryBreakdown: {} };
-            } else {
-                return { cash: 0, network: total, hungerStation: 0, deliveryBreakdown: {} };
+            if (snap.recentOrdersHtml) {
+                const tbody = document.querySelector('.recent-orders tbody');
+                if (tbody) tbody.innerHTML = snap.recentOrdersHtml;
+            }
+            if (snap.topItemsHtml) {
+                const itemsContainer = document.querySelector('.items-list');
+                if (itemsContainer) itemsContainer.innerHTML = snap.topItemsHtml;
             }
         }
-        
-        if (pm === 'مجزأ') {
-            const c = Number(o.splitCash) || 0;
-            const n = Number(o.splitNetwork) || 0;
-            
-            // Validation: if split values are invalid, use total as cash
-            if (c < 0 || n < 0) {
-                console.warn(`[Dashboard] Order ${o.orderId}: Invalid split values (cash=${c}, net=${n}), using total as cash`);
-                return { cash: total, network: 0, hungerStation: 0, deliveryBreakdown: {} };
-            }
-            
-            if (c || n) return { cash: c, network: n, hungerStation: 0, deliveryBreakdown: {} };
-            return { cash: total, network: 0, hungerStation: 0, deliveryBreakdown: {} };
-        }
-        if (pm.includes('كاش') || pm === 'cash') return { cash: total, network: 0, hungerStation: 0, deliveryBreakdown: {} };
-        return { cash: 0, network: total, hungerStation: 0, deliveryBreakdown: {} };
-    }
-    function splitReturnAmounts(r) {
-        const pm = String(r.method || '').trim();
-        const amount = Number(r.amount) || 0;
-        if (pm === 'مجزأ') {
-            const c = Number(r.splitCash) || 0;
-            const n = Number(r.splitNetwork) || 0;
-            if (c || n) return { cash: c, network: n };
-            return { cash: 0, network: amount };
-        }
-        if (pm.includes('كاش') || pm === 'cash') return { cash: amount, network: 0 };
-        return { cash: 0, network: amount };
-    }
-
-    orders.forEach(o => {
-        dailySales += o.total;
-        
-        // حساب الضريبة المشمولة من الإجمالي = الإجمالي - (الإجمالي / (1 + النسبة))
-        let orderTax = o.total - (o.total / (1 + TAX_RATE));
-        totalTax += orderTax;
-
-        const pay = splitOrderAmounts(o);
-        cashSales += pay.cash;
-        networkSales += pay.network;
-
-        if(Array.isArray(o.items)) {
-            o.items.forEach(itm => {
-                totalItemsNum += itm.qty;
-                if(!itemSalesMap[itm.name]) {
-                    itemSalesMap[itm.name] = { qty: 0, revenue: 0, category: 'موجبات', image: itm.image || itm.imgSrc || 'placeholder.svg' };
-                }
-                itemSalesMap[itm.name].qty += itm.qty;
-                itemSalesMap[itm.name].revenue += (itm.price * itm.qty);
-            });
-        }
-    });
-
-    // Returns are only tracked for reporting (not subtracted since orders are already excluded)
-    returns.forEach(r => {
-        totalReturnsAmt += r.amount;
-    });
-
-    let totalExp = 0;
-    hrExpenses.forEach(h => totalExp += Number(h.amount) || 0);
-
-    // حساب إحصائيات التوصيل لليوم كاملاً (لعرضها في البطاقات)
-    let dailyDeliveryStats = {}; 
-    orders.forEach(o => {
-        const pay = splitOrderAmounts(o);
-        if (pay.hungerStation > 0 && pay.deliveryBreakdown) {
-            for (const [comp, amt] of Object.entries(pay.deliveryBreakdown)) {
-                if (!dailyDeliveryStats[comp]) dailyDeliveryStats[comp] = { amount: 0, count: 0 };
-                dailyDeliveryStats[comp].amount += amt;
-                dailyDeliveryStats[comp].count += 1;
-            }
-        }
-    });
-
-    // الأرصدة التراكمية المحمولة بين الورديات والفترات؛ لا تُصفّر عند الإغلاق.
-    // المصروفات وحدها تخصم من وسيلتها، وتُرحّل النتيجة إلى الوردية التالية.
-    const shiftCashFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
-    const shiftNetworkFloat = parseFloat(localStorage.getItem('shift_network_float')) || 0;
-    let shiftOrders;
-    let shiftReturns;
-    let shiftExpenses;
-    if (period === 'today') {
-        shiftOrders = orders;
-        shiftReturns = returns;
-        shiftExpenses = hrExpenses;
-    } else {
-        shiftOrders = (db.orders || []).filter(o =>
-            o.status !== 'returned' &&
-            window.isDateInPeriod(o.timestamp || o.dateStr || o.date, 'today') &&
-            ((o.timestamp || o.createdAt || 0) >= lastZReport)
-        );
-        shiftReturns = (db.returns || []).filter(r =>
-            window.isDateInPeriod(r.timestamp || r.date, 'today') &&
-            ((r.timestamp || 0) >= lastZReport)
-        );
-        shiftExpenses = ((db.hrExpenses || []).concat(db.expenses || [])).filter(h =>
-            window.isDateInPeriod(h.timestamp || h.date, 'today') &&
-            ((h.timestamp || new Date(h.date).getTime() || h.createdAt || 0) >= lastZReport)
-        );
-    }
-
-    let shiftCashSales = 0;
-    let shiftNetworkSales = 0;
-    let deliveryStats = {}; // { 'HungerStation': { amount: 0, count: 0 } }
-    
-    shiftOrders.forEach(o => {
-        const pay = splitOrderAmounts(o);
-        shiftCashSales += pay.cash;
-        shiftNetworkSales += pay.network;
-        
-        if (pay.hungerStation > 0 && pay.deliveryBreakdown) {
-            for (const [comp, amt] of Object.entries(pay.deliveryBreakdown)) {
-                if (!deliveryStats[comp]) deliveryStats[comp] = { amount: 0, count: 0 };
-                deliveryStats[comp].amount += amt;
-                deliveryStats[comp].count += 1;
-            }
-        }
-    });
-    
-    // Compatibility for other parts of the code that might use window.__dashboardData
-    let shiftHungerStationUnpaid = 0;
-    let shiftDeliveryBreakdown = {};
-    for (const [c, s] of Object.entries(deliveryStats)) {
-        shiftHungerStationUnpaid += s.amount;
-        shiftDeliveryBreakdown[c] = s.amount;
-    }
-    // NOTE: Returns are NOT subtracted here because returned orders are already excluded from shiftOrders
-
-    let shiftTotalExp = 0;
-    let shiftNetworkExp = 0;
-    // فصل المصروفات حسب وسيلة الدفع: الكاش لا يؤثر على الشبكة والعكس، والخزينة الرئيسية والحساب الخارجي لا يؤثران على الدرج أو الشبكة.
-    shiftExpenses.forEach(h => {
-        if (isExternalExpenseMethod(h.pMethod) || isSafeExpenseMethod(h.pMethod)) return;
-        const pm = String(h.pMethod || 'cash').trim().toLowerCase();
-        const amount = Number(h.amount) || 0;
-        if (['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm)) {
-            shiftNetworkExp += amount;
-        } else {
-            shiftTotalExp += amount;
-        }
-    });
-
-    // ترحيلات وتغذيات الدرج ↔ الخزينة الرئيسية خلال الوردية الحالية
-    const shiftSafeStats = summarizeDrawerSafeMoves(db.drawerTransfers || [], lastZReport, null);
-    const shiftSafeDrops = shiftSafeStats.drawerToSafe || 0;
-    const shiftSafeTopUps = shiftSafeStats.safeToDrawer || 0;
-
-    // الأرصدة التراكمية: رصيد ما قبل الوردية + تحصيل الوردية - مصروفات الوسيلة - المُرحّل للخزينة + تغذية من الخزينة.
-    // لا يعتمد الرصيد على فلتر الفترة المحدد في لوحة القيادة.
-    const drawerBalance = shiftCashFloat + shiftCashSales - shiftTotalExp - shiftSafeDrops + shiftSafeTopUps;
-    const networkBalance = shiftNetworkFloat + shiftNetworkSales - shiftNetworkExp;
-
-    window.__dashboardData = { dailySales, cashSales, networkSales, totalTax, totalReturnsAmt, totalExp, shiftCashFloat, drawerBalance, networkBalance, shiftCashSales, shiftNetworkSales, shiftTotalExp, shiftNetworkExp, shiftSafeDrops, shiftSafeTopUps, shiftHungerStationUnpaid, shiftDeliveryBreakdown };
-
-    // تطبيق صلاحية ترحيل الدرج على أزرار الواجهة
-    try {
-        const canDrop = typeof window.mcHasPerm !== 'function' || window.mcHasPerm('drawer_drop');
-        const btnDropTop = document.getElementById('btn-drawer-safe-drop');
-        const btnDropShift = document.getElementById('btn-shift-quick-drop');
-        if (btnDropTop) btnDropTop.style.display = canDrop ? '' : 'none';
-        if (btnDropShift) btnDropShift.style.display = canDrop ? '' : 'none';
     } catch (_) {}
 
-    document.querySelectorAll('.kpi-cards .kpi-card').forEach((card, idx) => {
-        const titleEl = card.querySelector('.kpi-title');
-        if (!titleEl) return;
-        const defaults = ['مبيعات اليوم', 'الطلبات المنجزة', 'نواقص المخزن', 'المصروفات (الخوارج)', 'رصيد الكاش', 'دخل الشبكة'];
-        if (idx < 6 && defaults[idx]) {
-            titleEl.textContent = defaults[idx];
-        }
+    let dashboardChart = null;
+    let currentDashboardPeriod = 'today';
+    let currentChartMode = 'week';
+    let _loadSeq = 0;
+    let _latestSearchData = { orders: [], products: [], customers: [], inventory: [] };
+    let _latestChartSeries = null;
+    let _latestFirstShiftOrderTs = 0;
+    let _isDraggingKpi = false;
+
+    // مستمع تبديل الثيم للرسم البياني (يُسجّل مرة واحدة فقط — بدون Memory Leak!)
+    window.addEventListener('themeChanged', () => {
+        if (!dashboardChart) return;
+        const isL = document.body.classList.contains('light-theme') || document.documentElement.getAttribute('data-theme') === 'light';
+        const gridColor = isL ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
+        const ticksColor = isL ? 'rgba(15,23,42,0.65)' : 'rgba(255,255,255,0.55)';
+        dashboardChart.options.scales.x.ticks.color = ticksColor;
+        dashboardChart.options.scales.y.ticks.color = ticksColor;
+        dashboardChart.options.scales.y.grid.color = gridColor;
+        dashboardChart.update('none');
     });
 
-    // Apply to UI
-    kpiValues[0].innerHTML = `${curNum(dailySales)}<span class="currency">${curSym()}</span>`;
-    kpiValues[1].innerHTML = `${orders.length} <span class="text-sm">طلب</span>`;
-    const invList = db.inventory || [];
-    const lowStockCount = invList.filter(
-        (it) => (Number(it.qty) || 0) <= (Number(it.minQty) || 0)
-    ).length;
-
-    kpiValues[2].innerHTML = `${lowStockCount} <span class="text-sm">صنف</span>`; 
-    if(lowStockCount > 0) {
-        kpiValues[2].style.color = 'var(--accent-orange)';
-        kpiValues[2].style.textShadow = '0 0 10px rgba(245, 158, 11, 0.5)';
-        const el = document.getElementById('trend-stock');
-        if (el) { el.innerHTML = `<i class="ph ph-trend-down"></i> يتطلب إجراء`; el.className = "kpi-trend negative"; }
-    } else {
-        const el = document.getElementById('trend-stock');
-        if (el) { el.innerHTML = `<i class="ph ph-check-circle"></i> المخزون سليم`; el.className = "kpi-trend positive"; }
-    }
-    
-    kpiValues[3].innerHTML = `${curNum(totalExp)}<span class="currency">${curSym()}</span>`;
-    
-    const dBalEl = kpiValues[4];
-    dBalEl.innerHTML = `${curNum(drawerBalance)}<span class="currency">${curSym()}</span>`;
-    if(drawerBalance < 0) dBalEl.style.color = 'var(--accent-red)';
-
-    // دخل الشبكة (إجمالي التحصيل قبل المصروفات)
-    const networkEl = kpiValues[5];
-    networkEl.innerHTML = `${curNum(networkSales)}<span class="currency">${curSym()}</span>`;
-
-    // دخل الكاش (إجمالي التحصيل قبل المصروفات)
-    if (kpiValues[6]) {
-        kpiValues[6].innerHTML = `${curNum(cashSales)}<span class="currency">${curSym()}</span>`;
-    }
-
-    // رصيد الشبكة بعد خصم المصروفات المدفوعة من الشبكة/البنك فقط
-    if (kpiValues[7]) {
-        kpiValues[7].innerHTML = `${curNum(networkBalance)}<span class="currency">${curSym()}</span>`;
-        if (networkBalance < 0) kpiValues[7].style.color = 'var(--accent-red)';
-    }
-
-    // --- Dynamic Trend Percentages ---
-    if (period === 'today') {
-        const now = new Date();
-        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-        const startOfYesterday = startOfToday - 86400000;
-        
-        let ySales = 0; let yOrders = 0; let yExp = 0;
-        (db.orders || []).forEach(o => {
-            if (o.status === 'returned') return;
-            const t = o.timestamp || o.createdAt || (o.dateStr ? new Date(o.dateStr).getTime() : 0) || 0;
-            if (t >= startOfYesterday && t < startOfToday) {
-                ySales += Number(o.total) || 0;
-                yOrders++;
-            }
-        });
-        (hrExpenses || []).forEach(h => {
-            const t = h.timestamp || h.createdAt || h.date || 0;
-            if (t >= startOfYesterday && t < startOfToday) {
-                yExp += Number(h.amount) || 0;
-            }
-        });
-
-        function formatTrend(curr, prev, elemId, invLogic = false) {
-            const el = document.getElementById(elemId);
-            if (!el) return;
-            if (prev === 0 && curr === 0) {
-                el.innerHTML = `<span style="opacity:0.6"><i class="ph ph-minus"></i> مستقر عن الأمس</span>`;
-                el.className = "kpi-trend";
-                return;
-            }
-            if (prev === 0 && curr > 0) {
-                el.innerHTML = `<i class="ph ph-trend-up"></i> +100% عن الأمس`;
-                el.className = `kpi-trend ${invLogic ? 'negative' : 'positive'}`;
-                return;
-            }
-            let pct = ((curr - prev) / prev) * 100;
-            let cls = pct > 0 ? (invLogic ? 'negative' : 'positive') : (pct < 0 ? (invLogic ? 'positive' : 'negative') : '');
-            let sign = pct > 0 ? '+' : '';
-            if (pct === 0) {
-                el.innerHTML = `<span style="opacity:0.6"><i class="ph ph-minus"></i> مطابق للأمس</span>`;
-                el.className = "kpi-trend";
-            } else {
-                el.innerHTML = `<i class="ph ${pct > 0 ? 'ph-trend-up' : 'ph-trend-down'}"></i> ${sign}${pct.toFixed(1)}% عن الأمس`;
-                el.className = `kpi-trend ${cls}`;
-            }
-        }
-
-        formatTrend(dailySales, ySales, 'trend-sales', false);
-        formatTrend(orders.length, yOrders, 'trend-orders', false);
-        formatTrend(totalExp, yExp, 'trend-expenses', true); // Inverse logic: more expenses = negative color
-    }
-    
-    // 6. Dynamic Delivery Company Income Cards
-    // Show every configured company (including zero-income companies) and
-    // aggregate each eligible delivery order exactly once for the active period.
-    const deliveryContainer = document.getElementById('dynamic-delivery-kpi-container');
-    if (deliveryContainer) {
-        const companies = Array.isArray(db.deliveryCompanies) ? db.deliveryCompanies : [];
-        const incomeStats = new Map();
-
-        // إنشاء الشرائح للشركات المسجلة يدوياً فقط؛ لا ننشئ شركات افتراضية
-        // ولا نضيف شركة لمجرد ظهور اسمها داخل طلب قديم.
-        companies.forEach(company => {
-            if (!company || !company.name || company.isActive === false) return;
-            const companyName = String(company.name).trim();
-            if (companyName && !incomeStats.has(companyName)) {
-                incomeStats.set(companyName, { amount: 0, count: 0 });
-            }
-        });
-
-        // تجميع الطلبات للشركات المسجلة فقط، مع إبقاء الشريحة بصفر عند عدم وجود طلبات.
-        orders.forEach(order => {
-            const isDeliveryOrder = order.hungerStation === true ||
-                order.orderType === 'توصيل' || !!order.deliveryCompany;
-            if (!isDeliveryOrder) return;
-
-            const companyName = String(order.deliveryCompany ||
-                (order.hungerStation === true ? 'هنقرستيشن' : '')).trim();
-            if (!companyName || !incomeStats.has(companyName)) return;
-
-            const stats = incomeStats.get(companyName);
-            stats.amount += Number(order.total) || 0;
-            stats.count += 1;
-        });
-
-        const escapeCardText = value => String(value).replace(/[&<>"']/g, ch => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-        })[ch]);
-
-        const cardsHtml = Array.from(incomeStats.entries()).map(([companyName, stats]) => {
-            const amountStr = curNum(stats.amount);
-            const glowStyle = stats.amount > 0
-                ? 'style="color: var(--accent-orange); text-shadow: 0 0 10px rgba(245, 158, 11, 0.5);"'
-                : '';
-            return `
-                <div class="card kpi-card" data-dynamic-delivery-kpi="1">
-                    <div class="kpi-icon orange">
-                        <i class="ph-fill ph-motorcycle"></i>
-                    </div>
-                    <div class="kpi-details">
-                        <p class="kpi-title">دخل ${escapeCardText(companyName)}</p>
-                        <h3 class="kpi-value" ${glowStyle}>${amountStr}<span class="currency">${curSym()}</span></h3>
-                        <div class="kpi-count-sub text-sm" style="color: var(--text-secondary); margin-top: -4px; margin-bottom: 4px; opacity: 0.8;">
-                            <i class="ph ph-list-numbers" style="vertical-align: middle; margin-left: 4px;"></i> ${stats.count} طلبات
-                        </div>
-                        <p class="kpi-trend"><i class="ph ph-chart-line-up"></i> إجمالي قيمة الطلبات للفترة</p>
-                    </div>
-                </div>
-            `;
-        }).join('');
-        deliveryContainer.innerHTML = cardsHtml;
-
-        // اجعل جميع شرائح المؤشرات عناصر مباشرة في الشبكة حتى يمكن سحبها
-        // وترتيبها معاً، بما فيها شرائح شركات التوصيل المضافة ديناميكياً.
-        const kpiGrid = document.querySelector('.kpi-cards');
-        if (kpiGrid) {
-            // إزالة بطاقات شركات التوصيل السابقة من الشبكة قبل إضافة البطاقات المحدثة لمنع التكرار عند تغيير الفلتر
-            kpiGrid.querySelectorAll(':scope > .kpi-card[data-dynamic-delivery-kpi="1"]').forEach(card => card.remove());
-            Array.from(deliveryContainer.querySelectorAll(':scope > .kpi-card')).forEach(card => kpiGrid.appendChild(card));
-            const getKpiKey = card => {
-                const title = card.querySelector('.kpi-title');
-                return title ? title.textContent.trim() : '';
-            };
-            let savedOrder = [];
-            try { savedOrder = JSON.parse(localStorage.getItem('dashboard_kpi_order') || '[]'); } catch (_) {}
-            if (Array.isArray(savedOrder) && savedOrder.length) {
-                const cards = Array.from(kpiGrid.querySelectorAll(':scope > .kpi-card'));
-                cards.sort((a, b) => {
-                    const ai = savedOrder.indexOf(getKpiKey(a));
-                    const bi = savedOrder.indexOf(getKpiKey(b));
-                    return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
-                }).forEach(card => kpiGrid.appendChild(card));
-            }
-            if (!kpiGrid.dataset.dragReady) {
-                kpiGrid.dataset.dragReady = '1';
-                let draggedCard = null;
-                kpiGrid.addEventListener('dragstart', event => {
-                    const card = event.target.closest('.kpi-card');
-                    if (!card || card.parentElement !== kpiGrid) return;
-                    draggedCard = card;
-                    card.classList.add('kpi-dragging');
-                    event.dataTransfer.effectAllowed = 'move';
-                    event.dataTransfer.setData('text/plain', getKpiKey(card));
-                });
-                kpiGrid.addEventListener('dragover', event => {
-                    if (!draggedCard) return;
-                    const target = event.target.closest('.kpi-card');
-                    if (!target || target === draggedCard || target.parentElement !== kpiGrid) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'move';
-                });
-                kpiGrid.addEventListener('drop', event => {
-                    const target = event.target.closest('.kpi-card');
-                    if (!draggedCard || !target || target === draggedCard || target.parentElement !== kpiGrid) return;
-                    event.preventDefault();
-                    const rect = target.getBoundingClientRect();
-                    // اتجاه الصفحة RTL: النصف الأيسر يعني وضع الشريحة بعد الهدف.
-                    kpiGrid.insertBefore(draggedCard, event.clientX < rect.left + rect.width / 2 ? target.nextSibling : target);
-                    const order = Array.from(kpiGrid.querySelectorAll(':scope > .kpi-card')).map(getKpiKey);
-                    try { localStorage.setItem('dashboard_kpi_order', JSON.stringify(order)); } catch (_) {}
-                });
-                kpiGrid.addEventListener('dragend', () => {
-                    if (draggedCard) draggedCard.classList.remove('kpi-dragging');
-                    draggedCard = null;
-                });
-            }
-            kpiGrid.querySelectorAll(':scope > .kpi-card').forEach(card => {
-                card.draggable = true;
-                card.title = 'اسحب لتحريك الشريحة وتغيير ترتيبها';
-            });
-        }
-    }
-
-    // ⚡ حفظ لقطة (Snapshot) للأرقام واللوائح في LocalStorage لعرضها فوراً المرة القادمة
-    try {
-        const tbody = document.querySelector('.recent-orders tbody');
-        const itemsContainer = document.querySelector('.items-list');
-        const snap = { 
-            kpis: Array.from(kpiValues).slice(0,8).map(el => el.innerHTML),
-            deliveryHtml: deliveryContainer ? deliveryContainer.innerHTML : '',
-            recentOrdersHtml: tbody ? tbody.innerHTML : '',
-            topItemsHtml: itemsContainer ? itemsContainer.innerHTML : ''
-        };
-        localStorage.setItem('_dashboard_kpi_snap', JSON.stringify(snap));
-    } catch(e) {}
-
-
-
-    // --- 2. POPULATE RECENT ORDERS TABLE (Latest 5) ---
-    const tbody = document.querySelector('.recent-orders tbody');
-    if(tbody) {
-        tbody.innerHTML = '';
-        
-        let recent = [...orders].reverse().slice(0, 5); // Last 5
-        
-        if(recent.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--text-muted)">لا توجد طلبات حديثة اليوم</td></tr>`;
-        } else {
-            const recentRows = recent.map((o) => {
-                const oTypeClass = (o.type && o.type.includes('سفري')) ? 'takeaway' : 'dine-in';
-                const oTypeNames = (o.type && o.type.includes('سفري')) ? 'سفري' : 'محلي';
-                
-                // Munge time
-                let tStr = "منذ قليل";
-                if(o.createdAt) {
-                    let diffMs = Date.now() - o.createdAt;
-                    let diffMins = Math.floor(diffMs / 60000);
-                    if(diffMins > 60) tStr = `منذ ${Math.floor(diffMins/60)} ساعة`;
-                    else if(diffMins > 0) tStr = `منذ ${diffMins} دقيقة`;
-                }
-
-                return `
-                    <tr>
-                        <td><strong>${o.orderId}</strong></td>
-                        <td><span class="order-type ${oTypeClass}">${oTypeNames}</span></td>
-                        <td>عميل عام</td>
-                        <td style="color:var(--text-secondary)">${tStr}</td>
-                        <td style="font-weight:bold">${curPlain(o.total)}</td>
-                        <td><span class="status completed">مكتمل</span></td>
-                        <td><a href="orders.html" class="action-btn" title="عرض في سجل الطلبات" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit;"><i class="ph ph-eye"></i></a></td>
-                    </tr>
-                `;
-            });
-            tbody.innerHTML = recentRows.join('');
-        }
-    }
-    // --- 3. POPULATE TOP SELLING ITEMS ---
-    const itemsContainer = document.querySelector('.items-list');
-    if(itemsContainer) {
-        // Convert map to array and sort
-        const topItems = Object.keys(itemSalesMap).map(k => {
-            return {
-                name: k,
-                qty: itemSalesMap[k].qty,
-                revenue: itemSalesMap[k].revenue,
-                cat: itemSalesMap[k].category,
-                image: itemSalesMap[k].image
-            };
-        }).sort((a,b) => b.qty - a.qty).slice(0, 4); // Top 4
-
-        itemsContainer.innerHTML = '';
-
-        if(topItems.length === 0) {
-            itemsContainer.innerHTML = `<div style="padding:30px; text-align:center; color:var(--text-muted)">لا توجد مبيعات بعد</div>`;
-        } else {
-            const topItemsRows = topItems.map((itm) => `
-                <div class="item-row">
-                    <div style="width:45px; height:45px; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; background:rgba(59, 130, 246, 0.1);">
-                        <img src="${itm.image}" alt="${itm.name}" style="width:100%; height:100%; object-fit:cover;" onerror="this.src='placeholder.svg'">
-                    </div>
-                    <div class="item-info">
-                        <h4>${itm.name}</h4>
-                        <p>الصنف المفضل</p>
-                    </div>
-                    <div class="item-sales">
-                        <span class="sales-count">${itm.qty} طلب</span>
-                        <span class="sales-revenue">${curPlain(itm.revenue)}</span>
-                    </div>
-                </div>
-                `);
-            itemsContainer.innerHTML = topItemsRows.join('');
-        }
-    }
-
-
-    // --- 4. RENDER CHART (مؤجّل على الأجهزة الضعيفة — الأرقام تظهر فوراً) ---
-    function renderDashboardChart() {
+    function renderSalesChart(series) {
         const ctxCanvas = document.getElementById('salesChart');
-        if (!ctxCanvas || typeof Chart === 'undefined') return;
+        if (!ctxCanvas || typeof Chart === 'undefined' || !series) return;
+
+        const titleEl = document.getElementById('sales-chart-title');
+        if (titleEl) titleEl.textContent = series.title;
+
         const ctx = ctxCanvas.getContext('2d');
-        const fakeData = [
-            dailySales * 0.4, dailySales * 0.7, dailySales * 0.5,
-            dailySales * 0.9, dailySales * 0.6, dailySales * 1.1, dailySales,
-        ];
         const isLight = document.body.classList.contains('light-theme') || document.documentElement.getAttribute('data-theme') === 'light';
-        const gridColor = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)';
-        const ticksColor = isLight ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.5)';
+        const gridColor = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
+        const ticksColor = isLight ? 'rgba(15,23,42,0.65)' : 'rgba(255,255,255,0.55)';
 
         if (dashboardChart) dashboardChart.destroy();
         dashboardChart = new Chart(ctx, {
             type: 'line',
             data: {
-                labels: ['السبت', 'الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'اليوم'],
+                labels: series.labels,
                 datasets: [{
                     label: 'إجمالي المبيعات (' + curSym() + ')',
-                    data: fakeData,
+                    data: series.values,
                     borderColor: '#10b981',
-                    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                    backgroundColor: 'rgba(16, 185, 129, 0.12)',
                     borderWidth: 3,
-                    tension: 0.4,
+                    tension: 0.35,
                     fill: true,
                     pointBackgroundColor: '#10b981',
+                    pointBorderColor: isLight ? '#ffffff' : '#0f172a',
                     pointBorderWidth: 2,
-                    pointRadius: 4,
+                    pointRadius: series.labels.length > 14 ? 3 : 4.5,
+                    pointHoverRadius: 6,
                 }],
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                animation: false, // Disabled to prevent the "reloading from scratch" feel
-                plugins: { legend: { display: false } },
+                animation: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        rtl: true,
+                        callbacks: {
+                            label: (item) => {
+                                const v = Number(item.raw) || 0;
+                                const cnt = (series.counts && series.counts[item.dataIndex]) || 0;
+                                return ` المبيعات: ${curPlain(v)} (${cnt} طلب)`;
+                            },
+                        },
+                    },
+                },
                 scales: {
                     x: {
                         grid: { display: false, drawBorder: false },
-                        ticks: { color: ticksColor, font: { family: 'Cairo' } },
+                        ticks: { color: ticksColor, font: { family: 'Cairo', size: 11 } },
                     },
                     y: {
+                        beginAtZero: true,
                         grid: { color: gridColor },
-                        ticks: { color: ticksColor, font: { family: 'Cairo' } },
+                        ticks: { color: ticksColor, font: { family: 'Cairo', size: 11 } },
                     },
                 },
             },
         });
     }
 
-    // Listener for dynamic theme changes — lightweight, only update colors
-    window.addEventListener('themeChanged', () => {
-        if (dashboardChart) {
-            const isL = document.body.classList.contains('light-theme') || document.documentElement.getAttribute('data-theme') === 'light';
-            const gridColor = isL ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)';
-            const ticksColor = isL ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.5)';
-            dashboardChart.options.scales.x.ticks.color = ticksColor;
-            dashboardChart.options.scales.y.ticks.color = ticksColor;
-            dashboardChart.options.scales.y.grid.color = gridColor;
-            dashboardChart.update('none'); // instant, no animation
-        }
-    });
-    if (window.MC_PERF && typeof window.MC_PERF.runWhenIdle === 'function') {
-        window.MC_PERF.runWhenIdle(renderDashboardChart, 150);
-    } else {
-        renderDashboardChart();
+    function updateShiftDurationBanner() {
+        const el = document.getElementById('shift-duration-text');
+        if (!el) return;
+        const lastZ = parseInt(localStorage.getItem('last_z_report_time')) || 0;
+        el.textContent = DC.formatShiftDuration(lastZ, _latestFirstShiftOrderTs, Date.now());
     }
-    } // End of loadDashboardData
+    updateShiftDurationBanner();
+    setInterval(updateShiftDurationBanner, 60000);
+
+    function applyKpiOrderAndDrag() {
+        let savedRaw = [];
+        try { savedRaw = JSON.parse(localStorage.getItem('dashboard_kpi_order') || '[]'); } catch (_) {}
+        const savedOrder = DC.normalizeKpiOrder(savedRaw);
+        if (savedOrder.length) {
+            const cards = Array.from(kpiGrid.querySelectorAll(':scope > .kpi-card[data-kpi-id]'));
+            cards
+                .sort((a, b) => {
+                    const ai = savedOrder.indexOf(a.getAttribute('data-kpi-id'));
+                    const bi = savedOrder.indexOf(b.getAttribute('data-kpi-id'));
+                    return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
+                })
+                .forEach((card) => kpiGrid.appendChild(card));
+        }
+
+        if (!kpiGrid.dataset.dragReady) {
+            kpiGrid.dataset.dragReady = '1';
+            let draggedCard = null;
+            kpiGrid.addEventListener('dragstart', (event) => {
+                const card = event.target.closest('.kpi-card');
+                if (!card || card.parentElement !== kpiGrid) return;
+                draggedCard = card;
+                _isDraggingKpi = true;
+                card.classList.add('kpi-dragging');
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', card.getAttribute('data-kpi-id') || '');
+            });
+            kpiGrid.addEventListener('dragover', (event) => {
+                if (!draggedCard) return;
+                const target = event.target.closest('.kpi-card');
+                if (!target || target === draggedCard || target.parentElement !== kpiGrid) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+            });
+            kpiGrid.addEventListener('drop', (event) => {
+                const target = event.target.closest('.kpi-card');
+                if (!draggedCard || !target || target === draggedCard || target.parentElement !== kpiGrid) return;
+                event.preventDefault();
+                const rect = target.getBoundingClientRect();
+                // اتجاه RTL: النصف الأيسر يضع الشريحة بعد الهدف
+                kpiGrid.insertBefore(draggedCard, event.clientX < rect.left + rect.width / 2 ? target.nextSibling : target);
+                const order = Array.from(kpiGrid.querySelectorAll(':scope > .kpi-card[data-kpi-id]'))
+                    .map((c) => c.getAttribute('data-kpi-id'))
+                    .filter(Boolean);
+                try { localStorage.setItem('dashboard_kpi_order', JSON.stringify(order)); } catch (_) {}
+            });
+            kpiGrid.addEventListener('dragend', () => {
+                if (draggedCard) draggedCard.classList.remove('kpi-dragging');
+                draggedCard = null;
+                setTimeout(() => { _isDraggingKpi = false; }, 120);
+            });
+            // فتح البطاقات القابلة للنقر (الخزينة الرئيسية، البنك، المخزون)
+            kpiGrid.addEventListener('click', (event) => {
+                if (_isDraggingKpi) return;
+                const card = event.target.closest('.kpi-card.kpi-clickable[data-href]');
+                if (!card || card.style.display === 'none') return;
+                const href = card.getAttribute('data-href');
+                if (href) window.location.href = href;
+            });
+        }
+
+        kpiGrid.querySelectorAll(':scope > .kpi-card[data-kpi-id]').forEach((card) => {
+            card.draggable = true;
+            if (!card.classList.contains('kpi-clickable')) {
+                card.title = 'اسحب لتحريك الشريحة وتغيير ترتيبها';
+            }
+        });
+    }
+
+    function renderTrendEl(elemId, trend) {
+        const el = document.getElementById(elemId);
+        if (!el || !trend) return;
+        el.className = trend.className;
+        const inner = `<i class="ph ${trend.icon}"></i> ${DC.escapeHtml(trend.text)}`;
+        el.innerHTML = trend.muted ? `<span style="opacity:0.65">${inner}</span>` : inner;
+    }
+
+    function filterOrdersForSelfScope(allOrders, employees) {
+        const u = getCurrentUserObj();
+        if (!u) return [];
+        const crc = window.CashierReportCore;
+        if (
+            crc &&
+            typeof crc.buildEmployeeIndexes === 'function' &&
+            typeof crc.getCurrentUserFilterKey === 'function' &&
+            typeof crc.matchesCashierFilter === 'function'
+        ) {
+            const empIndex = crc.buildEmployeeIndexes(Array.isArray(employees) ? employees : []);
+            const sessionUser =
+                typeof crc.getCurrentSessionUser === 'function' ? crc.getCurrentSessionUser() : u;
+            const selfKey = crc.getCurrentUserFilterKey(sessionUser, empIndex);
+            if (!selfKey || selfKey === 'unknown') return [];
+            return (Array.isArray(allOrders) ? allOrders : []).filter((o) =>
+                crc.matchesCashierFilter(o, selfKey, empIndex)
+            );
+        }
+        const idNorm = String(u.empId || u.id || '').trim().toLowerCase();
+        const nameNorm = String(u.displayName || u.name || u.username || '').trim().toLowerCase();
+        const userNorm = String(u.loginUsername || u.username || '').trim().toLowerCase();
+        return (Array.isArray(allOrders) ? allOrders : []).filter((o) => {
+            if (!o) return false;
+            const oid = String(o.cashierId || '').trim().toLowerCase();
+            const oname = String(o.cashierName || o.cashier || '').trim().toLowerCase();
+            if (idNorm && oid && oid === idNorm) return true;
+            if (nameNorm && oname && oname === nameNorm) return true;
+            if (userNorm && oname && oname === userNorm) return true;
+            return false;
+        });
+    }
+
+    function renderInventoryAlertsPanel(inventory) {
+        const container = document.getElementById('dashboard-alerts-list') || document.querySelector('.alerts-list');
+        if (!container) return;
+        const report = DC.buildLowStockAlerts(inventory, 6);
+        if (report.totalCount === 0) {
+            container.innerHTML = `
+                <div style="padding:28px 16px; text-align:center; color:var(--text-muted);">
+                    <i class="ph-fill ph-check-circle" style="font-size:32px; color:#10b981; display:block; margin-bottom:8px;"></i>
+                    جميع أصناف المخزون ضمن الحدود الآمنة حالياً
+                </div>`;
+            return;
+        }
+        const rowsHtml = report.items
+            .map((it) => {
+                const isCrit = it.severity === 'critical';
+                const statusTxt = isCrit ? 'نفد من المخزون' : `الحد الأدنى: ${it.minQty} ${it.unit}`;
+                return `
+                    <a href="inventory.html" class="inv-alert-row ${isCrit ? 'inv-alert-critical' : 'inv-alert-warning'}">
+                        <div class="inv-alert-main">
+                            <div class="inv-alert-icon">
+                                <i class="ph-fill ${isCrit ? 'ph-warning-octagon' : 'ph-warning-circle'}"></i>
+                            </div>
+                            <div class="inv-alert-info">
+                                <h4>${DC.escapeHtml(it.name)}</h4>
+                                <p>${DC.escapeHtml(it.warehouse)} • ${DC.escapeHtml(statusTxt)}</p>
+                            </div>
+                        </div>
+                        <div class="inv-alert-qty">
+                            <strong>${it.qty} ${DC.escapeHtml(it.unit)}</strong>
+                            <span>المتبقي</span>
+                        </div>
+                    </a>`;
+            })
+            .join('');
+        const moreNote =
+            report.totalCount > report.items.length
+                ? `<div style="text-align:center; padding-top:10px;"><a href="inventory.html" style="font-size:12.5px; font-weight:700; color:#60a5fa; text-decoration:none;">عرض جميع النواقص (${report.totalCount} صنف) ←</a></div>`
+                : '';
+        container.innerHTML = rowsHtml + moreNote;
+    }
+
+    // --- محرك البحث الشامل في الهيدر (Command Search المقيّد بالصلاحيات) ---
+    let _searchDropdown = document.getElementById('dashboard-search-results');
+    if (!_searchDropdown) {
+        _searchDropdown = document.createElement('div');
+        _searchDropdown.id = 'dashboard-search-results';
+        document.body.appendChild(_searchDropdown);
+    }
+
+    const globalSearchInput = document.getElementById('dashboard-global-search');
+    function hideSearchDropdown() {
+        if (_searchDropdown) _searchDropdown.style.display = 'none';
+    }
+
+    function renderSearchResults(q) {
+        if (!globalSearchInput || !_searchDropdown) return;
+        const trimmed = String(q || '').trim();
+        if (!trimmed) {
+            hideSearchDropdown();
+            return;
+        }
+        const perms = getCurrentUserPerms();
+        const res = DC.searchDashboardEntities(trimmed, _latestSearchData, perms);
+        const rect = globalSearchInput.closest('.search-bar')?.getBoundingClientRect() || globalSearchInput.getBoundingClientRect();
+        const dropW = Math.max(320, Math.min(440, rect.width + 80));
+        let left = rect.right - dropW;
+        if (left < 10) left = 10;
+        if (left + dropW > window.innerWidth - 10) left = window.innerWidth - dropW - 10;
+        _searchDropdown.style.width = dropW + 'px';
+        _searchDropdown.style.top = rect.bottom + 8 + 'px';
+        _searchDropdown.style.left = left + 'px';
+
+        if (res.total === 0) {
+            _searchDropdown.innerHTML = `<div class="ds-empty"><i class="ph ph-magnifying-glass" style="font-size:20px; display:block; margin-bottom:6px;"></i>لا توجد نتائج مطابقة لـ «${DC.escapeHtml(trimmed)}» ضمن صلاحياتك</div>`;
+            _searchDropdown.style.display = 'block';
+            return;
+        }
+
+        let html = '';
+        if (res.orders.length) {
+            html += `<div class="ds-group-title"><i class="ph-fill ph-receipt"></i> الطلبات</div>`;
+            html += res.orders
+                .map(
+                    (o) => `<a class="ds-item" href="${o.href}">
+                        <div><strong>#${DC.escapeHtml(o.orderId)}</strong><div class="ds-item-sub">${DC.escapeHtml(o.customerName)} • ${DC.escapeHtml(o.channel)}</div></div>
+                        <span class="ds-item-val">${curPlain(o.total)}</span>
+                    </a>`
+                )
+                .join('');
+        }
+        if (res.products.length) {
+            html += `<div class="ds-group-title"><i class="ph-fill ph-hamburger"></i> أصناف المنيو</div>`;
+            html += res.products
+                .map(
+                    (p) => `<a class="ds-item" href="${p.href}">
+                        <div><strong>${DC.escapeHtml(p.name)}</strong><div class="ds-item-sub">${DC.escapeHtml(p.category || 'المنيو')}</div></div>
+                        <span class="ds-item-val">${curPlain(p.price)}</span>
+                    </a>`
+                )
+                .join('');
+        }
+        if (res.customers.length) {
+            html += `<div class="ds-group-title"><i class="ph-fill ph-users-three"></i> العملاء</div>`;
+            html += res.customers
+                .map(
+                    (c) => `<a class="ds-item" href="${c.href}">
+                        <div><strong>${DC.escapeHtml(c.name)}</strong><div class="ds-item-sub" dir="ltr" style="text-align:right;">${DC.escapeHtml(c.phone || '—')}</div></div>
+                        <span class="ds-item-val"><i class="ph ph-arrow-left"></i></span>
+                    </a>`
+                )
+                .join('');
+        }
+        if (res.inventory.length) {
+            html += `<div class="ds-group-title"><i class="ph-fill ph-package"></i> المخزون</div>`;
+            html += res.inventory
+                .map(
+                    (inv) => `<a class="ds-item" href="${inv.href}">
+                        <div><strong>${DC.escapeHtml(inv.name)}</strong><div class="ds-item-sub">${DC.escapeHtml(inv.warehouse)}</div></div>
+                        <span class="ds-item-val" style="${inv.qty <= inv.minQty ? 'color:#f59e0b;' : ''}">${inv.qty} ${DC.escapeHtml(inv.unit)}</span>
+                    </a>`
+                )
+                .join('');
+        }
+        _searchDropdown.innerHTML = html;
+        _searchDropdown.style.display = 'block';
+    }
+
+    if (globalSearchInput) {
+        let searchTimer = null;
+        globalSearchInput.addEventListener('input', (e) => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => renderSearchResults(e.target.value), 120);
+        });
+        globalSearchInput.addEventListener('focus', () => {
+            if (globalSearchInput.value.trim()) renderSearchResults(globalSearchInput.value);
+        });
+        globalSearchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                hideSearchDropdown();
+                globalSearchInput.blur();
+            }
+        });
+        document.addEventListener('click', (e) => {
+            if (!_searchDropdown.contains(e.target) && !e.target.closest('.search-bar')) {
+                hideSearchDropdown();
+            }
+        });
+        window.addEventListener('resize', hideSearchDropdown);
+    }
+
+    // ربط قائمة التبديل الزمني للرسم البياني (هذا الأسبوع / هذا الشهر)
+    const chartSelect = document.getElementById('sales-chart-period-select');
+    if (chartSelect) {
+        chartSelect.addEventListener('change', () => {
+            currentChartMode = chartSelect.value === 'month' || chartSelect.value === 'هذا الشهر' ? 'month' : 'week';
+            if (_latestSearchData && _latestSearchData._chartOrders) {
+                _latestChartSeries = DC.computeSalesChartSeries(
+                    _latestSearchData._chartOrders,
+                    _latestSearchData._chartReturns || [],
+                    currentChartMode,
+                    Date.now()
+                );
+                renderSalesChart(_latestChartSeries);
+            }
+        });
+    }
+
+    async function loadDashboardData(period = 'today') {
+        const mySeq = ++_loadSeq;
+        const perms = getCurrentUserPerms();
+        applyDashboardPermissions(perms);
+
+        let db;
+        if (typeof window.dbReadSlice === 'function') {
+            db = await window.dbReadSlice([
+                'orders_all',
+                'returns',
+                'hrExpenses',
+                'expenses',
+                'purchases',
+                'bankTransfers',
+                'otherIncome',
+                'deliveryCompanies',
+                'inventory',
+                'drawerTransfers',
+                'products',
+                'customers',
+                'employees',
+            ]);
+        } else {
+            db = await window.dbReadArchive();
+        }
+        if (mySeq !== _loadSeq) return; // تجاهل الاستجابات المتأخرة
+
+        const nowMs = Date.now();
+        const allOrders = Array.isArray(db.orders) ? db.orders : [];
+        const allReturns = Array.isArray(db.returns) ? db.returns : [];
+        const allExpenses = (Array.isArray(db.hrExpenses) ? db.hrExpenses : []).concat(
+            Array.isArray(db.expenses) ? db.expenses : []
+        );
+        const returnedIdSet = DC.getReturnedOrderIdSet(allReturns);
+        const lastZReport = parseInt(localStorage.getItem('last_z_report_time')) || 0;
+        const shiftCashFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
+
+        // نسبة الضريبة
+        let taxRate = 15;
+        try {
+            const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
+            if (s.taxRate !== undefined) taxRate = parseFloat(s.taxRate);
+        } catch (_) {}
+        const TAX_RATE = taxRate / 100;
+
+        // تطبيق نطاق الكاشير (sales_view_all) على طلبات العرض في لوحة القيادة بدقة 100% مطابقة لسجل الطلبات والمبيعات
+        const visibleOrdersPool = perms.scopeOrdersToSelf
+            ? filterOrdersForSelfScope(allOrders, db.employees || [])
+            : allOrders;
+
+        // حدود الفترة النشطة والفترة السابقة للمقارنة العادلة
+        const bounds = DC.getPeriodBounds(period, nowMs);
+        const effectiveTodayStart = period === 'today' ? Math.max(bounds.startMs, lastZReport) : bounds.startMs;
+
+        const periodOrders = visibleOrdersPool.filter((o) => {
+            if (DC.isOrderReturned(o, returnedIdSet)) return false;
+            const ts = DC.getOrderTs(o);
+            return ts >= effectiveTodayStart && ts < bounds.endMs;
+        });
+
+        const periodReturns = allReturns.filter((r) => {
+            if (!r) return false;
+            const ts = DC.toTs(r.timestamp) || DC.toTs(r.date);
+            return ts >= effectiveTodayStart && ts < bounds.endMs;
+        });
+
+        const periodExpenses = allExpenses.filter((h) => {
+            if (!h) return false;
+            if (h.type && !DC.hrAffectsLiquidity(h)) return false;
+            const ts = DC.getRecordTs(h);
+            return ts >= effectiveTodayStart && ts < bounds.endMs;
+        });
+
+        // بيانات الفترة السابقة (من القوائم الكاملة غير المفلترة — إصلاح خطأ yExp = 0!)
+        let prevSales = 0;
+        let prevOrdersCount = 0;
+        visibleOrdersPool.forEach((o) => {
+            if (DC.isOrderReturned(o, returnedIdSet)) return;
+            const ts = DC.getOrderTs(o);
+            if (ts >= bounds.prevStartMs && ts < bounds.prevEndMs) {
+                prevSales += Number(o.total) || 0;
+                prevOrdersCount += 1;
+            }
+        });
+        let prevExpenses = 0;
+        allExpenses.forEach((h) => {
+            if (!h) return;
+            if (h.type && !DC.hrAffectsLiquidity(h)) return;
+            const ts = DC.getRecordTs(h);
+            if (ts >= bounds.prevStartMs && ts < bounds.prevEndMs) {
+                prevExpenses += Number(h.amount) || 0;
+            }
+        });
+
+        // حساب مؤشرات الفترة النشطة
+        let periodSales = 0;
+        let periodCashSales = 0;
+        let periodNetworkSales = 0;
+        let periodTax = 0;
+        periodOrders.forEach((o) => {
+            const tot = Number(o.total) || 0;
+            periodSales += tot;
+            if (TAX_RATE > 0) periodTax += tot - tot / (1 + TAX_RATE);
+            const pay = DC.splitOrderPayment(o);
+            periodCashSales += pay.cash;
+            periodNetworkSales += pay.network;
+        });
+        const periodReturnsAmt = periodReturns.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+        const periodExpTotal = periodExpenses.reduce((s, h) => s + (Number(h.amount) || 0), 0);
+
+        // حساب السيولة المحاسبية الموحدة عبر SafeCore (الخزينة الرئيسية 1115 + البنك والشبكة 1120)
+        const liquidity =
+            window.SafeCore && typeof window.SafeCore.computeLiquiditySummary === 'function'
+                ? window.SafeCore.computeLiquiditySummary(db)
+                : { safeBal: 0, bankBal: 0, drawerCashBal: 0, totalLiquidity: 0 };
+        const mainSafeBalance = Number(liquidity.safeBal) || 0;
+        const bankBalance = Number(liquidity.bankBal) || 0;
+
+        // حساب درج الكاشير الفعلي للوردية الحالية مرتبطاً بالنظام المحاسبي
+        const shiftMetrics = DC.computeShiftDrawerMetrics({
+            shiftCashFloat,
+            lastZReport,
+            nowMs,
+            taxRate,
+            orders: allOrders,
+            returns: allReturns,
+            expenses: db.expenses || [],
+            hrExpenses: db.hrExpenses || [],
+            purchases: db.purchases || [],
+            bankTransfers: db.bankTransfers || [],
+            otherIncome: db.otherIncome || [],
+            drawerTransfers: db.drawerTransfers || [],
+        });
+
+        _latestFirstShiftOrderTs = shiftMetrics.firstShiftOrderTs || 0;
+        updateShiftDurationBanner();
+
+        window.__dashboardData = {
+            // مؤشرات الفترة المعروضة
+            dailySales: periodSales,
+            cashSales: periodCashSales,
+            networkSales: periodNetworkSales,
+            totalTax: periodTax,
+            totalReturnsAmt: periodReturnsAmt,
+            totalExp: periodExpTotal,
+            // مؤشرات الوردية الحالية (المصدر الوحيد لتقرير إغلاق الوردية!)
+            shiftCashFloat: shiftMetrics.shiftCashFloat,
+            drawerBalance: shiftMetrics.drawerBalance,
+            shiftSalesTotal: shiftMetrics.shiftSalesTotal,
+            shiftCashSales: shiftMetrics.shiftCashSales,
+            shiftNetworkSales: shiftMetrics.shiftNetworkSales,
+            shiftTax: shiftMetrics.shiftTax,
+            shiftReturnsAmt: shiftMetrics.shiftReturnsAmt,
+            shiftTotalExp: shiftMetrics.shiftCashExpenses,
+            shiftNetworkExp: shiftMetrics.shiftNetworkExpenses,
+            shiftCashPurchases: shiftMetrics.shiftCashPurchases,
+            shiftOtherCashIncome: shiftMetrics.shiftOtherCashIncome,
+            shiftCashDeposits: shiftMetrics.shiftCashDeposits,
+            shiftBankToCash: shiftMetrics.shiftBankToCash,
+            shiftCashToBank: shiftMetrics.shiftCashToBank,
+            shiftSafeDrops: shiftMetrics.shiftSafeDrops,
+            shiftSafeTopUps: shiftMetrics.shiftSafeTopUps,
+            shiftHungerStationUnpaid: shiftMetrics.shiftDeliveryUnpaid,
+            shiftDeliveryBreakdown: shiftMetrics.shiftDeliveryBreakdown,
+            // السيولة المحاسبية الموحدة (SafeCore)
+            mainSafeBalance,
+            bankBalance,
+            networkBalance: bankBalance,
+        };
+
+        // تحديث عناوين وقيم البطاقات الـ 9 بالمعرف الثابت (آمن 100% مع السحب والإفلات)
+        const sym = curSym();
+        const setMoneyCard = (kpiId, val, opts) => {
+            const el = document.getElementById('kpi-val-' + kpiId);
+            if (!el) return;
+            el.innerHTML = `${curNum(val)}<span class="currency">${sym}</span>`;
+            if (val < 0) {
+                el.style.color = 'var(--accent-red)';
+                el.style.textShadow = '';
+            } else if (opts && opts.positiveColor) {
+                el.style.color = opts.positiveColor;
+                el.style.textShadow = '';
+            } else {
+                el.style.color = '';
+                el.style.textShadow = '';
+            }
+        };
+
+        const salesTitleEl = document.getElementById('kpi-title-sales');
+        if (salesTitleEl) {
+            if (period === 'today') {
+                salesTitleEl.textContent = lastZReport > bounds.startMs ? 'مبيعات الوردية' : 'مبيعات اليوم';
+            } else {
+                salesTitleEl.textContent = bounds.salesTitle;
+            }
+        }
+
+        setMoneyCard('sales', periodSales);
+        const ordersEl = document.getElementById('kpi-val-orders');
+        if (ordersEl) ordersEl.innerHTML = `${periodOrders.length} <span class="text-sm">طلب</span>`;
+
+        setMoneyCard('drawer_balance', shiftMetrics.drawerBalance);
+        setMoneyCard('main_safe', mainSafeBalance, { positiveColor: '#34d399' });
+        setMoneyCard('bank_balance', bankBalance);
+        setMoneyCard('cash_income', periodCashSales);
+        setMoneyCard('network_income', periodNetworkSales);
+        setMoneyCard('expenses', periodExpTotal);
+
+        // بطاقة نواقص المخزون (مع تصفير اللون عند العودة للصفر)
+        const lowStockReport = DC.buildLowStockAlerts(db.inventory || [], 6);
+        const lowStockEl = document.getElementById('kpi-val-low_stock');
+        if (lowStockEl) {
+            const unitWord = lowStockReport.totalCount >= 3 && lowStockReport.totalCount <= 10 ? 'أصناف' : 'صنف';
+            lowStockEl.innerHTML = `${lowStockReport.totalCount} <span class="text-sm">${unitWord}</span>`;
+            if (lowStockReport.totalCount > 0) {
+                lowStockEl.style.color = 'var(--accent-orange)';
+                lowStockEl.style.textShadow = '0 0 10px rgba(245, 158, 11, 0.45)';
+            } else {
+                lowStockEl.style.color = '';
+                lowStockEl.style.textShadow = '';
+            }
+        }
+        const trendStockEl = document.getElementById('trend-stock');
+        if (trendStockEl) {
+            if (lowStockReport.totalCount > 0) {
+                const critTxt = lowStockReport.outOfStockCount > 0 ? ` (${lowStockReport.outOfStockCount} نافد)` : '';
+                trendStockEl.innerHTML = `<i class="ph ph-trend-down"></i> يتطلب إجراء${critTxt}`;
+                trendStockEl.className = 'kpi-trend negative';
+            } else {
+                trendStockEl.innerHTML = `<i class="ph ph-check-circle"></i> المخزون سليم`;
+                trendStockEl.className = 'kpi-trend positive';
+            }
+        }
+
+        // تحديث نسب التغير ديناميكياً لكل الفترات (اليوم / الأمس / 7 أيام) بدون نصوص عالقة
+        renderTrendEl('trend-sales', DC.computeTrend(periodSales, prevSales, bounds.prevLabel, false));
+        renderTrendEl('trend-orders', DC.computeTrend(periodOrders.length, prevOrdersCount, bounds.prevLabel, false));
+        renderTrendEl('trend-expenses', DC.computeTrend(periodExpTotal, prevExpenses, bounds.prevLabel, true));
+
+        // بطاقات شركات التوصيل الديناميكية (محمية بصلاحية showSalesKpis ومعرفات ثابتة)
+        const deliveryContainer = document.getElementById('dynamic-delivery-kpi-container');
+        if (deliveryContainer) {
+            kpiGrid.querySelectorAll(':scope > .kpi-card[data-dynamic-delivery-kpi="1"]').forEach((c) => c.remove());
+            deliveryContainer.innerHTML = '';
+
+            if (perms.showSalesKpis) {
+                const companies = Array.isArray(db.deliveryCompanies) ? db.deliveryCompanies : [];
+                const incomeStats = new Map();
+                companies.forEach((company) => {
+                    if (!company || !company.name || company.isActive === false) return;
+                    const name = String(company.name).trim();
+                    if (name && !incomeStats.has(name)) incomeStats.set(name, { amount: 0, count: 0 });
+                });
+
+                periodOrders.forEach((order) => {
+                    if (!DC.isDeliveryOrder(order)) return;
+                    const compName = DC.getDeliveryCompanyName(order);
+                    if (!compName || !incomeStats.has(compName)) return;
+                    const st = incomeStats.get(compName);
+                    st.amount += Number(order.total) || 0;
+                    st.count += 1;
+                });
+
+                const cardsHtml = Array.from(incomeStats.entries())
+                    .map(([companyName, stats]) => {
+                        const amountStr = curNum(stats.amount);
+                        const glowStyle =
+                            stats.amount > 0
+                                ? 'style="color: var(--accent-orange); text-shadow: 0 0 10px rgba(245, 158, 11, 0.45);"'
+                                : '';
+                        const safeName = DC.escapeHtml(companyName);
+                        const countWord = stats.count >= 3 && stats.count <= 10 ? 'طلبات' : 'طلب';
+                        return `
+                            <div class="card kpi-card" data-dynamic-delivery-kpi="1" data-kpi-id="delivery:${safeName}">
+                                <div class="kpi-icon orange">
+                                    <i class="ph-fill ph-motorcycle"></i>
+                                </div>
+                                <div class="kpi-details">
+                                    <p class="kpi-title">دخل ${safeName}</p>
+                                    <h3 class="kpi-value" ${glowStyle}>${amountStr}<span class="currency">${sym}</span></h3>
+                                    <div class="kpi-count-sub text-sm" style="color: var(--text-secondary); margin-top: -4px; margin-bottom: 4px; opacity: 0.85;">
+                                        <i class="ph ph-list-numbers" style="vertical-align: middle; margin-left: 4px;"></i> ${stats.count} ${countWord}
+                                    </div>
+                                    <p class="kpi-trend"><i class="ph ph-chart-line-up"></i> إجمالي قيمة الطلبات (${DC.escapeHtml(bounds.periodLabel)})</p>
+                                </div>
+                            </div>`;
+                    })
+                    .join('');
+
+                deliveryContainer.innerHTML = cardsHtml;
+                Array.from(deliveryContainer.querySelectorAll(':scope > .kpi-card')).forEach((card) => kpiGrid.appendChild(card));
+            }
+        }
+
+        // إعادة تطبيق الترتيب المخصص + السحب والإفلات + الصلاحيات
+        applyKpiOrderAndDrag();
+        applyDashboardPermissions(perms);
+
+        // --- 2. جدول أحدث الطلبات (حقيقي: توصيل/سفري/محلي + اسم العميل + فرز زمني صحيح) ---
+        const tbody = document.querySelector('.recent-orders tbody');
+        if (tbody && perms.showRecentOrders) {
+            const recent = DC.buildRecentOrders(periodOrders, allReturns, 5, nowMs);
+            if (recent.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:22px; color:var(--text-muted)">لا توجد طلبات حديثة في (${DC.escapeHtml(bounds.periodLabel)})</td></tr>`;
+            } else {
+                tbody.innerHTML = recent
+                    .map((r) => {
+                        const subCashier = r.cashierName
+                            ? `<div style="font-size:11px; color:var(--text-muted); font-weight:500;">${DC.escapeHtml(r.cashierName)}</div>`
+                            : '';
+                        return `
+                            <tr>
+                                <td><strong>${DC.escapeHtml(r.orderId)}</strong></td>
+                                <td><span class="order-type ${DC.escapeHtml(r.channel.badgeClass)}">${DC.escapeHtml(r.channel.label)}</span></td>
+                                <td>${DC.escapeHtml(r.customerName)}${subCashier}</td>
+                                <td style="color:var(--text-secondary)">${DC.escapeHtml(r.relativeTime)}</td>
+                                <td style="font-weight:bold; font-variant-numeric:tabular-nums;">${curPlain(r.total)}</td>
+                                <td><span class="status completed">مكتمل</span></td>
+                                <td><a href="orders.html" class="action-btn" title="عرض في سجل الطلبات" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit;"><i class="ph ph-eye"></i></a></td>
+                            </tr>`;
+                    })
+                    .join('');
+            }
+        }
+
+        // --- 3. الأصناف الأكثر مبيعاً (حقيقي: التصنيف الفعلي + عدد القطع) ---
+        const itemsContainer = document.querySelector('.items-list');
+        if (itemsContainer && perms.showTopItems) {
+            const topItems = DC.buildTopSellingItems(periodOrders, allReturns, 4);
+            if (topItems.length === 0) {
+                itemsContainer.innerHTML = `<div style="padding:30px; text-align:center; color:var(--text-muted)">لا توجد مبيعات في (${DC.escapeHtml(bounds.periodLabel)})</div>`;
+            } else {
+                itemsContainer.innerHTML = topItems
+                    .map(
+                        (itm) => `
+                            <div class="item-row">
+                                <div style="width:45px; height:45px; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden; background:rgba(59, 130, 246, 0.1);">
+                                    <img src="${DC.escapeHtml(itm.image)}" alt="${DC.escapeHtml(itm.name)}" style="width:100%; height:100%; object-fit:cover;" onerror="this.src='placeholder.svg'">
+                                </div>
+                                <div class="item-info">
+                                    <h4>${DC.escapeHtml(itm.name)}</h4>
+                                    <p>${DC.escapeHtml(itm.category)}</p>
+                                </div>
+                                <div class="item-sales">
+                                    <span class="sales-count">${itm.qty} قطعة</span>
+                                    <span class="sales-revenue">${curPlain(itm.revenue)}</span>
+                                </div>
+                            </div>`
+                    )
+                    .join('');
+            }
+        }
+
+        // --- 4. صندوق تنبيهات المخزون والمشتريات (حي وحقيقي!) ---
+        if (perms.showInventoryAlerts) {
+            renderInventoryAlertsPanel(db.inventory || []);
+        }
+
+        // --- 5. تحديث كاش البحث الشامل ---
+        _latestSearchData = {
+            orders: visibleOrdersPool,
+            returns: allReturns,
+            products: Array.isArray(db.products) ? db.products : [],
+            customers: Array.isArray(db.customers) ? db.customers : [],
+            inventory: Array.isArray(db.inventory) ? db.inventory : [],
+            _chartOrders: visibleOrdersPool,
+            _chartReturns: allReturns,
+        };
+
+        // --- 6. حفظ لقطة محمية بهوية المستخدم (بعد تحديث الجدول والأصناف!) ---
+        try {
+            const kpiMap = {};
+            ['sales', 'orders', 'drawer_balance', 'main_safe', 'bank_balance', 'cash_income', 'network_income', 'expenses', 'low_stock'].forEach(
+                (id) => {
+                    const card = kpiGrid.querySelector(`:scope > .kpi-card[data-kpi-id="${id}"]`);
+                    const valEl = document.getElementById('kpi-val-' + id);
+                    if (card && card.style.display !== 'none' && valEl) {
+                        kpiMap[id] = valEl.innerHTML;
+                    }
+                }
+            );
+            const snap = {
+                userKey: getUserSnapKey(),
+                kpiMap,
+                recentOrdersHtml: perms.showRecentOrders && tbody ? tbody.innerHTML : '',
+                topItemsHtml: perms.showTopItems && itemsContainer ? itemsContainer.innerHTML : '',
+            };
+            localStorage.setItem('_dashboard_kpi_snap', JSON.stringify(snap));
+        } catch (_) {}
+
+        // --- 7. الرسم البياني الحقيقي للمبيعات ---
+        if (perms.showChart) {
+            _latestChartSeries = DC.computeSalesChartSeries(visibleOrdersPool, allReturns, currentChartMode, nowMs);
+            if (window.MC_PERF && typeof window.MC_PERF.runWhenIdle === 'function') {
+                window.MC_PERF.runWhenIdle(() => renderSalesChart(_latestChartSeries), 120);
+            } else {
+                renderSalesChart(_latestChartSeries);
+            }
+        }
+    }
 
     // Bind Time Filters
     const timeFilters = document.querySelectorAll('.time-filters .filter-btn');
-    timeFilters.forEach(btn => {
+    timeFilters.forEach((btn) => {
         btn.addEventListener('click', (e) => {
-            timeFilters.forEach(b => b.classList.remove('active'));
-            e.target.classList.add('active');
-            
-            // map text to period if data-period not set
-            let p = e.target.dataset.period;
-            if(!p) {
-                let txt = e.target.innerText;
-                if(txt.includes('اليوم')) p = 'today';
-                else if(txt.includes('الأمس')) p = 'yesterday';
-                else if(txt.includes('7 أيام')) p = 'week';
-                else if(txt.includes('شهر')) p = 'month';
+            const clicked = e.currentTarget;
+            timeFilters.forEach((b) => b.classList.remove('active'));
+            clicked.classList.add('active');
+
+            let p = clicked.dataset.period;
+            if (!p) {
+                const txt = clicked.innerText || '';
+                if (txt.includes('اليوم')) p = 'today';
+                else if (txt.includes('الأمس')) p = 'yesterday';
+                else if (txt.includes('7 أيام')) p = 'week';
             }
             currentDashboardPeriod = p || 'today';
             loadDashboardData(currentDashboardPeriod).catch((err) => {
                 console.error('Dashboard reload failed:', err);
-                alert('حدث خطأ أثناء تحديث بيانات اللوحة.');
             });
         });
     });
@@ -797,8 +1011,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Initial Load
     const activeBtn = document.querySelector('.time-filters .filter-btn.active');
     let initPeriod = 'today';
-    if(activeBtn) {
-        initPeriod = activeBtn.dataset.period || (activeBtn.innerText.includes('اليوم') ? 'today' : (activeBtn.innerText.includes('الأمس') ? 'yesterday' : 'week'));
+    if (activeBtn) {
+        initPeriod =
+            activeBtn.dataset.period ||
+            (activeBtn.innerText.includes('اليوم') ? 'today' : activeBtn.innerText.includes('الأمس') ? 'yesterday' : 'week');
     }
     currentDashboardPeriod = initPeriod;
     try {
@@ -807,117 +1023,63 @@ document.addEventListener('DOMContentLoaded', async () => {
         console.error('Initial dashboard load failed:', err);
     }
 
+    // تحديث حي عند تغيّر قاعدة البيانات (محلي / LAN / Cloud)
     if (typeof window.registerPosDatabaseRefresh === 'function') {
         window.registerPosDatabaseRefresh(() =>
             loadDashboardData(currentDashboardPeriod).catch((err) => {
                 console.error('Dashboard refresh failed:', err);
-            }),
+            })
         );
     }
 
-    // --- 5. SHIFT REPORT MODAL LOGIC ---
-    window.__floatModalMode = 'set';
-
-    function setupFloatModalUi(mode) {
-        const titleEl = document.getElementById('floatModalTitle');
-        const labelEl = document.getElementById('floatModalLabel');
-        const saveEl = document.getElementById('floatModalSaveBtn');
-        if (mode === 'add') {
-            if (titleEl) titleEl.innerHTML = '<i class="ph ph-plus-circle"></i> إضافة رصيد إضافي للدرج';
-            if (labelEl) labelEl.textContent = 'أدخل المبلغ الإضافي الذي تريد إضافته للدرج:';
-            if (saveEl) saveEl.textContent = 'إضافة الرصيد';
-            return;
-        }
-        if (titleEl) titleEl.innerHTML = '<i class="ph ph-money"></i> رصيد مبدئي للدرج';
-        if (labelEl) labelEl.textContent = 'أدخل العهدة المبدئية للدرج:';
-        if (saveEl) saveEl.textContent = 'حفظ الرصيد';
+    // تحديث حي عند تغيّر الصلاحيات أو الإعدادات أو العملة أو العهدة عبر الشبكة (mc-settings-updated / storage)
+    let _settingsRefreshTimer = null;
+    function scheduleDashboardSettingsRefresh() {
+        clearTimeout(_settingsRefreshTimer);
+        _settingsRefreshTimer = setTimeout(() => {
+            applyDashboardPermissions(getCurrentUserPerms());
+            loadDashboardData(currentDashboardPeriod).catch((err) => {
+                console.error('Dashboard settings refresh failed:', err);
+            });
+        }, 120);
     }
-
-    window.openShiftFloatModal = function() {
-        window.__floatModalMode = 'set';
-        const currentFloat = localStorage.getItem('shift_cash_float') || 0;
-        const modal = document.getElementById('floatModal');
-        const input = document.getElementById('floatInput');
-        if(modal && input) {
-            setupFloatModalUi('set');
-            input.value = Number(currentFloat) > 0 ? currentFloat : '';
-            window.openModalLayer(modal, '#floatInput');
-        } else {
-            // fallback (if used somewhere else where HTML modal isn't injected)
-            const userInput = prompt('أدخل العهدة المبدئية للدرج (الكاش الموجود في الدرج قبل بدء الوردية):', currentFloat);
-            if(userInput !== null) {
-                const val = parseFloat(userInput) || 0;
-                localStorage.setItem('shift_cash_float', val);
-                alert('تم تعيين الرصيد الافتتاحي للدرج بنجاح.');
-                window.location.reload();
-            }
+    window.addEventListener('mc-settings-updated', scheduleDashboardSettingsRefresh);
+    window.addEventListener('storage', (ev) => {
+        const k = ev && ev.key;
+        if (
+            !k ||
+            k === 'system_roles' ||
+            k === 'restaurant_settings' ||
+            k === 'last_z_report_time' ||
+            k === 'shift_cash_float' ||
+            k === 'sys_currency'
+        ) {
+            scheduleDashboardSettingsRefresh();
         }
-    };
+    });
 
-    window.closeShiftFloatModal = function() {
-        const modal = document.getElementById('floatModal');
-        if(modal) window.closeModalLayer(modal);
-    };
-
-    window.saveShiftFloatModal = function() {
-        const input = document.getElementById('floatInput');
-        if(input) {
-            const val = parseFloat(input.value) || 0;
-            if (window.__floatModalMode === 'add') {
-                if (val <= 0) {
-                    alert('يرجى إدخال مبلغ إضافي صحيح أكبر من صفر.');
-                    return;
-                }
-                const currentFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
-                const newFloat = currentFloat + val;
-                localStorage.setItem('shift_cash_float', newFloat);
-                alert(`تمت إضافة ${curPlain(val)} للدرج.\nالرصيد الافتتاحي الجديد: ${curPlain(newFloat)}.`);
-            } else {
-                localStorage.setItem('shift_cash_float', val);
-                alert('تم تعيين الرصيد الافتتاحي للدرج بنجاح.');
-            }
-            window.location.reload();
-        }
-    };
-
-    window.addExtraDrawerFloat = function() {
-        window.__floatModalMode = 'add';
-        const modal = document.getElementById('floatModal');
-        const input = document.getElementById('floatInput');
-        if (modal && input) {
-            setupFloatModalUi('add');
-            input.value = '';
-            window.openModalLayer(modal, '#floatInput');
+    // --- 5. SHIFT REPORT MODAL LOGIC (مع حماية صلاحية shift_close واستخدام أرقام الوردية الفعلية) ---
+    window.openShiftReport = async function() {
+        if (!getCurrentUserPerms().canShiftClose) {
+            await showPermDenied('لا تملك صلاحية إغلاق الوردية (Z-Report). يرجى مراجعة الإدارة.');
             return;
         }
-        const userInput = prompt('أدخل المبلغ الإضافي لإيداعه في الدرج:', '0');
-        if (userInput === null) return;
-        const addVal = parseFloat(userInput);
-        if (!Number.isFinite(addVal) || addVal <= 0) {
-            alert('يرجى إدخال مبلغ إضافي صحيح أكبر من صفر.');
-            return;
-        }
-        const currentFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
-        const newFloat = currentFloat + addVal;
-        localStorage.setItem('shift_cash_float', newFloat);
-        alert(`تمت إضافة ${curPlain(addVal)} للدرج.\nالرصيد الافتتاحي الجديد: ${curPlain(newFloat)}.`);
-        window.location.reload();
-    };
-
-    window.openShiftReport = function() {
         const modal = document.getElementById('shiftReportModal');
-        if(!modal) return;
-        
+        if (!modal) return;
+
+        // جلب أحدث بيانات الوردية الحالية لحظياً لضمان عدم عرض بيانات الأمس أو الأسبوع!
+        await loadDashboardData(currentDashboardPeriod);
+
         const now = new Date();
         document.getElementById('shift-datetime').innerText = now.toLocaleString('ar-u-nu-latn', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
         const currentUserConf = localStorage.getItem('currentUser');
         let cashierName = "المدير";
-        if(currentUserConf) {
+        if (currentUserConf) {
             try {
                 const p = JSON.parse(currentUserConf);
-                if(p.username || p.name) cashierName = p.username || p.name;
-            } catch(e){}
+                if (p.username || p.name) cashierName = p.username || p.name;
+            } catch (_) {}
         }
         document.getElementById('shift-cashier-name').innerText = "الموظف (إغلاق الوردية): " + cashierName;
 
@@ -936,17 +1098,23 @@ document.addEventListener('DOMContentLoaded', async () => {
                 } else if (shiftLogoEl) {
                     shiftLogoEl.src = '2222.png';
                 }
-            } catch(e){}
+            } catch (_) {}
         } else {
             const shiftLogoEl = document.getElementById('shift-logo');
             if (shiftLogoEl) shiftLogoEl.src = '2222.png';
         }
-        
-        const d = window.__dashboardData || { dailySales:0, cashSales:0, networkSales:0, totalTax:0, totalReturnsAmt:0, totalExp:0, shiftCashFloat:0, drawerBalance:0 };
 
-        document.getElementById('shift-float-cash').innerText = curPlain(d.shiftCashFloat);
-        document.getElementById('shift-cash').innerText = curPlain(d.cashSales);
-        document.getElementById('shift-network').innerText = curPlain(d.networkSales);
+        const d = window.__dashboardData || {};
+        const sFloat = Number(d.shiftCashFloat) || 0;
+        const sCash = Number(d.shiftCashSales) || 0;
+        const sNet = Number(d.shiftNetworkSales) || 0;
+        const sTax = Number(d.shiftTax) || 0;
+        const sRet = Number(d.shiftReturnsAmt) || 0;
+        const sSalesTotal = Number(d.shiftSalesTotal) || 0;
+
+        document.getElementById('shift-float-cash').innerText = curPlain(sFloat);
+        document.getElementById('shift-cash').innerText = curPlain(sCash);
+        document.getElementById('shift-network').innerText = curPlain(sNet);
         // Update delivery breakdown container dynamically
         const shiftDeliveryContainer = document.getElementById('shift-delivery-breakdown-container');
         if (shiftDeliveryContainer) {
@@ -955,7 +1123,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 for (const [comp, amt] of Object.entries(d.shiftDeliveryBreakdown)) {
                     shiftDeliveryContainer.insertAdjacentHTML('beforeend', `
                     <div class="receipt-row">
-                        <span>إجمالي ${comp}:</span>
+                        <span>إجمالي ${DC.escapeHtml(comp)}:</span>
                         <span style="color:#ff6b00;">${curPlain(amt)}</span>
                     </div>`);
                 }
@@ -969,13 +1137,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         } else if (document.getElementById('shift-hungerstation')) {
             document.getElementById('shift-hungerstation').innerText = curPlain(d.shiftHungerStationUnpaid || 0);
         }
-        document.getElementById('shift-total-income').innerText = curPlain(d.cashSales + d.networkSales);
-        
-        document.getElementById('shift-tax').innerText = curPlain(d.totalTax);
-        document.getElementById('shift-returns').innerText = curPlain(d.totalReturnsAmt);
-        const shiftReportExpenses = (d.shiftTotalExp != null || d.shiftNetworkExp != null)
-            ? ((Number(d.shiftTotalExp) || 0) + (Number(d.shiftNetworkExp) || 0))
-            : (Number(d.totalExp) || 0);
+        document.getElementById('shift-total-income').innerText = curPlain(sCash + sNet);
+        document.getElementById('shift-tax').innerText = curPlain(sTax);
+        document.getElementById('shift-returns').innerText = curPlain(sRet);
+        const shiftReportExpenses = (Number(d.shiftTotalExp) || 0) + (Number(d.shiftNetworkExp) || 0);
         document.getElementById('shift-expenses').innerText = curPlain(shiftReportExpenses);
 
         const sDrops = Number(d.shiftSafeDrops) || 0;
@@ -987,27 +1152,30 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (sDropRow) sDropRow.style.display = sDrops > 0 ? 'flex' : 'none';
         if (sTopRow) sTopRow.style.display = sTopUps > 0 ? 'flex' : 'none';
 
-        document.getElementById('shift-drawer').innerText = curPlain(d.drawerBalance);
-        
-        document.getElementById('shift-grand-total').innerText = curPlain(d.dailySales);
+        document.getElementById('shift-drawer').innerText = curPlain(d.drawerBalance || 0);
+        document.getElementById('shift-grand-total').innerText = curPlain(sSalesTotal);
 
         window.openModalLayer(modal);
     };
 
     window.closeShiftReport = function() {
         const modal = document.getElementById('shiftReportModal');
-        if(modal) window.closeModalLayer(modal);
+        if (modal) window.closeModalLayer(modal);
     };
 
     let _isClosingShift = false;
     window.confirmCloseShift = async function() {
+        if (!getCurrentUserPerms().canShiftClose) {
+            await showPermDenied('لا تملك صلاحية إغلاق الوردية (Z-Report). يرجى مراجعة الإدارة.');
+            return;
+        }
         if (_isClosingShift) return;
         const autoDropCfg =
             window.SafeCore && typeof window.SafeCore.getAutoDropSettings === 'function'
                 ? window.SafeCore.getAutoDropSettings()
                 : { autoDropOnShiftClose: false, autoDropOnDayClose: false, autoDropKeepFloatEnabled: false, autoDropKeepFloat: 0 };
 
-        let shiftConfirmMsg = 'هل أنت متأكد من إغلاق الوردية وبدء وردية جديدة؟\nملاحظة: رصيد العهدة الافتتاحي للدرج سيبقى كما هو للوردية الجديدة.';
+        let shiftConfirmMsg = 'هل أنت متأكد من إغلاق الوردية وبدء وردية جديدة؟\nملاحظة: رصيد الدرج الحالي سيُرحّل للوردية الجديدة.';
         if (autoDropCfg.autoDropOnShiftClose) {
             const liveDrawerPreview = Number(window.__dashboardData && window.__dashboardData.drawerBalance) || 0;
             const prevPlan = window.SafeCore
@@ -1038,174 +1206,147 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!shiftOk) return;
         _isClosingShift = true;
         try {
+            let zTimestamps = [];
+            try { zTimestamps = JSON.parse(localStorage.getItem('z_report_timestamps') || '[]'); } catch (_) {}
+            const lastZTime = parseInt(localStorage.getItem('last_z_report_time')) || 0;
+            const closeTime = Math.max(Date.now(), lastZTime + 2);
 
-        // ─── حفظ وقت إغلاق الوردية في قائمة التواريخ — لإعادة بناء التقرير لاحقاً ───
-        let zTimestamps = [];
-        try { zTimestamps = JSON.parse(localStorage.getItem('z_report_timestamps') || '[]'); } catch(e){}
-        const lastZTime = parseInt(localStorage.getItem('last_z_report_time')) || 0;
-        const closeTime = Math.max(Date.now(), lastZTime + 2);
+            const currentUserConf = localStorage.getItem('currentUser');
+            let cashierName = 'موظف';
+            if (currentUserConf) { try { const p = JSON.parse(currentUserConf); if (p.username || p.name) cashierName = p.username || p.name; } catch (_) {} }
 
-        // اجمع بيانات الكاشير والمبيعات للوردية الحالية
-        const currentUserConf = localStorage.getItem('currentUser');
-        let cashierName = 'موظف';
-        if (currentUserConf) { try { const p = JSON.parse(currentUserConf); if (p.username || p.name) cashierName = p.username || p.name; } catch(e){} }
-        
-        // احصل على أحدث بيانات الوردية الحالية من قاعدة البيانات لحفظها في السجل
-        if (typeof window._invalidateDbSliceCache === 'function') window._invalidateDbSliceCache();
-        const db =
-            typeof window.dbReadSlice === 'function'
-                ? await window.dbReadSlice(['orders', 'returns', 'hrExpenses', 'expenses', 'drawerTransfers', 'shift_history'])
-                : await window.dbReadArchive();
-        const allOrders = db.orders || [];
-        const allReturns = db.returns || [];
-        const allExpenses = (db.hrExpenses || []).concat(db.expenses || []);
-        const allDrawerTransfers = Array.isArray(db.drawerTransfers) ? db.drawerTransfers : [];
-        
-        // Filter out returned orders to avoid double counting (they're handled via returns)
-        const shiftOrders = allOrders.filter(o => o.status !== 'returned' && (o.timestamp || o.createdAt || 0) >= lastZTime);
-        const shiftReturns = allReturns.filter(r => (r.timestamp || 0) >= lastZTime);
-        const shiftExpenses = allExpenses.filter(e => (e.timestamp || 0) >= lastZTime);
-        
-        // احسب ملخص الوردية للحفظ في السجل التاريخي
-        let shiftCash = 0, shiftNetwork = 0, shiftTotal = 0, shiftHSUnpaid = 0, shiftDeliveryBreakdown = {};
-        shiftOrders.forEach(o => {
-            const pay = splitOrderAmountsGlobal(o);
-            shiftCash += pay.cash;
-            shiftNetwork += pay.network;
-            shiftTotal += o.total || 0;
-            shiftHSUnpaid += (pay.hungerStation || 0);
-            if (pay.deliveryBreakdown) {
-                for (const [comp, amt] of Object.entries(pay.deliveryBreakdown)) {
-                    shiftDeliveryBreakdown[comp] = (shiftDeliveryBreakdown[comp] || 0) + amt;
+            if (typeof window._invalidateDbSliceCache === 'function') window._invalidateDbSliceCache();
+            const db =
+                typeof window.dbReadSlice === 'function'
+                    ? await window.dbReadSlice(['orders_all', 'returns', 'hrExpenses', 'expenses', 'purchases', 'bankTransfers', 'otherIncome', 'drawerTransfers', 'shift_history'])
+                    : await window.dbReadArchive();
+
+            const currentFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
+            let shiftTaxRate = 15;
+            try {
+                const sObj = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
+                if (sObj.taxRate !== undefined) shiftTaxRate = parseFloat(sObj.taxRate);
+            } catch (_) {}
+            const sm = DC.computeShiftDrawerMetrics({
+                shiftCashFloat: currentFloat,
+                lastZReport: lastZTime,
+                nowMs: closeTime,
+                taxRate: shiftTaxRate,
+                orders: db.orders || [],
+                returns: db.returns || [],
+                expenses: db.expenses || [],
+                hrExpenses: db.hrExpenses || [],
+                purchases: db.purchases || [],
+                bankTransfers: db.bankTransfers || [],
+                otherIncome: db.otherIncome || [],
+                drawerTransfers: db.drawerTransfers || [],
+            });
+
+            const shiftCash = sm.shiftCashSales;
+            const shiftNetwork = sm.shiftNetworkSales;
+            const shiftTotal = sm.shiftSalesTotal;
+            const shiftHSUnpaid = sm.shiftDeliveryUnpaid;
+            const shiftDeliveryBreakdown = sm.shiftDeliveryBreakdown;
+            const shiftExp = sm.shiftCashExpenses;
+            const shiftBankExp = sm.shiftNetworkExpenses;
+            let shiftCloseSafeDrops = sm.shiftSafeDrops;
+            const shiftCloseSafeTopUps = sm.shiftSafeTopUps;
+            let shiftDrawerBalance = sm.drawerBalance;
+            const bankBalAfter =
+                window.SafeCore && typeof window.SafeCore.computeLiquiditySummary === 'function'
+                    ? window.SafeCore.computeLiquiditySummary(db).bankBal
+                    : 0;
+
+            // الترحيل التلقائي إلى الخزينة الرئيسية (فقط إذا فعّله المدير في الإعدادات)
+            let autoDropRecord = null;
+            if (autoDropCfg.autoDropOnShiftClose) {
+                const dropPlan = window.SafeCore
+                    ? window.SafeCore.computeAutoDropPlan(shiftDrawerBalance, autoDropCfg)
+                    : { dropAmount: Math.max(0, Math.round(shiftDrawerBalance * 100) / 100), drawerAfter: 0, keepTarget: 0 };
+                if (dropPlan.dropAmount > 0) {
+                    const safeBefore = window.SafeCore ? window.SafeCore.computeSafeBalance(db) : 0;
+                    const dropTs = closeTime - 1;
+                    const safeAfter = Math.round((safeBefore + dropPlan.dropAmount) * 100) / 100;
+                    autoDropRecord = {
+                        id: window.SafeCore ? window.SafeCore.generateTransferId(dropTs) : 'SAFE-' + dropTs,
+                        type: 'drawer_to_safe',
+                        amount: dropPlan.dropAmount,
+                        timestamp: dropTs,
+                        date: window.SafeCore ? window.SafeCore.formatLocalYmd(dropTs) : new Date(dropTs).toISOString().slice(0, 10),
+                        handedBy: cashierName,
+                        receivedBy: 'الخزينة الرئيسية (ترحيل تلقائي — إغلاق وردية)',
+                        drawerBefore: Math.round(shiftDrawerBalance * 100) / 100,
+                        drawerAfter: dropPlan.drawerAfter,
+                        safeBefore,
+                        safeAfter,
+                        note:
+                            autoDropCfg.autoDropKeepFloatEnabled && dropPlan.keepTarget > 0
+                                ? 'ترحيل تلقائي عند إغلاق الوردية مع إبقاء عهدة ' + curPlain(dropPlan.keepTarget)
+                                : 'ترحيل تلقائي لكامل رصيد الدرج عند إغلاق الوردية',
+                        createdBy: cashierName,
+                        autoDropped: true,
+                        autoDropSource: 'shift_close',
+                    };
+                    if (!Array.isArray(db.drawerTransfers)) db.drawerTransfers = [];
+                    db.drawerTransfers.push(autoDropRecord);
+                    shiftCloseSafeDrops = Math.round((shiftCloseSafeDrops + dropPlan.dropAmount) * 100) / 100;
+                    shiftDrawerBalance = dropPlan.drawerAfter;
                 }
             }
-        });
-        // NOTE: Returns are NOT subtracted here because returned orders are already excluded from shiftOrders
-        // Returns are only tracked for reporting purposes in the returns field below
-        let shiftExp = 0;
-        let shiftBankExp = 0;
-        // Separate cash vs bank expenses — external and main safe expenses affect neither drawer nor network
-        shiftExpenses.forEach(e => {
-            if (isExternalExpenseMethod(e.pMethod) || isSafeExpenseMethod(e.pMethod)) return;
-            const pm = String(e.pMethod || 'cash').trim();
-            if (['bank', 'network', 'شبكة', 'card', 'بطاقة', 'بطاقة الصراف / مدى (شبكة)'].includes(pm.toLowerCase())) {
-                shiftBankExp += Number(e.amount) || 0;
-            } else {
-                shiftExp += Number(e.amount) || 0;
+
+            if (!Array.isArray(db.shift_history)) db.shift_history = [];
+            db.shift_history.push({
+                id: 'SHIFT-' + closeTime,
+                startTime: lastZTime,
+                endTime: closeTime,
+                cashierName,
+                openingFloat: currentFloat,
+                cashSales: shiftCash,
+                networkSales: shiftNetwork,
+                totalSales: shiftTotal,
+                expenses: shiftExp,
+                safeDrops: shiftCloseSafeDrops,
+                safeTopUps: shiftCloseSafeTopUps,
+                autoDropAmount: autoDropRecord ? autoDropRecord.amount : 0,
+                autoDropVoucherId: autoDropRecord ? autoDropRecord.id : undefined,
+                returns: sm.shiftReturnsAmt,
+                hungerStationUnpaid: shiftHSUnpaid,
+                deliveryBreakdown: shiftDeliveryBreakdown,
+                drawerBalance: shiftDrawerBalance,
+                networkBalance: bankBalAfter,
+                networkExpenses: shiftBankExp,
+                ordersCount: sm.shiftOrdersCount,
+                closedAt: closeTime,
+            });
+
+            const shiftWritePayload = { shift_history: db.shift_history };
+            if (autoDropRecord) shiftWritePayload.drawerTransfers = db.drawerTransfers;
+            const shiftSaved = await window.dbWrite(shiftWritePayload);
+            if (!shiftSaved) {
+                throw new Error('تعذر حفظ سجل إغلاق الوردية في قاعدة البيانات.');
             }
-        });
 
-        const shiftCloseSafeStats = summarizeDrawerSafeMoves(allDrawerTransfers, lastZTime, null);
-        let shiftCloseSafeDrops = shiftCloseSafeStats.drawerToSafe || 0;
-        const shiftCloseSafeTopUps = shiftCloseSafeStats.safeToDrawer || 0;
+            zTimestamps.push({ startTime: lastZTime || closeTime - 3600000, endTime: closeTime, cashierName });
+            localStorage.setItem('z_report_timestamps', JSON.stringify(zTimestamps));
+            localStorage.setItem('last_z_report_time', String(closeTime));
+            localStorage.setItem('shift_cash_float', String(shiftDrawerBalance));
+            try { localStorage.removeItem('_dashboard_kpi_snap'); } catch (_) {}
 
-        const currentFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
-        const currentNetworkFloat = parseFloat(localStorage.getItem('shift_network_float')) || 0;
-        // رصيد الكاش والشبكة قبل الترحيل التلقائي للخزينة
-        let shiftDrawerBalance = currentFloat + shiftCash - shiftExp - shiftCloseSafeDrops + shiftCloseSafeTopUps;
-        const shiftNetworkBalance = currentNetworkFloat + shiftNetwork - shiftBankExp;
-
-        // الترحيل التلقائي إلى الخزينة الرئيسية (فقط إذا فعّله المدير في الإعدادات)
-        let autoDropRecord = null;
-        if (autoDropCfg.autoDropOnShiftClose) {
-            const dropPlan = window.SafeCore
-                ? window.SafeCore.computeAutoDropPlan(shiftDrawerBalance, autoDropCfg)
-                : { dropAmount: Math.max(0, Math.round(shiftDrawerBalance * 100) / 100), drawerAfter: 0, keepTarget: 0 };
-            if (dropPlan.dropAmount > 0) {
-                let safeBefore = 0;
-                try {
-                    const safeSlice =
-                        typeof window.dbReadSlice === 'function'
-                            ? await window.dbReadSlice(['orders', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'])
-                            : db;
-                    safeBefore = window.SafeCore ? window.SafeCore.computeSafeBalance(safeSlice) : 0;
-                } catch (_) { safeBefore = 0; }
-
-                const dropTs = closeTime - 1; // يدخل ضمن الوردية المغلقة ولا يُخصم مرة ثانية من الوردية الجديدة
-                const safeAfter = Math.round((safeBefore + dropPlan.dropAmount) * 100) / 100;
-                autoDropRecord = {
-                    id: window.SafeCore ? window.SafeCore.generateTransferId(dropTs) : 'SAFE-' + dropTs,
-                    type: 'drawer_to_safe',
-                    amount: dropPlan.dropAmount,
-                    timestamp: dropTs,
-                    date: window.SafeCore ? window.SafeCore.formatLocalYmd(dropTs) : new Date(dropTs).toISOString().slice(0, 10),
-                    handedBy: cashierName,
-                    receivedBy: 'الخزينة الرئيسية (ترحيل تلقائي — إغلاق وردية)',
-                    drawerBefore: Math.round(shiftDrawerBalance * 100) / 100,
-                    drawerAfter: dropPlan.drawerAfter,
-                    safeBefore,
-                    safeAfter,
-                    note:
-                        autoDropCfg.autoDropKeepFloatEnabled && dropPlan.keepTarget > 0
-                            ? 'ترحيل تلقائي عند إغلاق الوردية مع إبقاء عهدة ' + curPlain(dropPlan.keepTarget)
-                            : 'ترحيل تلقائي لكامل رصيد الدرج عند إغلاق الوردية',
-                    createdBy: cashierName,
-                    autoDropped: true,
-                    autoDropSource: 'shift_close',
-                };
-                if (!Array.isArray(db.drawerTransfers)) db.drawerTransfers = [];
-                db.drawerTransfers.push(autoDropRecord);
-                shiftCloseSafeDrops = Math.round((shiftCloseSafeDrops + dropPlan.dropAmount) * 100) / 100;
-                shiftDrawerBalance = dropPlan.drawerAfter;
+            if (autoDropRecord && window.MisterSmartSafeVoucher && typeof window.MisterSmartSafeVoucher.notifyAdminSafeTransfer === 'function') {
+                try { await window.MisterSmartSafeVoucher.notifyAdminSafeTransfer(autoDropRecord); } catch (_) {}
             }
-        }
 
-        // حفظ سجل الوردية في قاعدة البيانات (للتاريخ والتقارير المستقبلية)
-        if (!Array.isArray(db.shift_history)) db.shift_history = [];
-        db.shift_history.push({
-            id: 'SHIFT-' + closeTime,
-            startTime: lastZTime,
-            endTime: closeTime,
-            cashierName: cashierName,
-            openingFloat: currentFloat,
-            cashSales: shiftCash,
-            networkSales: shiftNetwork,
-            totalSales: shiftTotal,
-            expenses: shiftExp,
-            safeDrops: shiftCloseSafeDrops,
-            safeTopUps: shiftCloseSafeTopUps,
-            autoDropAmount: autoDropRecord ? autoDropRecord.amount : 0,
-            autoDropVoucherId: autoDropRecord ? autoDropRecord.id : undefined,
-            returns: shiftReturns.reduce((sum, r) => sum + (r.amount || 0), 0),
-            hungerStationUnpaid: shiftHSUnpaid,
-            deliveryBreakdown: shiftDeliveryBreakdown,
-            drawerBalance: shiftDrawerBalance,
-            networkBalance: shiftNetworkBalance,
-            networkExpenses: shiftBankExp,
-            ordersCount: shiftOrders.length,
-            closedAt: closeTime
-        });
-
-        const shiftWritePayload = { shift_history: db.shift_history };
-        if (autoDropRecord) shiftWritePayload.drawerTransfers = db.drawerTransfers;
-        const shiftSaved = await window.dbWrite(shiftWritePayload);
-        if (!shiftSaved) {
-            throw new Error('تعذر حفظ سجل إغلاق الوردية في قاعدة البيانات.');
-        }
-
-        zTimestamps.push({ startTime: lastZTime || closeTime - 3600000, endTime: closeTime, cashierName });
-        localStorage.setItem('z_report_timestamps', JSON.stringify(zTimestamps));
-
-        // Mark current time as start of new shift - carry remaining drawer balance (or 0/float after auto-drop)
-        localStorage.setItem('last_z_report_time', String(closeTime));
-        localStorage.setItem('shift_cash_float', String(shiftDrawerBalance));
-        localStorage.setItem('shift_network_float', String(shiftNetworkBalance));
-        try { localStorage.removeItem('_dashboard_kpi_snap'); } catch (e) {}
-
-        // إرسال صورة سند الترحيل التلقائي عبر واتساب قبل إعادة تحميل الصفحة
-        if (autoDropRecord && window.MisterSmartSafeVoucher && typeof window.MisterSmartSafeVoucher.notifyAdminSafeTransfer === 'function') {
-            try { await window.MisterSmartSafeVoucher.notifyAdminSafeTransfer(autoDropRecord); } catch (_) {}
-        }
-
-        const safeAlertLines =
-            (shiftCloseSafeDrops > 0 ? `\n- إجمالي المُرحَّل للخزينة الرئيسية: ${curPlain(shiftCloseSafeDrops)}` : '') +
-            (autoDropRecord ? `\n  (شاملاً ترحيل تلقائي بسند ${autoDropRecord.id}: ${curPlain(autoDropRecord.amount)})` : '') +
-            (shiftCloseSafeTopUps > 0 ? `\n- تغذية الدرج من الخزينة: ${curPlain(shiftCloseSafeTopUps)}` : '');
-        const carryNote = autoDropRecord
-            ? 'تم ترحيل الرصيد تلقائياً إلى الخزينة الرئيسية بنجاح.'
-            : 'تم الاحتفاظ بالرصيدين للوردية الجديدة.';
-        alert(`تم إغلاق الوردية بنجاح.\n\nملخص الوردية:\n- المبيعات: ${curPlain(shiftTotal)}\n- دخل الكاش: ${curPlain(shiftCash)}\n- دخل الشبكة: ${curPlain(shiftNetwork)}\n- مصروفات الكاش: ${curPlain(shiftExp)}\n- مصروفات الشبكة: ${curPlain(shiftBankExp)}${safeAlertLines}\n- رصيد الكاش المرحّل للوردية الجديدة: ${curPlain(shiftDrawerBalance)}\n- رصيد الشبكة المرحّل: ${curPlain(shiftNetworkBalance)}\n\n${carryNote}`);
-        window.location.reload();
+            const safeAlertLines =
+                (shiftCloseSafeDrops > 0 ? `\n- إجمالي المُرحَّل للخزينة الرئيسية: ${curPlain(shiftCloseSafeDrops)}` : '') +
+                (autoDropRecord ? `\n  (شاملاً ترحيل تلقائي بسند ${autoDropRecord.id}: ${curPlain(autoDropRecord.amount)})` : '') +
+                (shiftCloseSafeTopUps > 0 ? `\n- تغذية الدرج من الخزينة: ${curPlain(shiftCloseSafeTopUps)}` : '');
+            const carryNote = autoDropRecord
+                ? 'تم ترحيل الرصيد تلقائياً إلى الخزينة الرئيسية بنجاح.'
+                : 'تم ترحيل رصيد الدرج للوردية الجديدة.';
+            const canSeeBankBal = getCurrentUserPerms().showBankKpi;
+            const bankSummaryLine = canSeeBankBal ? `\n- رصيد البنك والشبكة (1120): ${curPlain(bankBalAfter)}` : '';
+            alert(`تم إغلاق الوردية بنجاح.\n\nملخص الوردية:\n- المبيعات: ${curPlain(shiftTotal)}\n- تحصيل الكاش: ${curPlain(shiftCash)}\n- تحصيل الشبكة: ${curPlain(shiftNetwork)}\n- مصروفات الكاش: ${curPlain(shiftExp)}\n- مصروفات الشبكة: ${curPlain(shiftBankExp)}${safeAlertLines}\n- رصيد درج الكاشير المرحّل: ${curPlain(shiftDrawerBalance)}${bankSummaryLine}\n\n${carryNote}`);
+            window.location.reload();
         } catch (err) {
             console.error('confirmCloseShift error:', err);
             alert('تعذر إغلاق الوردية: ' + (err && err.message ? err.message : String(err)));
@@ -1219,7 +1360,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // DAY CLOSE REPORT LOGIC
     // =============================================
 
-    window.openRetroCloseModal = function() {
+    window.openRetroCloseModal = async function() {
+        if (!getCurrentUserPerms().canDayClose) {
+            await showPermDenied('لا تملك صلاحية الإقفال المخصص أو إقفال اليوم. يرجى مراجعة الإدارة.');
+            return;
+        }
         const modal = document.getElementById('retroCloseModal');
         if (modal) window.openModalLayer(modal);
         // Set default date to yesterday
@@ -1240,6 +1385,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     window.submitRetroClose = async function() {
+        if (!getCurrentUserPerms().canDayClose) {
+            await showPermDenied('لا تملك صلاحية الإقفال المخصص أو إقفال اليوم. يرجى مراجعة الإدارة.');
+            return;
+        }
         const dateInput = document.getElementById('retroCloseDate');
         if (!dateInput || !dateInput.value) {
             alert('يرجى اختيار التاريخ أولاً');
@@ -1274,6 +1423,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     window.openDayCloseReport = async function(targetTs = null, isRetro = false) {
+        if (!getCurrentUserPerms().canDayClose) {
+            await showPermDenied('لا تملك صلاحية إقفال اليوم. يرجى مراجعة الإدارة.');
+            return;
+        }
         try {
         const modal = document.getElementById('dayCloseModal');
         if (!modal) return;
@@ -1315,13 +1468,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (sysSet) { try { const s = JSON.parse(sysSet); if (s.taxRate !== undefined) taxRate = parseFloat(s.taxRate); } catch(e){} }
         const TAX_RATE = taxRate / 100;
 
-        // Read database:
-        // - في الإقفال الاستدراكي: نجلب كل الطلبات (orders_all) لأن اليوم المطلوب قد يكون قبل آخر 500 طلب
-        // - في الإقفال العادي: نكتفي بآخر 500 طلب (أسرع)
-        const ordersKey = isRetro ? 'orders_all' : 'orders';
+        // جلب كامل الطلبات والحركات المحاسبية لليوم لضمان مطابقة 100% مع بطاقة درج الكاشير
         let db =
             typeof window.dbReadSlice === 'function'
-                ? await window.dbReadSlice([ordersKey, 'returns', 'hrExpenses', 'expenses', 'day_closures', 'drawerTransfers'])
+                ? await window.dbReadSlice(['orders_all', 'returns', 'hrExpenses', 'expenses', 'purchases', 'bankTransfers', 'otherIncome', 'day_closures', 'drawerTransfers'])
                 : await window.dbReadArchive();
         if (!db || typeof db !== 'object') {
             throw new Error('صيغة قاعدة البيانات غير صالحة (dbRead لم يرجع كائن).');
@@ -1336,6 +1486,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         const extraExpenses = Array.isArray(db?.expenses) ? db.expenses : [];
         const allHrExpenses = hrExpenses.concat(extraExpenses);
         const allDrawerTransfers = Array.isArray(db?.drawerTransfers) ? db.drawerTransfers : [];
+        const allPurchases = Array.isArray(db?.purchases) ? db.purchases : [];
+        const allBankTransfers = Array.isArray(db?.bankTransfers) ? db.bankTransfers : [];
+        const allOtherIncome = Array.isArray(db?.otherIncome) ? db.otherIncome : [];
 
         // Filter only TODAY's data (full day, ignore shift boundaries)
         const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -1350,21 +1503,28 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // الأحدث أولاً
                 pastClosures.sort((a, b) => b.closedAt - a.closedAt);
                 const lastClosure = pastClosures[0];
-                retroOpeningFloat = (lastClosure.dayDrawerTotal != null && !isNaN(lastClosure.dayDrawerTotal))
-                    ? Number(lastClosure.dayDrawerTotal)
-                    : 0;
+                const prevDrawerVal =
+                    lastClosure.drawerTotal != null && !isNaN(lastClosure.drawerTotal)
+                        ? Number(lastClosure.drawerTotal)
+                        : lastClosure.dayDrawerTotal != null && !isNaN(lastClosure.dayDrawerTotal)
+                          ? Number(lastClosure.dayDrawerTotal)
+                          : 0;
+                retroOpeningFloat = prevDrawerVal;
             }
         }
 
         function isToday(ts) {
-            const t = typeof ts === 'string' ? new Date(ts).getTime() : (ts || 0);
+            const t = DC.toTs(ts);
             return t >= startOfDay && t < endOfDay;
         }
 
         const todayOrders   = allOrders.filter(o   => isToday(o.timestamp || o.createdAt || o.dateStr || o.date));
         const todayReturns  = allReturns.filter(r  => isToday(r.timestamp || r.date));
-        const todayExpenses = allHrExpenses.filter(e => isToday(e.timestamp || e.date || (e.createdAt)));
+        const todayExpenses = allHrExpenses.filter(e => isToday(e.timestamp || e.createdAt || e.date));
         const todayTransfers = allDrawerTransfers.filter(tr => isToday(tr.timestamp || tr.date));
+        const todayPurchases = allPurchases.filter(p => p && p.status !== 'ملغاة' && p.payMethod === 'cash' && isToday(p.timestamp || p.date));
+        const todayBankTransfers = allBankTransfers.filter(bt => bt && isToday(bt.timestamp || bt.date));
+        const todayOtherIncome = allOtherIncome.filter(oi => oi && isToday(oi.timestamp || oi.date));
 
         // ---- بناء قائمة الفترات الزمنية لكل وردية — من قاعدة البيانات الفعلية ----
         let zTimestamps = [];
@@ -1452,7 +1612,26 @@ document.addEventListener('DOMContentLoaded', async () => {
             const rSafeDrops = rSafeStats.drawerToSafe || 0;
             const rSafeTopUps = rSafeStats.safeToDrawer || 0;
 
-            const floatAmt = range.isCurrent ? shiftFloat : 0;
+            const rCashPurchases = todayPurchases
+                .filter(p => { const t = DC.toTs(p.timestamp || p.date); return t >= range.startTime && t < range.endTime; })
+                .reduce((s, p) => s + (Number(p.total) || 0), 0);
+            const rOtherCashIn = todayOtherIncome
+                .filter(oi => {
+                    if (DC.isSafePm(oi.pMethod) || DC.isBankPm(oi.pMethod) || oi.pMethod === 'bank') return false;
+                    const t = DC.toTs(oi.timestamp || oi.date);
+                    return t >= range.startTime && t < range.endTime;
+                })
+                .reduce((s, oi) => s + (Number(oi.amount) || 0), 0);
+            let rBankTrxCashNet = 0;
+            todayBankTransfers.forEach(bt => {
+                const t = DC.toTs(bt.timestamp || bt.date);
+                if (t < range.startTime || t >= range.endTime) return;
+                const a = Number(bt.amount) || 0;
+                if (bt.type === 'deposit_cash' || bt.type === 'transfer_to_cash') rBankTrxCashNet += a;
+                else if (bt.type === 'transfer_to_bank') rBankTrxCashNet -= a;
+            });
+            const rAccountingDrawerAdj = rOtherCashIn + rBankTrxCashNet - rCashPurchases;
+
             const activeOrders = rOrders.filter(o => o.status !== 'returned');
 
             return {
@@ -1467,14 +1646,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 safeTopUps: rSafeTopUps,
                 hungerStationUnpaid: hsUnpaid,
                 deliveryBreakdown: sDeliveryBreakdown,
-                // للوردية الحالية فقط: عهدة + كاش الوردية الحالية - مصروفات - المُرحّل للخزينة + تغذية من الخزينة
+                // للوردية الحالية فقط: رصيد مرحّل + كاش الوردية + حركات الدرج المحاسبية - مصروفات - المُرحّل للخزينة + تغذية من الخزينة
                 drawerBalance: range.isCurrent
-                    ? Math.max(0, shiftFloat + cash - exp - rSafeDrops + rSafeTopUps)
+                    ? Math.max(0, shiftFloat + cash + rAccountingDrawerAdj - exp - rSafeDrops + rSafeTopUps)
                     : range.isRetro && range.retroFloat != null
-                        ? Math.max(0, range.retroFloat + cash - exp - rSafeDrops + rSafeTopUps)  // عهدة مدخلة يدوياً
+                        ? Math.max(0, range.retroFloat + cash + rAccountingDrawerAdj - exp - rSafeDrops + rSafeTopUps)
                         : range.isRetro
-                            ? (cash - exp - rSafeDrops + rSafeTopUps)  // عهدة غير معروفة — صافي الكاش
-                            : Math.max(0, cash - exp - rSafeDrops + rSafeTopUps)  // وردية مغلقة عادية
+                            ? (cash + rAccountingDrawerAdj - exp - rSafeDrops + rSafeTopUps)
+                            : Math.max(0, cash + rAccountingDrawerAdj - exp - rSafeDrops + rSafeTopUps)
             };
         });
 
@@ -1655,6 +1834,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     window.confirmCloseDay = async function() {
+        if (!getCurrentUserPerms().canDayClose) {
+            await showPermDenied('لا تملك صلاحية إقفال اليوم. يرجى مراجعة الإدارة.');
+            return;
+        }
         const snap = window.__dayCloseSnapshot || {};
         const isRetro = snap.isRetro === true;
         const autoDropCfg =
@@ -1752,7 +1935,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     try {
                         const safeSlice =
                             typeof window.dbReadSlice === 'function'
-                                ? await window.dbReadSlice(['orders', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'])
+                                ? await window.dbReadSlice(['orders_all', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'])
                                 : await window.dbReadArchive();
                         existingTransfers = Array.isArray(safeSlice.drawerTransfers) ? safeSlice.drawerTransfers : [];
                         safeBefore = window.SafeCore ? window.SafeCore.computeSafeBalance(safeSlice) : 0;
@@ -2238,7 +2421,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         ${logoBase64 ? `<img src="${logoBase64}" alt="Logo" class="store-logo">` : ''}
         
         <div class="report-title">${restName}</div>
-        <div class="report-subtitle">تقرير إقفال اليوم الكامل (X-Report)</div>
+        <div class="report-subtitle">تقرير إقفال اليوم الكامل (Z-Report)</div>
         
         <div class="manager-info">${managerName}</div>
         <div class="datetime">${date} - ${datetime}</div>
@@ -2847,7 +3030,7 @@ ${deliveryPrintRows}
 
         try {
             const fullSlice = await window.dbReadSlice([
-                'orders', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'
+                'orders_all', 'purchases', 'expenses', 'bankTransfers', 'drawerTransfers', 'returns', 'hrExpenses', 'otherIncome'
             ]);
             _sdState.safeNow = window.SafeCore ? window.SafeCore.computeSafeBalance(fullSlice) : 0;
         } catch (_) {

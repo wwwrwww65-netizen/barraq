@@ -162,10 +162,17 @@
                                 </div>
                                 <div class="perm-toggle-row">
                                     <div class="perm-text">
-                                        <h5>رؤية شاشة المبيعات الكلية</h5>
-                                        <p>الوصول لصفحة المبيعات والاطلاع على الفواتير اليومية للأرباح.</p>
+                                        <h5>رؤية شاشة المبيعات وسجل الطلبات</h5>
+                                        <p>الوصول لصفحة المبيعات وسجل الطلبات وتقارير الكواشير.</p>
                                     </div>
                                     <label class="switch"><input type="checkbox" id="p_sales_access"><span class="slider"></span></label>
+                                </div>
+                                <div class="perm-toggle-row">
+                                    <div class="perm-text">
+                                        <h5>الاطلاع على مبيعات وتقارير جميع الكواشير</h5>
+                                        <p>السماح بالفلترة وعرض فواتير وتقارير كافة الكواشير؛ وعند تعطيلها يرى الموظف عملياته الشخصية فقط.</p>
+                                    </div>
+                                    <label class="switch"><input type="checkbox" id="p_sales_view_all"><span class="slider"></span></label>
                                 </div>
                             </div>
                         </div>
@@ -270,7 +277,7 @@
 
                         <!-- Group: Safe & Cash Drawer Management -->
                         <div class="perm-group">
-                            <h4 class="perm-group-title"><i class="ph-fill ph-vault"></i> إدارة الدرج والخزينة الرئيسية</h4>
+                            <h4 class="perm-group-title"><i class="ph-fill ph-vault"></i> إدارة الدرج والخزينة والورديات</h4>
                             <div class="perm-grid">
                                 <div class="perm-toggle-row">
                                     <div class="perm-text">
@@ -299,6 +306,20 @@
                                         <p>السماح بتسجيل مسحوبات المالك/الشركاء وسحب المبالغ من الخزينة الرئيسية (صلاحية عليا حساسة).</p>
                                     </div>
                                     <label class="switch"><input type="checkbox" id="p_safe_withdraw"><span class="slider"></span></label>
+                                </div>
+                                <div class="perm-toggle-row">
+                                    <div class="perm-text">
+                                        <h5>إغلاق الوردية (Z-Report)</h5>
+                                        <p>السماح بمعاينة وإغلاق الوردية الحالية وطباعة تقريرها؛ مفعّلة تلقائياً للأدوار التشغيلية والمالية ويمكن إيقافها لأي دور.</p>
+                                    </div>
+                                    <label class="switch"><input type="checkbox" id="p_shift_close"><span class="slider"></span></label>
+                                </div>
+                                <div class="perm-toggle-row">
+                                    <div class="perm-text">
+                                        <h5>إقفال اليوم وسجلات الإقفال</h5>
+                                        <p>السماح بإقفال اليوم الكامل، الإقفال الاستدراكي المخصص، والوصول لشاشة «سجلات الإقفال»؛ مفعّلة تلقائياً للأدوار التشغيلية والمالية ويمكن إيقافها لأي دور.</p>
+                                    </div>
+                                    <label class="switch"><input type="checkbox" id="p_day_close"><span class="slider"></span></label>
                                 </div>
                             </div>
                         </div>

@@ -1,481 +1,240 @@
-const { ipcRenderer } = require('electron');
-
 document.addEventListener('DOMContentLoaded', async () => {
+    const SC = window.StatisticsCore;
+    if (!SC) {
+        console.error('[Statistics] StatisticsCore is not loaded.');
+        return;
+    }
 
-    const curNum = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.formatNumber(n) : Number(n).toFixed(2));
+    const curNum = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.formatNumber(n) : Number(n || 0).toFixed(2));
     const curSym = () => (window.MisterCasherCurrency ? MisterCasherCurrency.getConfig().symbol : 'ر.س');
-    const curFmt = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.format(n) : Number(n).toFixed(2) + ' ر.س');
+    const curFmt = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.format(n) : Number(n || 0).toFixed(2) + ' ر.س');
 
     let currentStatsRange = 'today';
-
-    // --- Date Filter Buttons ---
-    const dateBtns = document.querySelectorAll('.date-btn');
-    dateBtns.forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-            dateBtns.forEach(b => b.classList.remove('active'));
-            e.target.classList.add('active');
-            currentStatsRange = e.target.dataset.range || 'all';
-            await fetchRealDataAndUpdateCharts(currentStatsRange);
-        });
-    });
-
-    // --- Chart.js Global Defaults ---
-    const isLight = document.body.classList.contains('light-theme');
-    Chart.defaults.color = isLight ? '#64748b' : 'rgba(255, 255, 255, 0.5)';
-    Chart.defaults.font.family = "'Cairo', sans-serif";
-    Chart.defaults.font.size = 13;
+    let customFromDate = '';
+    let customToDate = '';
+    let currentChartType = 'line';
+    let _loadSeq = 0;
+    let _latestReport = null;
+    let _latestSeries = null;
 
     let mainTrendChart = null;
     let categoryDonutChart = null;
 
-    function initCharts() {
-        const ctxTrend = document.getElementById('mainTrendChart').getContext('2d');
-        const gradientRev = ctxTrend.createLinearGradient(0, 0, 0, 400);
-        gradientRev.addColorStop(0, 'rgba(16, 185, 129, 0.5)');
-        gradientRev.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
+    function getRestaurantName() {
+        try {
+            const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
+            const name = String(s.name || '').trim();
+            if (name && name !== 'Mister Casher' && name !== 'مطابخ ومحائذ Mister Casher') return name;
+        } catch (_) {}
+        return 'Mister Smart';
+    }
 
-        const gradientExp = ctxTrend.createLinearGradient(0, 0, 0, 400);
-        gradientExp.addColorStop(0, 'rgba(239, 68, 68, 0.4)');
-        gradientExp.addColorStop(1, 'rgba(239, 68, 68, 0.0)');
+    function getTaxRate() {
+        try {
+            const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
+            if (s.taxRate !== undefined) {
+                const n = parseFloat(s.taxRate);
+                if (Number.isFinite(n) && n >= 0) return n;
+            }
+        } catch (_) {}
+        return 15;
+    }
 
-        mainTrendChart = new Chart(ctxTrend, {
-            type: 'line',
+    function canSeeAllCashiers() {
+        if (window.CashierReportCore && typeof window.CashierReportCore.canViewAllCashiers === 'function') {
+            return window.CashierReportCore.canViewAllCashiers();
+        }
+        if (typeof window.mcHasPerm === 'function') {
+            return window.mcHasPerm('sales_view_all') || window.mcHasPerm('sys_admin');
+        }
+        return true;
+    }
+
+    function isLightTheme() {
+        return document.body.classList.contains('light-theme') || document.documentElement.getAttribute('data-theme') === 'light';
+    }
+
+    // --- Chart.js Global Defaults ---
+    Chart.defaults.color = isLightTheme() ? '#475569' : 'rgba(255, 255, 255, 0.55)';
+    Chart.defaults.font.family = "'Cairo', sans-serif";
+    Chart.defaults.font.size = 12.5;
+
+    function renderTrendChart(series, chartType) {
+        const canvas = document.getElementById('mainTrendChart');
+        if (!canvas || typeof Chart === 'undefined' || !series) return;
+
+        const isLight = isLightTheme();
+        const gridColor = isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.06)';
+        const tickColor = isLight ? '#475569' : 'rgba(255, 255, 255, 0.58)';
+        const ctx = canvas.getContext('2d');
+
+        const isBar = chartType === 'bar';
+        let revBg = 'rgba(16, 185, 129, 0.65)';
+        let expBg = 'rgba(239, 68, 68, 0.62)';
+        if (!isBar) {
+            const gRev = ctx.createLinearGradient(0, 0, 0, 320);
+            gRev.addColorStop(0, 'rgba(16, 185, 129, 0.42)');
+            gRev.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
+            const gExp = ctx.createLinearGradient(0, 0, 0, 320);
+            gExp.addColorStop(0, 'rgba(239, 68, 68, 0.35)');
+            gExp.addColorStop(1, 'rgba(239, 68, 68, 0.0)');
+            revBg = gRev;
+            expBg = gExp;
+        }
+
+        if (mainTrendChart) mainTrendChart.destroy();
+        mainTrendChart = new Chart(ctx, {
+            type: isBar ? 'bar' : 'line',
             data: {
-                labels: [],
+                labels: series.labels,
                 datasets: [
                     {
-                        label: 'الإيرادات المحققة',
-                        data: [],
+                        label: `الإيرادات المحققة (${curSym()})`,
+                        data: series.revenueData,
                         borderColor: '#10b981',
-                        backgroundColor: gradientRev,
-                        borderWidth: 3, tension: 0.4, fill: true, pointRadius: 4,
+                        backgroundColor: revBg,
+                        borderWidth: isBar ? 1.5 : 3,
+                        borderRadius: isBar ? 6 : 0,
+                        tension: 0.35,
+                        fill: !isBar,
+                        pointRadius: series.labels.length > 16 ? 2.5 : 4,
+                        pointHoverRadius: 6,
                     },
                     {
-                        label: 'المصروفات الفعلية',
-                        data: [],
+                        label: `المصروفات والتكاليف (${curSym()})`,
+                        data: series.expenseData,
                         borderColor: '#ef4444',
-                        backgroundColor: gradientExp,
-                        borderWidth: 3, tension: 0.4, fill: true, pointRadius: 4,
-                    }
-                ]
+                        backgroundColor: expBg,
+                        borderWidth: isBar ? 1.5 : 3,
+                        borderRadius: isBar ? 6 : 0,
+                        tension: 0.35,
+                        fill: !isBar,
+                        pointRadius: series.labels.length > 16 ? 2.5 : 4,
+                        pointHoverRadius: 6,
+                    },
+                ],
             },
             options: {
-                responsive: true, maintainAspectRatio: false,
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
                 interaction: { mode: 'index', intersect: false },
-                plugins: { legend: { position: 'top', labels: { usePointStyle: true } } },
+                plugins: {
+                    legend: { position: 'top', labels: { usePointStyle: true, color: tickColor } },
+                    tooltip: {
+                        rtl: true,
+                        callbacks: {
+                            label: (item) => ` ${item.dataset.label.split(' (')[0]}: ${curFmt(item.raw)}`,
+                        },
+                    },
+                },
                 scales: {
-                    y: { beginAtZero: true, grid: { color: isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)' } },
-                    x: { grid: { display: false } }
-                }
+                    y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor } },
+                    x: { grid: { display: false }, ticks: { color: tickColor } },
+                },
+            },
+        });
+    }
+
+    function renderPaymentDonutChart(fin) {
+        const canvas = document.getElementById('categoryDonutChart');
+        const emptyEl = document.getElementById('donut-empty-state');
+        if (!canvas || typeof Chart === 'undefined') return;
+
+        const labels = [];
+        const data = [];
+        const colors = [];
+
+        if (fin.cashSales > 0) {
+            labels.push('مبيعات نقدية (كاش)');
+            data.push(fin.cashSales);
+            colors.push('#3b82f6');
+        }
+        if (fin.cardSales > 0) {
+            labels.push('مبيعات شبكة');
+            data.push(fin.cardSales);
+            colors.push('#10b981');
+        }
+        const delivPalette = ['#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f43f5e'];
+        let ci = 0;
+        Object.entries(fin.deliveryBreakdown || {}).forEach(([comp, amt]) => {
+            if (amt > 0) {
+                labels.push(comp);
+                data.push(amt);
+                colors.push(delivPalette[ci % delivPalette.length]);
+                ci++;
             }
         });
 
-        const ctxDonut = document.getElementById('categoryDonutChart').getContext('2d');
-        categoryDonutChart = new Chart(ctxDonut, {
+        const hasData = data.length > 0;
+        if (emptyEl) emptyEl.style.display = hasData ? 'none' : 'flex';
+
+        const tickColor = isLightTheme() ? '#334155' : 'rgba(255, 255, 255, 0.72)';
+        if (categoryDonutChart) categoryDonutChart.destroy();
+        categoryDonutChart = new Chart(canvas.getContext('2d'), {
             type: 'doughnut',
             data: {
-                labels: ['مبيعات نقدية (كاش)', 'مبيعات شبكة'],
-                datasets: [{
-                    data: [0, 0],
-                    backgroundColor: ['#3b82f6', '#10b981'],
-                    borderWidth: 0, hoverOffset: 10
-                }]
+                labels: hasData ? labels : ['لا توجد مبيعات'],
+                datasets: [
+                    {
+                        data: hasData ? data : [1],
+                        backgroundColor: hasData ? colors : [isLightTheme() ? '#e2e8f0' : 'rgba(148,163,184,0.14)'],
+                        borderWidth: 0,
+                        hoverOffset: hasData ? 10 : 0,
+                    },
+                ],
             },
             options: {
-                responsive: true, maintainAspectRatio: false, cutout: '75%',
-                plugins: { legend: { position: 'right', labels: { usePointStyle: true } } }
-            }
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                cutout: '72%',
+                plugins: {
+                    legend: {
+                        display: hasData,
+                        position: 'bottom',
+                        labels: { usePointStyle: true, padding: 14, color: tickColor },
+                    },
+                    tooltip: {
+                        enabled: hasData,
+                        rtl: true,
+                        callbacks: {
+                            label: (item) => {
+                                const total = data.reduce((s, v) => s + v, 0);
+                                const pct = total > 0 ? ((item.raw / total) * 100).toFixed(1) : '0.0';
+                                return ` ${item.label}: ${curFmt(item.raw)} (${pct}%)`;
+                            },
+                        },
+                    },
+                },
+            },
         });
     }
 
-    initCharts();
-
-    window.addEventListener('themeChanged', () => {
-        const isL = document.body.classList.contains('light-theme') || document.documentElement.getAttribute('data-theme') === 'light';
-        Chart.defaults.color = isL ? '#64748b' : 'rgba(255, 255, 255, 0.5)';
-        if (mainTrendChart) {
-            mainTrendChart.options.scales.y.grid.color = isL ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)';
-            mainTrendChart.update('none');
+    function renderBadge(elemId, badge) {
+        const el = document.getElementById(elemId);
+        if (!el) return;
+        if (!badge || !badge.show) {
+            el.style.display = 'none';
+            el.innerHTML = '';
+            el.title = '';
+            return;
         }
-        if (categoryDonutChart) {
-            categoryDonutChart.update('none');
-        }
-    });
-
-    // ======================================================
-    // MAIN DATA FETCH & RENDER
-    // ======================================================
-    async function fetchRealDataAndUpdateCharts(range = 'all') {
-        const _db = (await window.dbReadSlice(['returns', 'hrExpenses', 'purchases'])) || {};
-
-        // Live orders from SQLite (Optimize load time for 'today')
-        const method = (range === 'today') ? 'db-get-orders' : 'db-get-orders-all';
-        let orders = await ipcRenderer.invoke(method) || [];
-
-        // Other data from JSON DB
-        let returns    = _db.returns    || [];
-        let hrExpenses = _db.hrExpenses || [];
-        let purchases  = _db.purchases  || [];
-
-        // Keep unfiltered copies for the trend chart (we filter inside buildTrendBuckets)
-        const allOrders     = orders;
-        const allHRExp      = hrExpenses;
-        const allPurchases  = purchases;
-
-        // --- Filter by date range for KPIs ---
-        if (range !== 'all' && window.isDateInPeriod) {
-            orders     = orders.filter(o => o.status !== 'returned' && window.isDateInPeriod(o.timestamp || o.dateStr || o.date, range));
-            returns    = returns.filter(r => window.isDateInPeriod(r.timestamp || r.date, range));
-            hrExpenses = hrExpenses.filter(h => window.isDateInPeriod(h.timestamp || h.date, range));
-            purchases  = purchases.filter(p => window.isDateInPeriod(p.date, range));
-        } else {
-            // Even in 'all' view, we should exclude returned orders from the count if we want to match KPIs
-            orders = orders.filter(o => o.status !== 'returned');
-        }
-
-        // ---- Revenue ----
-        let totalRevenue = 0;
-        let cashSales = 0;
-        let cardSales = 0;
-        let deliveryBreakdown = {};
-
-        function splitOrderAmounts(o) {
-            if (window.PaymentSplit) {
-                const pay = window.PaymentSplit.splitOrderAmounts(o);
-                // أولوية: حقل deliveryCompany الصريح، ثم paymentMethod إذا كان اسم شركة، ثم 'توصيل' كقيمة عامة
-                const compName = o.deliveryCompany ||
-                    (o.hungerStation === true
-                        ? (o.paymentMethod && o.paymentMethod !== 'توصيل' ? o.paymentMethod : 'هنقرستيشن')
-                        : (o.orderType === 'توصيل' && o.paymentMethod && o.paymentMethod !== 'توصيل'
-                            ? o.paymentMethod
-                            : 'توصيل'));
-                const deliveryAmount = pay.hungerStation > 0 ? pay.hungerStation : 0;
-                return {
-                    cash: pay.cash,
-                    card: pay.network,
-                    deliveryAmount,
-                    compName: deliveryAmount > 0 ? compName : undefined,
-                };
-            }
-            const pm = String(o.paymentMethod || '').trim();
-            const total = Number(o.total) || 0;
-            const isDelivery = o.hungerStation === true || o.orderType === 'توصيل';
-            if (isDelivery) {
-                const compName = o.deliveryCompany || pm || 'توصيل';
-                return { cash: 0, card: 0, deliveryAmount: total, compName };
-            }
-            if (pm.includes('كاش') || pm === 'cash') return { cash: total, card: 0, deliveryAmount: 0 };
-            return { cash: 0, card: total, deliveryAmount: 0 };
-        }
-
-        function splitReturnAmounts(r) {
-            const pm = String(r.method || '').trim();
-            const amount = Number(r.amount) || 0;
-            if (pm === 'مجزأ') {
-                const c = Number(r.splitCash) || 0;
-                const n = Number(r.splitNetwork) || 0;
-                if (c || n) return { cash: c, card: n };
-                return { cash: 0, card: amount };
-            }
-            if (pm.includes('كاش') || pm === 'cash') return { cash: amount, card: 0 };
-            return { cash: 0, card: amount };
-        }
-
-        orders.forEach(o => {
-            totalRevenue += (Number(o.total) || 0);
-            const pay = splitOrderAmounts(o);
-            cashSales += pay.cash;
-            cardSales += pay.card;
-            
-            if (pay.deliveryAmount > 0 && pay.compName) {
-                if (!deliveryBreakdown[pay.compName]) deliveryBreakdown[pay.compName] = 0;
-                deliveryBreakdown[pay.compName] += pay.deliveryAmount;
-            }
-        });
-
-        let totalReturns = 0;
-        const allOrdersForRet = allOrders || orders;
-        returns.forEach(r => {
-            totalReturns += (Number(r.amount) || 0);
-            if (window.PaymentSplit && !window.PaymentSplit.returnAffectsLiquidity(r, allOrdersForRet)) return;
-            const back = splitReturnAmounts(r);
-            cashSales -= back.cash;
-            cardSales -= back.card;
-        });
-
-        const netRevenue = totalRevenue - totalReturns;
-
-        // ---- Expenses ----
-        function hrCountsAsExpense(hr) {
-            if (window.PaymentSplit) return window.PaymentSplit.hrAffectsLiquidity(hr);
-            const t = String(hr.type || '');
-            if (t.includes('سلفة')) return true;
-            return !t.includes('خصم / جزاء') && !t.includes('جزاء');
-        }
-        let totalHRExpenses = 0;
-        hrExpenses.forEach(hr => {
-            if (!hrCountsAsExpense(hr)) return;
-            totalHRExpenses += (Number(hr.amount) || 0);
-        });
-
-        let totalPurchases = 0;
-        purchases.forEach(pur => totalPurchases += (Number(pur.total) || Number(pur.amount) || 0));
-
-        const exactExpenses = totalHRExpenses + totalPurchases;
-        const netProfit = netRevenue - exactExpenses;
-        const margin = netRevenue > 0 ? ((netProfit / netRevenue) * 100).toFixed(1) : 0;
-        const avgOrder = orders.length > 0 ? (netRevenue / orders.length) : 0;
-
-        // ---- Update KPI Elements ----
-        const el = (id) => document.getElementById(id);
-
-        if (el('dash-revenue'))      el('dash-revenue').innerHTML      = `${curNum(netRevenue)} <small class="js-cur-sym" style="font-size:16px;">${curSym()}</small>`;
-        if (el('dash-expenses'))     el('dash-expenses').innerHTML     = `${curNum(exactExpenses)} <small class="js-cur-sym" style="font-size:16px;">${curSym()}</small>`;
-        if (el('dash-orders-count')) el('dash-orders-count').innerHTML = `${orders.length} <small style="font-size:14px;">طلب</small>`;
-        if (el('dash-avg-order'))    el('dash-avg-order').innerHTML    = `${curNum(avgOrder)} <small class="js-cur-sym" style="font-size:14px;">${curSym()}</small>`;
-
-        const profitEl = el('dash-profit');
-        if (profitEl) {
-            profitEl.innerHTML = `${curNum(netProfit)} <small class="js-cur-sym" style="font-size:16px;">${curSym()}</small>`;
-            profitEl.style.color = netProfit < 0 ? 'var(--accent-red)' : '';
-        }
-
-        const mEl = el('dash-margin');
-        if (mEl) {
-            mEl.innerHTML = margin + '%';
-            mEl.style.color = Number(margin) < 0 ? 'var(--accent-red)' : 'var(--accent-green)';
-        }
-
-        // Perf list
-        if (el('perf-revenue'))  el('perf-revenue').innerHTML  = `${curNum(netRevenue)} <span class="js-cur-sym">${curSym()}</span>`;
-        if (el('perf-expenses')) el('perf-expenses').innerHTML = `-${curNum(exactExpenses)} <span class="js-cur-sym">${curSym()}</span>`;
-        if (el('perf-returns'))  el('perf-returns').innerHTML  = `-${curNum(totalReturns)} <span class="js-cur-sym">${curSym()}</span>`;
-        const balEl = el('perf-balance');
-        if (balEl) {
-            balEl.innerHTML = `${curNum(netProfit)} <span class="js-cur-sym">${curSym()}</span>`;
-            balEl.style.color = netProfit < 0 ? 'var(--accent-red)' : 'var(--accent-blue)';
-        }
-
-        // ---- Donut Chart: payment methods ----
-        let donutLabels = ['مبيعات نقدية (كاش)', 'مبيعات شبكة'];
-        let donutData = [
-            Math.max(0, cashSales),
-            Math.max(0, cardSales)
-        ];
-        let donutColors = ['#3b82f6', '#10b981'];
-
-        // Add dynamic delivery companies
-        const deliveryColors = ['#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f43f5e'];
-        let colorIdx = 0;
-        
-        for (const [comp, amount] of Object.entries(deliveryBreakdown)) {
-            donutLabels.push(comp);
-            donutData.push(Math.max(0, amount));
-            donutColors.push(deliveryColors[colorIdx % deliveryColors.length]);
-            colorIdx++;
-        }
-
-        categoryDonutChart.data.labels = donutLabels;
-        categoryDonutChart.data.datasets[0].data = donutData;
-        categoryDonutChart.data.datasets[0].backgroundColor = donutColors;
-        categoryDonutChart.update();
-
-        // ---- Trend Chart (uses ALL unfiltered data for 'all', filtered for others) ----
-        const trendOrders    = range === 'all' ? allOrders    : orders;
-        const trendHRExp     = range === 'all' ? allHRExp     : hrExpenses;
-        const trendPurchases = range === 'all' ? allPurchases : purchases;
-
-        const { labels, revenueData, expenseData } = buildTrendBuckets(trendOrders, trendHRExp, trendPurchases, range);
-        mainTrendChart.data.labels = labels;
-        mainTrendChart.data.datasets[0].data = revenueData;
-        mainTrendChart.data.datasets[1].data = expenseData;
-        mainTrendChart.update();
-
-        // ---- Top Items ----
-        renderTopItemsFromOrders(orders);
-
-        // ---- Populating Print Tables ----
-        populatePrintTables({
-            netRevenue, exactExpenses, netProfit, margin, avgOrder, ordersCount: orders.length,
-            cashSales, cardSales, deliveryBreakdown, totalReturns, totalHRExpenses, totalPurchases
-        }, orders);
+        el.style.display = 'inline-flex';
+        el.className = badge.className;
+        el.title = badge.tooltip || '';
+        el.innerHTML = `<i class="ph ${badge.icon}"></i> ${SC.escapeHtml(badge.text)}`;
     }
 
-    // ======================================================
-    // BUILD CHART BUCKETS — supports today/week/month/year/all
-    // ======================================================
-    function buildTrendBuckets(orders, hrExpenses, purchases, range) {
-        const labels = [];
-        const revenueData = [];
-        const expenseData = [];
-        const dayNames   = ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
-        const monthNames = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
-        const now = new Date();
-
-        if (range === 'today') {
-            // Hourly buckets every 3 hours
-            for (let h = 3; h <= 24; h += 3) {
-                const hourLabel = h === 24 ? '12م' : (h <= 12 ? h + 'ص' : (h - 12) + 'م');
-                labels.push(hourLabel);
-                const start = new Date(now); start.setHours(h - 3, 0, 0, 0);
-                const end   = new Date(now); end.setHours(h, 0, 0, 0);
-                let rev = 0, exp = 0;
-                orders.forEach(o => {
-                    const d = new Date(o.timestamp || o.date);
-                    if (d >= start && d < end) rev += (Number(o.total) || 0);
-                });
-                hrExpenses.forEach(hr => {
-                    const d = new Date(hr.timestamp || hr.date);
-                    if (d >= start && d < end) exp += (Number(hr.amount) || 0);
-                });
-                purchases.forEach(p => {
-                    const d = new Date(p.date);
-                    if (d >= start && d < end) exp += (Number(p.total) || Number(p.amount) || 0);
-                });
-                revenueData.push(rev);
-                expenseData.push(exp);
-            }
-
-        } else if (range === 'week') {
-            for (let i = 6; i >= 0; i--) {
-                const d = new Date(now);
-                d.setDate(now.getDate() - i);
-                labels.push(dayNames[d.getDay()]);
-                const dateStr = d.toISOString().split('T')[0];
-                let rev = 0, exp = 0;
-                orders.forEach(o => {
-                    const od = (o.timestamp || o.dateStr || o.date || '').substring(0, 10);
-                    if (od === dateStr) rev += (Number(o.total) || 0);
-                });
-                hrExpenses.forEach(hr => {
-                    const hd = (hr.timestamp || hr.date || '').substring(0, 10);
-                    if (hd === dateStr) exp += (Number(hr.amount) || 0);
-                });
-                purchases.forEach(p => {
-                    if ((p.date || '').substring(0, 10) === dateStr) exp += (Number(p.total) || Number(p.amount) || 0);
-                });
-                revenueData.push(rev);
-                expenseData.push(exp);
-            }
-
-        } else if (range === 'month') {
-            // Last 4 weeks
-            for (let w = 3; w >= 0; w--) {
-                labels.push(`الأسبوع ${4 - w}`);
-                const start = new Date(now); start.setDate(now.getDate() - (w + 1) * 7);
-                const end   = new Date(now); end.setDate(now.getDate() - w * 7);
-                let rev = 0, exp = 0;
-                orders.forEach(o => {
-                    const d = new Date(o.timestamp || o.date);
-                    if (d >= start && d < end) rev += (Number(o.total) || 0);
-                });
-                hrExpenses.forEach(hr => {
-                    const d = new Date(hr.timestamp || hr.date);
-                    if (d >= start && d < end) exp += (Number(hr.amount) || 0);
-                });
-                purchases.forEach(p => {
-                    const d = new Date(p.date);
-                    if (d >= start && d < end) exp += (Number(p.total) || Number(p.amount) || 0);
-                });
-                revenueData.push(rev);
-                expenseData.push(exp);
-            }
-
-        } else if (range === 'year') {
-            // This year by month
-            for (let m = 0; m < 12; m++) {
-                labels.push(monthNames[m]);
-                let rev = 0, exp = 0;
-                orders.forEach(o => {
-                    const d = new Date(o.timestamp || o.date);
-                    if (d.getMonth() === m && d.getFullYear() === now.getFullYear()) rev += (Number(o.total) || 0);
-                });
-                hrExpenses.forEach(hr => {
-                    const d = new Date(hr.timestamp || hr.date);
-                    if (d.getMonth() === m && d.getFullYear() === now.getFullYear()) exp += (Number(hr.amount) || 0);
-                });
-                purchases.forEach(p => {
-                    const d = new Date(p.date);
-                    if (d.getMonth() === m && d.getFullYear() === now.getFullYear()) exp += (Number(p.total) || Number(p.amount) || 0);
-                });
-                revenueData.push(rev);
-                expenseData.push(exp);
-            }
-
-        } else {
-            // 'all' — group by month/year from all available data
-            const bucketMap = new Map();
-            const touch = (key) => { if (!bucketMap.has(key)) bucketMap.set(key, { rev: 0, exp: 0 }); };
-
-            orders.forEach(o => {
-                const d = new Date(o.timestamp || o.dateStr || o.date);
-                if (isNaN(d.getTime())) return;
-                const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                touch(key);
-                bucketMap.get(key).rev += (Number(o.total) || 0);
-            });
-
-            hrExpenses.forEach(hr => {
-                const d = new Date(hr.timestamp || hr.date);
-                if (isNaN(d.getTime())) return;
-                const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                touch(key);
-                bucketMap.get(key).exp += (Number(hr.amount) || 0);
-            });
-
-            purchases.forEach(p => {
-                const d = new Date(p.date);
-                if (isNaN(d.getTime())) return;
-                const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                touch(key);
-                bucketMap.get(key).exp += (Number(p.total) || Number(p.amount) || 0);
-            });
-
-            const sortedKeys = Array.from(bucketMap.keys()).sort();
-
-            if (sortedKeys.length === 0) {
-                // No data: show last 6 months as empty placeholders
-                for (let i = 5; i >= 0; i--) {
-                    const d = new Date(now);
-                    d.setMonth(d.getMonth() - i);
-                    labels.push(`${monthNames[d.getMonth()]} ${d.getFullYear()}`);
-                    revenueData.push(0);
-                    expenseData.push(0);
-                }
-            } else {
-                sortedKeys.forEach(key => {
-                    const [year, month] = key.split('-');
-                    labels.push(`${monthNames[parseInt(month) - 1]} ${year}`);
-                    revenueData.push(bucketMap.get(key).rev);
-                    expenseData.push(bucketMap.get(key).exp);
-                });
-            }
-        }
-
-        return { labels, revenueData, expenseData };
-    }
-
-    // ======================================================
-    // RENDER TOP ITEMS FROM REAL ORDERS
-    // ======================================================
-    function renderTopItemsFromOrders(orders) {
+    function renderTopItems(topAnalytics) {
         const container = document.getElementById('stats-dynamic-top-items');
         if (!container) return;
 
-        const itemMap = new Map();
-        orders.forEach(order => {
-            const items = order.items || [];
-            items.forEach(it => {
-                const name = it.name || 'غير محدد';
-                const qty = Number(it.qty) || 1;
-                if (!itemMap.has(name)) itemMap.set(name, 0);
-                itemMap.set(name, itemMap.get(name) + qty);
-            });
-        });
-
-        const sorted = Array.from(itemMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 7);
-        const maxQty = sorted.length > 0 ? sorted[0][1] : 1;
-        const totalQty = sorted.reduce((s, [, q]) => s + q, 0);
+        const items = topAnalytics.topItems || [];
+        if (items.length === 0) {
+            container.innerHTML = '<div style="text-align:center; padding:30px; color:var(--text-muted);">لا توجد مبيعات في هذه الفترة</div>';
+            return;
+        }
 
         const colors = [
             'linear-gradient(90deg, #3b82f6, #60a5fa)',
@@ -487,163 +246,460 @@ document.addEventListener('DOMContentLoaded', async () => {
             'linear-gradient(90deg, #14b8a6, #5eead4)',
         ];
 
-        if (sorted.length === 0) {
-            container.innerHTML = '<div style="text-align:center; padding:30px; color:var(--text-muted);">لا توجد مبيعات حتى الآن</div>';
+        container.innerHTML = items
+            .map((it, i) => {
+                const star = i === 0 ? '<i class="ph-fill ph-fire" style="color:#f59e0b; margin-right:4px;"></i>' : '';
+                return `
+                    <div class="item-progress-row">
+                        <div class="item-meta">
+                            <span>${SC.escapeHtml(it.name)} ${star}</span>
+                            <span>${it.qty} قطعة • ${curFmt(it.revenue)} (${it.pctOfAllQty}%)</span>
+                        </div>
+                        <div class="prog-bar-bg">
+                            <div class="prog-bar-fill" style="width: ${it.barWidthPct}%; background: ${colors[i % colors.length]};"></div>
+                        </div>
+                    </div>`;
+            })
+            .join('');
+    }
+
+    function renderChannelsBreakdown(channels) {
+        const container = document.getElementById('stats-channels-list');
+        if (!container) return;
+
+        const list = [
+            { key: 'dineIn', label: 'طلبات محلي (داخل المطعم)', icon: 'ph-fork-knife', color: 'linear-gradient(90deg, #3b82f6, #60a5fa)', data: channels.dineIn },
+            { key: 'takeaway', label: 'طلبات سفري (استلام)', icon: 'ph-bag', color: 'linear-gradient(90deg, #10b981, #34d399)', data: channels.takeaway },
+            { key: 'delivery', label: 'طلبات التوصيل والتطبيقات', icon: 'ph-motorcycle', color: 'linear-gradient(90deg, #f59e0b, #fbbf24)', data: channels.delivery },
+        ];
+        const totalAmt = list.reduce((s, x) => s + (Number(x.data && x.data.amount) || 0), 0);
+        const totalCnt = list.reduce((s, x) => s + (Number(x.data && x.data.count) || 0), 0);
+
+        if (totalCnt === 0) {
+            container.innerHTML = '<div style="text-align:center; padding:26px; color:var(--text-muted);">لا توجد طلبات مسجلة في هذه الفترة</div>';
             return;
         }
 
-        container.innerHTML = sorted.map(([name, qty], i) => {
-            const pct = totalQty > 0 ? Math.round((qty / totalQty) * 100) : 0;
-            const barWidth = Math.round((qty / maxQty) * 100);
-            const starIcon = i === 0 ? '<i class="ph-fill ph-fire" style="color:#f59e0b; margin-right:4px;"></i>' : '';
-            return `
-                <div class="item-progress-row">
-                    <div class="item-meta">
-                        <span>${name} ${starIcon}</span>
-                        <span>${qty} طلب (${pct}%)</span>
-                    </div>
-                    <div class="prog-bar-bg">
-                        <div class="prog-bar-fill" style="width: ${barWidth}%; background: ${colors[i % colors.length]};"></div>
-                    </div>
-                </div>`;
-        }).join('');
+        container.innerHTML = list
+            .map((item) => {
+                const cnt = (item.data && item.data.count) || 0;
+                const amt = (item.data && item.data.amount) || 0;
+                const pct = totalAmt > 0 ? ((amt / totalAmt) * 100).toFixed(1) : '0.0';
+                return `
+                    <div class="item-progress-row">
+                        <div class="item-meta">
+                            <span><i class="ph-fill ${item.icon}" style="margin-left:5px; opacity:0.85;"></i>${item.label}</span>
+                            <span>${cnt} طلب • ${curFmt(amt)} (${pct}%)</span>
+                        </div>
+                        <div class="prog-bar-bg">
+                            <div class="prog-bar-fill" style="width: ${pct}%; background: ${item.color};"></div>
+                        </div>
+                    </div>`;
+            })
+            .join('');
     }
 
-    // ======================================================
-    // POPULATE PRINT-ONLY TABLES
-    // ======================================================
-    function populatePrintTables(data, orders) {
-        // Table 1: Financial KPIs
+    function renderCashiersLeaderboard(cashierAnalytics, allowed) {
+        const card = document.getElementById('stats-cashiers-card');
+        const grid = document.getElementById('stats-insights-grid');
+        const container = document.getElementById('stats-cashiers-list');
+        if (!card || !container) return;
+
+        card.style.display = allowed ? '' : 'none';
+        if (grid) grid.style.gridTemplateColumns = allowed ? '' : 'minmax(0, 1fr)';
+        if (!allowed) return;
+
+        const rows = (cashierAnalytics && cashierAnalytics.rows) || [];
+        if (rows.length === 0) {
+            container.innerHTML = '<div style="text-align:center; padding:26px; color:var(--text-muted);">لا توجد مبيعات مسجلة للكواشير في هذه الفترة</div>';
+            return;
+        }
+
+        container.innerHTML = rows
+            .map(
+                (c, i) => `
+                    <div class="cashier-stat-row">
+                        <div class="cashier-rank-wrap">
+                            <div class="cashier-rank-num ${i === 0 ? 'top-1' : ''}">${i + 1}</div>
+                            <div class="cashier-stat-info">
+                                <h4>${SC.escapeHtml(c.name)}</h4>
+                                <p>${c.ordersCount} طلب • متوسط الطلب ${curFmt(c.avgOrder)}</p>
+                            </div>
+                        </div>
+                        <div class="cashier-stat-val">
+                            <strong>${curFmt(c.revenue)}</strong>
+                            <span>${c.sharePct}% من المبيعات</span>
+                        </div>
+                    </div>`
+            )
+            .join('');
+    }
+
+    function populatePrintTables(report) {
+        const f = report.financials;
+        const headerTitle = document.getElementById('pt-header-title');
+        if (headerTitle) headerTitle.textContent = `أولاً: المؤشرات المالية الرئيسية (${report.periodLabel})`;
+
         const kpiBody = document.getElementById('pt-kpi-body');
         if (kpiBody) {
             kpiBody.innerHTML = `
-                <tr>
-                    <td>إجمالي الإيرادات</td>
-                    <td>${curFmt(data.netRevenue)}</td>
-                    <td>بعد خصم المرتجعات</td>
-                </tr>
-                <tr>
-                    <td>إجمالي المصروفات</td>
-                    <td>${curFmt(data.exactExpenses)}</td>
-                    <td>رواتب + مشتريات</td>
-                </tr>
-                <tr>
-                    <td>صافي الربح التقديري</td>
-                    <td style="color:${data.netProfit < 0 ? 'red' : 'green'}; direction:ltr; text-align:right;">${curFmt(data.netProfit)}</td>
-                    <td>الإيرادات ناقص المصروفات</td>
-                </tr>
-                <tr>
-                    <td>هامش الربح التشغيلي</td>
-                    <td style="color:${Number(data.margin) < 0 ? 'red' : 'green'};">${data.margin}%</td>
-                    <td>نسبة الربح للرصيد</td>
-                </tr>
-                <tr>
-                    <td>عدد الطلبات المكتملة</td>
-                    <td>${data.ordersCount} طلب</td>
-                    <td>في الفترة المحددة</td>
-                </tr>
-                <tr>
-                    <td>متوسط قيمة الطلب</td>
-                    <td>${curFmt(data.avgOrder)}</td>
-                    <td>مؤشر أداء</td>
-                </tr>
+                <tr><td>إجمالي الإيرادات الصافية</td><td>${curFmt(f.totalRevenue)}</td><td>مبيعات (${curFmt(f.netSalesRevenue)}) + إيرادات إضافية (${curFmt(f.otherIncomeTotal)})</td></tr>
+                <tr><td>إجمالي المصروفات والتكاليف</td><td>${curFmt(f.totalExpenses)}</td><td>تشغيلية (${curFmt(f.opExpenses)}) + رواتب وسلف (${curFmt(f.hrExpenses)}) + مشتريات (${curFmt(f.purchasesTotal)})</td></tr>
+                <tr><td>صافي الربح التشغيلي</td><td style="color:${f.netProfit < 0 ? 'red' : 'green'}; direction:ltr; text-align:right;">${curFmt(f.netProfit)}</td><td>الإيرادات الصافية ناقص إجمالي المصروفات</td></tr>
+                <tr><td>هامش الربح التشغيلي</td><td style="color:${f.profitMargin < 0 ? 'red' : 'green'};">${f.profitMargin}%</td><td>نسبة الربح إلى الإيرادات</td></tr>
+                <tr><td>ضريبة القيمة المضافة المشمولة</td><td>${curFmt(f.taxAmount)}</td><td>مشمولة في صافي المبيعات (${report.taxRate}%)</td></tr>
+                <tr><td>عدد الطلبات المكتملة</td><td>${f.ordersCount} طلب</td><td>بعد استبعاد المرتجعات (${f.returnsCount} مرتجع)</td></tr>
+                <tr><td>متوسط قيمة الطلب</td><td>${curFmt(f.avgOrderValue)}</td><td>صافي المبيعات ÷ عدد الطلبات</td></tr>
             `;
         }
 
-        // Table 2: Top Items
-        const itemsBody = document.getElementById('pt-items-body');
-        const itemsTotal = document.getElementById('pt-items-total');
-        if (itemsBody) {
-            const itemMap = new Map();
-            orders.forEach(order => {
-                const items = order.items || [];
-                items.forEach(it => {
-                    const name = it.name || 'غير محدد';
-                    const qty = Number(it.qty) || 1;
-                    if (!itemMap.has(name)) itemMap.set(name, 0);
-                    itemMap.set(name, itemMap.get(name) + qty);
-                });
-            });
-
-            const sorted = Array.from(itemMap.entries()).sort((a, b) => b[1] - a[1]);
-            const totalQty = sorted.reduce((s, [, q]) => s + q, 0);
-
-            if (sorted.length === 0) {
-                itemsBody.innerHTML = '<tr><td colspan="4" style="text-align:center;">لا توجد مبيعات في هذه الفترة</td></tr>';
-                if (itemsTotal) itemsTotal.innerText = '0';
-            } else {
-                itemsBody.innerHTML = sorted.map(([name, qty], i) => {
-                    const pct = totalQty > 0 ? ((qty / totalQty) * 100).toFixed(1) : 0;
-                    return `
-                        <tr>
-                            <td>${i + 1}</td>
-                            <td>${name}</td>
-                            <td>${qty}</td>
-                            <td>${pct}%</td>
-                        </tr>
-                    `;
-                }).join('');
-                if (itemsTotal) itemsTotal.innerText = totalQty;
-            }
-        }
-
-        // Table 3: Budget & Payments
         const budgetBody = document.getElementById('pt-budget-body');
         if (budgetBody) {
-            let deliveryHtml = '';
-            let totalDelivery = 0;
-            if (data.deliveryBreakdown) {
-                for (const [comp, amount] of Object.entries(data.deliveryBreakdown)) {
-                    totalDelivery += amount;
-                    deliveryHtml += `
-                        <tr>
-                            <td>مبيعات ${comp}</td>
-                            <td>${curFmt(amount)}</td>
-                        </tr>
-                    `;
-                }
-            }
-
+            const delivRows = Object.entries(f.deliveryBreakdown || {})
+                .filter(([, amt]) => Number(amt) > 0)
+                .map(([comp, amt]) => `<tr><td>توصيل — ${SC.escapeHtml(comp)}</td><td>${curFmt(amt)}</td></tr>`)
+                .join('');
+            const ch = f.channels || {};
+            const channelRows = ['dineIn', 'takeaway', 'delivery']
+                .filter((ck) => ch[ck])
+                .map((ck) => `<tr><td>قناة البيع: ${SC.escapeHtml(ch[ck].label)} (${ch[ck].count || 0} طلب)</td><td>${curFmt(ch[ck].amount || 0)}</td></tr>`)
+                .join('');
             budgetBody.innerHTML = `
-                <tr>
-                    <td>مبيعات كاش</td>
-                    <td>${curFmt(data.cashSales)}</td>
-                </tr>
-                <tr>
-                    <td>مبيعات شبكة</td>
-                    <td>${curFmt(data.cardSales)}</td>
-                </tr>
-                ${deliveryHtml}
-                <tr style="background:#f1f5f9;">
-                    <td><strong>إجمالي الدخل</strong></td>
-                    <td><strong>${curFmt(data.netRevenue)}</strong></td>
-                </tr>
-                <tr>
-                    <td>إجمالي المرتجعات</td>
-                    <td style="color:red;">-${curFmt(data.totalReturns)}</td>
-                </tr>
-                <tr>
-                    <td>رواتب وسلف العمال</td>
-                    <td style="color:red;">-${curFmt(data.totalHRExpenses)}</td>
-                </tr>
-                <tr>
-                    <td>المشتريات والموردين</td>
-                    <td style="color:red;">-${curFmt(data.totalPurchases)}</td>
-                </tr>
-                <tr style="background:#f1f5f9;">
-                    <td><strong>الرصيد الفعلي (الربح)</strong></td>
-                    <td style="color:${data.netProfit < 0 ? 'red' : 'green'}; direction:ltr; text-align:right;"><strong>${curFmt(data.netProfit)}</strong></td>
-                </tr>
+                <tr><td>مبيعات نقدية (كاش)</td><td>${curFmt(f.cashSales)}</td></tr>
+                <tr><td>مبيعات شبكة / بطاقة</td><td>${curFmt(f.cardSales)}</td></tr>
+                ${delivRows}
+                <tr><td>إيرادات إضافية</td><td>${curFmt(f.otherIncomeTotal)}</td></tr>
+                <tr style="background:#f1f5f9;"><td><strong>إجمالي الإيرادات الصافية</strong></td><td><strong>${curFmt(f.totalRevenue)}</strong></td></tr>
+                ${channelRows}
+                <tr><td>المصروفات التشغيلية</td><td style="color:red;">-${curFmt(f.opExpenses)}</td></tr>
+                <tr><td>رواتب وسلف العمال</td><td style="color:red;">-${curFmt(f.hrExpenses)}</td></tr>
+                <tr><td>المشتريات والموردين</td><td style="color:red;">-${curFmt(f.purchasesTotal)}</td></tr>
+                <tr><td>إجمالي المرتجعات (مؤشر مستقل)</td><td style="color:#7c3aed;">${curFmt(f.totalReturns)} (${f.returnsCount} عملية)</td></tr>
+                <tr style="background:#f1f5f9;"><td><strong>صافي الربح التشغيلي</strong></td><td style="color:${f.netProfit < 0 ? 'red' : 'green'}; direction:ltr; text-align:right;"><strong>${curFmt(f.netProfit)}</strong></td></tr>
             `;
+        }
+
+        const itemsBody = document.getElementById('pt-items-body');
+        const itemsTotal = document.getElementById('pt-items-total');
+        const itemsRevTotal = document.getElementById('pt-items-rev-total');
+        if (itemsBody) {
+            const allItems = report.allItems || [];
+            if (allItems.length === 0) {
+                itemsBody.innerHTML = '<tr><td colspan="5" style="text-align:center;">لا توجد مبيعات في هذه الفترة</td></tr>';
+                if (itemsTotal) itemsTotal.textContent = '0';
+                if (itemsRevTotal) itemsRevTotal.textContent = curFmt(0);
+            } else {
+                itemsBody.innerHTML = allItems
+                    .map(
+                        (it, i) => `
+                            <tr>
+                                <td>${i + 1}</td>
+                                <td>${SC.escapeHtml(it.name)}</td>
+                                <td>${it.qty}</td>
+                                <td>${curFmt(it.revenue)}</td>
+                                <td>${it.pctOfAllQty}%</td>
+                            </tr>`
+                    )
+                    .join('');
+                if (itemsTotal) itemsTotal.textContent = String(report.grandTotalQty || 0);
+                if (itemsRevTotal) itemsRevTotal.textContent = curFmt(report.grandTotalRevenue || 0);
+            }
+        }
+
+        const cashiersSec = document.getElementById('pt-cashiers-section');
+        const cashiersBody = document.getElementById('pt-cashiers-body');
+        if (cashiersSec && cashiersBody) {
+            if (report.showCashiers && Array.isArray(report.cashiers) && report.cashiers.length > 0) {
+                cashiersSec.style.display = 'block';
+                cashiersBody.innerHTML = report.cashiers
+                    .map(
+                        (c, i) => `
+                            <tr>
+                                <td>${i + 1}</td>
+                                <td>${SC.escapeHtml(c.name)}</td>
+                                <td>${c.ordersCount}</td>
+                                <td>${curFmt(c.revenue)}</td>
+                                <td>${curFmt(c.avgOrder)}</td>
+                                <td>${c.sharePct}%</td>
+                            </tr>`
+                    )
+                    .join('');
+            } else {
+                cashiersSec.style.display = 'none';
+                cashiersBody.innerHTML = '';
+            }
         }
     }
 
-    // ---- Initial Load ----
-    const firstRange = document.querySelector('.date-btn.active')?.dataset?.range || 'all';
-    currentStatsRange = firstRange;
-    await fetchRealDataAndUpdateCharts(currentStatsRange);
+    async function fetchRealDataAndUpdateCharts(range = 'today') {
+        const mySeq = ++_loadSeq;
+        const db =
+            typeof window.dbReadSlice === 'function'
+                ? (await window.dbReadSlice(['orders_all', 'returns', 'expenses', 'hrExpenses', 'purchases', 'otherIncome', 'employees'])) || {}
+                : (await window.dbReadArchive()) || {};
+        if (mySeq !== _loadSeq) return;
 
-    if (typeof window.registerPosDatabaseRefresh === 'function') {
-        window.registerPosDatabaseRefresh(() => fetchRealDataAndUpdateCharts(currentStatsRange));
+        const nowMs = Date.now();
+        const taxRate = getTaxRate();
+        const bounds = SC.getRangeBounds(range, customFromDate, customToDate, nowMs);
+
+        if (range === 'custom' && bounds.customFrom && bounds.customTo) {
+            customFromDate = bounds.customFrom;
+            customToDate = bounds.customTo;
+            const fi = document.getElementById('stats-from-date');
+            const ti = document.getElementById('stats-to-date');
+            if (fi && fi.value !== bounds.customFrom) {
+                fi.value = bounds.customFrom;
+                if (typeof fi.refreshModernDate === 'function') fi.refreshModernDate();
+            }
+            if (ti && ti.value !== bounds.customTo) {
+                ti.value = bounds.customTo;
+                if (typeof ti.refreshModernDate === 'function') ti.refreshModernDate();
+            }
+        }
+
+        const fin = SC.computePeriodFinancials(db, bounds.startMs, bounds.endMs, taxRate);
+        const prevFin =
+            bounds.prevStartMs != null && bounds.prevEndMs != null
+                ? SC.computePeriodFinancials(db, bounds.prevStartMs, bounds.prevEndMs, taxRate)
+                : null;
+
+        // تحديث عنوان الفترة النشطة في الهيدر
+        const periodLabelEl = document.getElementById('stats-active-period-label');
+        if (periodLabelEl) periodLabelEl.textContent = `الأداء المالي والتشغيلي — ${bounds.label}`;
+
+        const el = (id) => document.getElementById(id);
+        const sym = curSym();
+
+        if (el('dash-revenue')) el('dash-revenue').innerHTML = `${curNum(fin.totalRevenue)} <small class="js-cur-sym" style="font-size:15px;">${sym}</small>`;
+        if (el('dash-expenses')) el('dash-expenses').innerHTML = `${curNum(fin.totalExpenses)} <small class="js-cur-sym" style="font-size:15px;">${sym}</small>`;
+        if (el('dash-orders-count')) el('dash-orders-count').innerHTML = `${fin.ordersCount} <small style="font-size:14px;">طلب</small>`;
+        if (el('dash-avg-order')) el('dash-avg-order').innerHTML = `${curNum(fin.avgOrderValue)} <small class="js-cur-sym" style="font-size:14px;">${sym}</small>`;
+
+        const profitEl = el('dash-profit');
+        if (profitEl) {
+            profitEl.innerHTML = `${curNum(fin.netProfit)} <small class="js-cur-sym" style="font-size:15px;">${sym}</small>`;
+            profitEl.classList.toggle('is-negative', fin.netProfit < 0);
+            profitEl.classList.toggle('is-positive', fin.netProfit > 0);
+        }
+
+        const marginEl = el('dash-margin');
+        if (marginEl) {
+            marginEl.textContent = `${fin.profitMargin}%`;
+            marginEl.classList.toggle('is-negative', fin.profitMargin < 0);
+            marginEl.classList.toggle('is-positive', fin.profitMargin >= 0);
+        }
+
+        // شارات المقارنة بالفترة السابقة
+        renderBadge('badge-revenue', prevFin ? SC.computeTrendBadge(fin.totalRevenue, prevFin.totalRevenue, bounds.prevLabel, false) : null);
+        renderBadge('badge-expenses', prevFin ? SC.computeTrendBadge(fin.totalExpenses, prevFin.totalExpenses, bounds.prevLabel, true) : null);
+        renderBadge('badge-profit', prevFin ? SC.computeTrendBadge(fin.netProfit, prevFin.netProfit, bounds.prevLabel, false) : null);
+        renderBadge('badge-margin', prevFin ? SC.computeTrendBadge(fin.profitMargin, prevFin.profitMargin, bounds.prevLabel, false) : null);
+        renderBadge('badge-orders', prevFin ? SC.computeTrendBadge(fin.ordersCount, prevFin.ordersCount, bounds.prevLabel, false) : null);
+        renderBadge('badge-avg', prevFin ? SC.computeTrendBadge(fin.avgOrderValue, prevFin.avgOrderValue, bounds.prevLabel, false) : null);
+
+        // ملخص الميزانية والتفصيل المالي
+        if (el('perf-revenue')) el('perf-revenue').innerHTML = `${curNum(fin.totalRevenue)} <span class="js-cur-sym">${sym}</span>`;
+        if (el('perf-revenue-sub')) {
+            el('perf-revenue-sub').textContent =
+                fin.otherIncomeTotal > 0
+                    ? `مبيعات ${curFmt(fin.netSalesRevenue)} + إيرادات إضافية ${curFmt(fin.otherIncomeTotal)}`
+                    : `صافي المبيعات الفعلية (${fin.ordersCount} طلب)`;
+        }
+        if (el('perf-expenses')) el('perf-expenses').innerHTML = `-${curNum(fin.totalExpenses)} <span class="js-cur-sym">${sym}</span>`;
+        if (el('perf-expenses-sub')) {
+            el('perf-expenses-sub').textContent = `تشغيلية ${curFmt(fin.opExpenses)} • رواتب وسلف ${curFmt(fin.hrExpenses)} • مشتريات ${curFmt(fin.purchasesTotal)}`;
+        }
+        const balEl = el('perf-balance');
+        if (balEl) {
+            balEl.innerHTML = `${curNum(fin.netProfit)} <span class="js-cur-sym">${sym}</span>`;
+            balEl.classList.toggle('is-negative', fin.netProfit < 0);
+        }
+        if (el('perf-tax')) el('perf-tax').innerHTML = `${curNum(fin.taxAmount)} <span class="js-cur-sym">${sym}</span>`;
+        if (el('perf-tax-sub')) el('perf-tax-sub').textContent = `ضريبة ق.م مشمولة بنسبة ${taxRate}% من صافي المبيعات`;
+        if (el('perf-returns')) el('perf-returns').innerHTML = `${curNum(fin.totalReturns)} <span class="js-cur-sym">${sym}</span>`;
+        if (el('perf-returns-sub')) {
+            el('perf-returns-sub').textContent =
+                fin.returnsCount > 0 ? `${fin.returnsCount} عملية مرتجع خلال الفترة (مؤشر مستقل)` : 'لا توجد مرتجعات خلال الفترة';
+        }
+
+        // الرسوم البيانية
+        _latestSeries = SC.buildTrendSeries(db, bounds, nowMs);
+        renderTrendChart(_latestSeries, currentChartType);
+        renderPaymentDonutChart(fin);
+
+        // الأصناف الأكثر مبيعاً + القنوات + الكواشير
+        const topAnalytics = SC.buildTopItemsAnalytics(fin.activeOrders, 7);
+        renderTopItems(topAnalytics);
+        renderChannelsBreakdown(fin.channels);
+
+        const allowCashiers = canSeeAllCashiers();
+        const cashierAnalytics = allowCashiers
+            ? SC.buildCashierAnalytics(fin.activeOrders, db.employees || [], null, null, 6)
+            : { rows: [], topRows: [], allRows: [], totalRevenue: 0 };
+        renderCashiersLeaderboard(cashierAnalytics, allowCashiers);
+
+        _latestReport = {
+            restaurantName: getRestaurantName(),
+            periodLabel: bounds.label,
+            taxRate,
+            currencySymbol: sym,
+            generatedAt: new Date(nowMs).toLocaleString('ar-u-nu-latn'),
+            financials: fin,
+            allItems: topAnalytics.allItems,
+            grandTotalQty: topAnalytics.grandTotalQty,
+            grandTotalRevenue: topAnalytics.grandTotalRevenue,
+            showCashiers: allowCashiers,
+            cashiers: cashierAnalytics.allRows || cashierAnalytics.rows || [],
+        };
+
+        populatePrintTables(_latestReport);
     }
+
+    // --- Date Filter Buttons ---
+    const dateBtns = document.querySelectorAll('.date-btn');
+    dateBtns.forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+            const clicked = e.currentTarget;
+            dateBtns.forEach((b) => b.classList.remove('active'));
+            clicked.classList.add('active');
+            currentStatsRange = clicked.dataset.range || 'today';
+            await fetchRealDataAndUpdateCharts(currentStatsRange);
+        });
+    });
+
+    // --- Custom Date Range Apply ---
+    const fromInput = document.getElementById('stats-from-date');
+    const toInput = document.getElementById('stats-to-date');
+    const applyCustomBtn = document.getElementById('btn-apply-custom-range');
+    if (fromInput && toInput) {
+        const todayYmd = SC.formatLocalYmd(Date.now());
+        fromInput.value = todayYmd;
+        toInput.value = todayYmd;
+        if (typeof fromInput.refreshModernDate === 'function') fromInput.refreshModernDate();
+        if (typeof toInput.refreshModernDate === 'function') toInput.refreshModernDate();
+    }
+    if (applyCustomBtn) {
+        applyCustomBtn.addEventListener('click', async () => {
+            const fVal = fromInput ? fromInput.value : '';
+            const tVal = toInput ? toInput.value : '';
+            if (!fVal && !tVal) {
+                alert('يرجى اختيار تاريخ البداية أو النهاية أولاً.');
+                return;
+            }
+            customFromDate = fVal || tVal;
+            customToDate = tVal || fVal;
+            dateBtns.forEach((b) => b.classList.remove('active'));
+            currentStatsRange = 'custom';
+            await fetchRealDataAndUpdateCharts('custom');
+        });
+    }
+
+    // --- Chart Type Toggle (Line <-> Bar) ---
+    const chartToggleBtn = document.getElementById('btn-toggle-chart-type');
+    if (chartToggleBtn) {
+        chartToggleBtn.addEventListener('click', () => {
+            currentChartType = currentChartType === 'line' ? 'bar' : 'line';
+            chartToggleBtn.innerHTML =
+                currentChartType === 'line'
+                    ? '<i class="ph ph-chart-bar"></i><span>عرض أعمدة</span>'
+                    : '<i class="ph ph-chart-line"></i><span>عرض خطي</span>';
+            if (_latestSeries) renderTrendChart(_latestSeries, currentChartType);
+        });
+    }
+
+    // --- Theme Change Listener ---
+    window.addEventListener('themeChanged', () => {
+        Chart.defaults.color = isLightTheme() ? '#475569' : 'rgba(255, 255, 255, 0.55)';
+        if (_latestSeries) renderTrendChart(_latestSeries, currentChartType);
+        if (_latestReport && _latestReport.financials) renderPaymentDonutChart(_latestReport.financials);
+    });
+
+    // --- Full CSV / Excel Export (All Tables!) ---
+    window.exportStatisticsCSV = function () {
+        if (!_latestReport) {
+            alert('يرجى انتظار تحميل البيانات أولاً.');
+            return;
+        }
+        const csvContent = SC.buildFullStatisticsCsv(_latestReport);
+        const safeName = String(_latestReport.restaurantName || 'Mister_Smart').replace(/[<>:"/\\|?*\s]+/g, '_');
+        const dateSlug = SC.formatLocalYmd(Date.now());
+        const filename = `تقرير_الإحصائيات_${safeName}_${dateSlug}.csv`;
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+        link.href = url;
+        link.download = filename;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+    };
+
+    // --- Restaurant-Branded PDF Export ---
+    let _pdfExporting = false;
+    window.exportStatisticsPDF = async function () {
+        if (_pdfExporting) return;
+        if (!_latestReport) {
+            alert('يرجى انتظار تحميل البيانات أولاً.');
+            return;
+        }
+        _pdfExporting = true;
+        const pdfBtns = [document.getElementById('btn-export-stats-pdf'), document.getElementById('btn-budget-pdf')].filter(Boolean);
+        pdfBtns.forEach((b) => {
+            b.disabled = true;
+            b.style.opacity = '0.6';
+        });
+        try {
+            const safeName = String(_latestReport.restaurantName || 'Mister_Smart').replace(/[<>:"/\\|?*\s]+/g, '_');
+            const dateSlug = SC.formatLocalYmd(Date.now());
+            const fileName = `تقرير_الإحصائيات_${safeName}_${dateSlug}.pdf`;
+            if (typeof window.exportPageToPDF === 'function') {
+                await window.exportPageToPDF(fileName);
+            } else {
+                window.print();
+            }
+        } finally {
+            _pdfExporting = false;
+            pdfBtns.forEach((b) => {
+                b.disabled = false;
+                b.style.opacity = '';
+            });
+        }
+    };
+
+    // --- Initial Load ---
+    const firstRange = document.querySelector('.date-btn.active')?.dataset?.range || 'today';
+    currentStatsRange = firstRange;
+    try {
+        await fetchRealDataAndUpdateCharts(currentStatsRange);
+    } catch (err) {
+        console.error('[Statistics] initial load failed:', err);
+    }
+
+    // --- Live Refresh on DB + Settings / Permissions / Currency Updates ---
+    if (typeof window.registerPosDatabaseRefresh === 'function') {
+        window.registerPosDatabaseRefresh(() =>
+            fetchRealDataAndUpdateCharts(currentStatsRange).catch((err) => console.error('[Statistics] refresh failed:', err))
+        );
+    }
+
+    let _settingsTimer = null;
+    function scheduleSettingsRefresh() {
+        clearTimeout(_settingsTimer);
+        _settingsTimer = setTimeout(() => {
+            if (typeof window.syncGlobalPermissionsUI === 'function') {
+                try { window.syncGlobalPermissionsUI(); } catch (_) {}
+            }
+            fetchRealDataAndUpdateCharts(currentStatsRange).catch((err) => console.error('[Statistics] settings refresh failed:', err));
+        }, 120);
+    }
+    window.addEventListener('mc-settings-updated', scheduleSettingsRefresh);
+    window.addEventListener('storage', (ev) => {
+        const k = ev && ev.key;
+        if (!k || k === 'system_roles' || k === 'restaurant_settings' || k === 'sys_currency') {
+            scheduleSettingsRefresh();
+        }
+    });
 });

@@ -307,16 +307,21 @@ document.addEventListener('DOMContentLoaded', async () => {
                         localStorage.setItem('admin_fullname', ownerName);
                         localStorage.removeItem('admin_pwd');
                         authenticatedUser = {
-                            username: 'المدير العام System Admin',
+                            username: ownerName,
+                            name: ownerName,
                             loginUsername: ownerUsername,
                             displayName: ownerName,
                             role: 'المدير العام',
                             avatar: 'avatar.svg',
+                            empId: 'owner',
                             isOwner: true,
                         };
                     } else {
                         authenticatedUser = {
                             username: auth.employee.name,
+                            name: auth.employee.name,
+                            displayName: auth.employee.name,
+                            loginUsername: uVal,
                             role: auth.employee.role,
                             avatar: auth.employee.avatar || 'avatar.svg',
                             empId: auth.employee.id,
@@ -343,12 +348,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                         if (mig && mig.success) localStorage.removeItem('admin_pwd');
                     } catch (_) {}
                 }
+                const ownerFullName = (localStorage.getItem('admin_fullname') || '').trim() || 'المدير العام';
                 authenticatedUser = {
-                    username: 'المدير العام System Admin',
+                    username: ownerFullName,
+                    name: ownerFullName,
                     loginUsername: adminUser,
-                    displayName: (localStorage.getItem('admin_fullname') || '').trim() || 'المدير العام',
+                    displayName: ownerFullName,
                     role: 'المدير العام',
                     avatar: 'avatar.svg',
+                    empId: 'owner',
                     isOwner: true,
                 };
             }
