@@ -12,6 +12,7 @@
     }
   }
   body {
+    font-family: "Segoe UI", "SF Pro Arabic", "Geeza Pro", Tahoma, Arial, system-ui, -apple-system, sans-serif;
     @apply bg-white text-slate-950 dark:bg-[#070B1E] dark:text-slate-100 antialiased overflow-x-hidden;
   }
   p, li, label, span {

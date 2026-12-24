@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 
 function generateShortId(): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -110,7 +110,6 @@ export function trackConversionEvent(
  */
 export function AnalyticsTracker({ locale }: { locale: "ar" | "en" }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
 
   const eventIdRef = useRef<string | null>(null);
   const startTimeRef = useRef<number>(Date.now());
@@ -188,14 +187,15 @@ export function AnalyticsTracker({ locale }: { locale: "ar" | "en" }) {
         }
         sessionStorage.setItem("ms_s_last", String(now));
 
-        const qs = searchParams?.toString() || "";
+        const sp = new URLSearchParams(window.location.search);
+        const qs = sp.toString();
         const fullPath = `${pathname}${qs ? `?${qs}` : ""}`;
 
-        const utmSource = searchParams?.get("utm_source") || "";
-        const utmMedium = searchParams?.get("utm_medium") || "";
-        const utmCampaign = searchParams?.get("utm_campaign") || "";
+        const utmSource = sp.get("utm_source") || "";
+        const utmMedium = sp.get("utm_medium") || "";
+        const utmCampaign = sp.get("utm_campaign") || "";
         const referralCode =
-          searchParams?.get("ref") ||
+          sp.get("ref") ||
           (pathname.startsWith("/ref/") ? pathname.split("/")[2] || "" : "");
 
         const geo = inferGeoFromTimezone();
@@ -243,7 +243,7 @@ export function AnalyticsTracker({ locale }: { locale: "ar" | "en" }) {
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, searchParams, locale]);
+  }, [pathname, locale]);
 
   // Passive scroll, click, automatic conversion detection & heartbeat listeners
   useEffect(() => {

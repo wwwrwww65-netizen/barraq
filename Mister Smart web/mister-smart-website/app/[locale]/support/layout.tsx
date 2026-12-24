@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { buildPageMetadata } from "@/lib/seo-server";
+import { BreadcrumbSchema } from "@/components/seo/BreadcrumbSchema";
 
 export async function generateMetadata({
   params,
@@ -19,6 +20,22 @@ export async function generateMetadata({
   });
 }
 
-export default function SupportLayout({ children }: { children: React.ReactNode }) {
-  return children;
+export default async function SupportLayout({
+  children,
+  params,
+}: {
+  children: React.ReactNode;
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  const safeLocale: "ar" | "en" = locale === "en" ? "en" : "ar";
+  return (
+    <>
+      <BreadcrumbSchema
+        locale={safeLocale}
+        items={[{ name: safeLocale === "ar" ? "الدعم الفني" : "Technical Support", path: "/support" }]}
+      />
+      {children}
+    </>
+  );
 }

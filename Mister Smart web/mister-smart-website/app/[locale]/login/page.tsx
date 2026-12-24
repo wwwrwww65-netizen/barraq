@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 
-function LoginFormInner() {
+export default function LoginPage() {
   const params = useParams<{ locale: string }>();
-  const searchParams = useSearchParams();
   const locale = params?.locale === "en" ? "en" : "ar";
   const isAr = locale === "ar";
   const router = useRouter();
@@ -15,8 +14,11 @@ function LoginFormInner() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [handoffState, setHandoffState] = useState<string | null>(null);
 
-  const handoffState = searchParams.get("handoff");
+  useEffect(() => {
+    setHandoffState(new URLSearchParams(window.location.search).get("handoff"));
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -115,13 +117,5 @@ function LoginFormInner() {
         </p>
       </div>
     </div>
-  );
-}
-
-export default function LoginPage() {
-  return (
-    <Suspense fallback={<div className="mx-auto max-w-md px-4 py-16" />}>
-      <LoginFormInner />
-    </Suspense>
   );
 }

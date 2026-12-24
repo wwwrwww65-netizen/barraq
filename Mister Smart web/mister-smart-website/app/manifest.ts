@@ -5,7 +5,6 @@ export const dynamic = "force-dynamic";
 
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const seo = await getSeoConfig();
-  const iconSrc = seo.faviconUrl || seo.logoUrl || "/icon.png";
 
   return {
     name: seo.defaultTitleAr,
@@ -17,7 +16,12 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     theme_color: seo.themeColor || "#0B1026",
     icons: [
       {
-        src: iconSrc,
+        src: "/api/public/icon?size=192",
+        sizes: "192x192",
+        type: "image/png",
+      },
+      {
+        src: "/api/public/icon?size=512",
         sizes: "512x512",
         type: "image/png",
       },

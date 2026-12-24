@@ -48,21 +48,26 @@ function parseContent(raw: string): { heroTitle: string; heroLines: string[]; se
 export function MarketerLandingView({
   locale,
   onJoinClick,
+  initialConfig,
 }: {
   locale: "ar" | "en";
   onJoinClick: () => void;
+  initialConfig?: MarketerLandingConfig;
 }) {
   const isAr = locale === "ar";
-  const [config, setConfig] = useState<MarketerLandingConfig>(DEFAULT_MARKETER_LANDING_CONFIG);
+  const [config, setConfig] = useState<MarketerLandingConfig>(
+    initialConfig || DEFAULT_MARKETER_LANDING_CONFIG
+  );
 
   useEffect(() => {
+    if (initialConfig) return;
     fetch("/api/admin/marketer-landing")
       .then((r) => r.json())
       .then((d) => {
         if (d?.config) setConfig(d.config);
       })
       .catch(() => {});
-  }, []);
+  }, [initialConfig]);
 
   const content = isAr ? config.arContent : config.enContent;
   const ctaLabel = isAr ? config.arCtaLabel : config.enCtaLabel;

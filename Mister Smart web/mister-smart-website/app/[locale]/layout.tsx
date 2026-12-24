@@ -1,9 +1,8 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import Script from "next/script";
 import { notFound } from "next/navigation";
 import { SUPPORTED_LOCALES, getDirection, getMessages, isValidLocale } from "@/lib/i18n";
-import { getSeoConfig } from "@/lib/seo-server";
+import { getSeoConfig, resolveFaviconUrl, resolveOgImage } from "@/lib/seo-server";
 import { ThemeProvider } from "@/components/ui/ThemeProvider";
 import { CurrencyProvider } from "@/components/ui/CurrencyProvider";
 import { Navbar } from "@/components/layout/Navbar";
@@ -24,14 +23,16 @@ export async function generateMetadata({
   params: Promise<{ locale: string }>;
 }): Promise<Metadata> {
   const { locale } = await params;
-  const isAr = locale !== "en";
+  const safeLocale: "ar" | "en" = locale === "en" ? "en" : "ar";
+  const isAr = safeLocale === "ar";
   const seo = await getSeoConfig();
+  const baseUrl = seo.siteUrl.replace(/\/$/, "");
 
   let metadataBase: URL | undefined;
   try {
-    metadataBase = new URL(seo.siteUrl);
+    metadataBase = new URL(baseUrl);
   } catch {
-    metadataBase = new URL("http://localhost:3000");
+    metadataBase = new URL("https://mr-smart.basmasoft.com");
   }
 
   const defaultTitle = isAr ? seo.defaultTitleAr : seo.defaultTitleEn;
@@ -44,8 +45,8 @@ export async function generateMetadata({
     .map((k) => k.trim())
     .filter(Boolean);
 
-  const ogImage = seo.ogImageUrl || seo.logoUrl || "/brand/logo.png";
-  const favicon = seo.faviconUrl || "/icon.png";
+  const ogImage = resolveOgImage(seo, safeLocale);
+  const favicon = resolveFaviconUrl(seo);
 
   return {
     metadataBase,
@@ -60,46 +61,36 @@ export async function generateMetadata({
     creator: seo.businessLegalName || siteName,
     publisher: seo.businessLegalName || siteName,
     icons: {
-      icon: favicon,
-      apple: seo.logoUrl || favicon,
-    },
-    alternates: {
-      canonical: `/${isAr ? "ar" : "en"}`,
-      languages: {
-        ar: "/ar",
-        en: "/en",
-        "x-default": "/ar",
-      },
+      icon: [
+        { url: favicon, sizes: "32x32", type: "image/png" },
+        { url: "/api/public/icon?size=192", sizes: "192x192", type: "image/png" },
+      ],
+      shortcut: "/favicon.ico",
+      apple: [{ url: "/api/public/icon?size=180", sizes: "180x180", type: "image/png" }],
     },
     openGraph: {
       title: defaultTitle,
       description,
-      url: `${seo.siteUrl}/${isAr ? "ar" : "en"}`,
+      url: `${baseUrl}/${safeLocale}`,
       type: "website",
       locale: isAr ? "ar_SA" : "en_US",
+      alternateLocale: isAr ? ["en_US"] : ["ar_SA"],
       siteName,
-      images: [{ url: ogImage, alt: siteName }],
+      images: [
+        {
+          url: ogImage.url,
+          ...(ogImage.width ? { width: ogImage.width } : {}),
+          ...(ogImage.height ? { height: ogImage.height } : {}),
+          alt: siteName,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title: defaultTitle,
       description,
-      images: [ogImage],
+      images: [ogImage.url],
     },
-    robots:
-      seo.enabled && seo.allowIndexing
-        ? {
-            index: true,
-            follow: true,
-            googleBot: {
-              index: true,
-              follow: true,
-              "max-snippet": -1,
-              "max-image-preview": "large",
-              "max-video-preview": -1,
-            },
-          }
-        : { index: false, follow: false },
     verification: seo.enabled
       ? {
           ...(seo.verificationMetaToken ? { google: seo.verificationMetaToken } : {}),
@@ -150,10 +141,8 @@ export default async function LocaleLayout({
 
         <ThemeProvider>
           <CurrencyProvider>
-            <Suspense fallback={null}>
-              <NavigationProgress locale={locale} />
-              <AnalyticsTracker locale={locale} />
-            </Suspense>
+            <NavigationProgress locale={locale} />
+            <AnalyticsTracker locale={locale} />
             <InteractiveHeroBg />
             <Navbar locale={locale} siteName={siteName} logoUrl={logoUrl} nav={messages.nav} />
             <main className="relative z-10 flex-1">{children}</main>

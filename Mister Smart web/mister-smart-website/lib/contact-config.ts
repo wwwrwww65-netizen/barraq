@@ -7,11 +7,11 @@ export interface SiteContactInfo {
 }
 
 export const DEFAULT_CONTACT_INFO: SiteContactInfo = {
-  whatsappNumber: "967777310606",
-  whatsappDisplay: "+967 777 310 606",
-  phoneNumber: "+967777310606",
-  phoneDisplay: "+967 777 310 606",
-  email: "",
+  whatsappNumber: "966534143859",
+  whatsappDisplay: "+966 534 143 859",
+  phoneNumber: "+966534143859",
+  phoneDisplay: "+966 534 143 859",
+  email: "info@basmasoft.com",
 };
 
 export function buildWhatsappUrl(digits: string): string {

@@ -691,10 +691,11 @@ window.openFullProfile = function (id) {
                 }
             } catch (e) { console.error('Sales load failed', e); }
 
-            // Match orders to this employee by name (cashier field or legacy)
+            // Match orders to this employee by immutable ID or name/username
             const myOrders = allOrders.filter(o => {
-                const c = o.cashier || '';
-                return c === emp.name || c === emp.username || (!c && false);
+                if (o.cashierId && emp.id && String(o.cashierId) === String(emp.id)) return true;
+                const c = String(o.cashier || o.emp || '').trim();
+                return Boolean(c && (c === String(emp.name || '').trim() || (emp.username && c === String(emp.username).trim())));
             });
 
             const salesBody = document.getElementById('pro-sales-body');
@@ -1349,7 +1350,7 @@ document.getElementById('form-new-emp')?.addEventListener('submit', async (e) =>
                 const { ipcRenderer } = require('electron');
                 const meta = await ipcRenderer.invoke('auth-get-owner-meta');
                 if (meta && meta.hasOwnerAccount && meta.username) reservedOwnerUser = String(meta.username).trim();
-            } catch (_) {}
+            } catch (_) { }
             if (reservedOwnerUser && empData.username === reservedOwnerUser) {
                 throw new Error('اسم المستخدم هذا محجوز لحساب المدير العام (المالك). اختر اسم مستخدم آخر للموظف.');
             }

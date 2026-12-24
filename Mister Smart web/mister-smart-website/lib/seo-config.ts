@@ -52,30 +52,30 @@ export interface SeoConfig {
 export const DEFAULT_SEO_CONFIG: SeoConfig = {
   enabled: true,
   allowIndexing: true,
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
+  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://mr-smart.basmasoft.com",
   sitemapIncludeEnglish: true,
 
-  siteNameAr: "MISTER SMART",
+  siteNameAr: "مستر سمارت",
   siteNameEn: "MISTER SMART",
   taglineAr: "منظومة واحدة لإدارة أعمالك — POS & ERP",
   taglineEn: "One Unified System to Run Your Business — POS & ERP",
   logoUrl: "/brand/logo.png?v=2",
-  faviconUrl: "/icon.png",
-  ogImageUrl: "/brand/logo.png?v=2",
+  faviconUrl: "/api/public/icon?size=32",
+  ogImageUrl: "/api/public/og-image",
   themeColor: "#0B1026",
 
-  defaultTitleAr: "MISTER SMART — نظام نقاط البيع والمحاسبة المتكامل (POS & ERP)",
-  defaultTitleEn: "MISTER SMART — Enterprise POS & ERP Software",
-  titleTemplateAr: "%s | MISTER SMART",
-  titleTemplateEn: "%s | MISTER SMART",
+  defaultTitleAr: "مستر سمارت | أفضل برنامج كاشير للمطاعم والكافيهات POS و ERP",
+  defaultTitleEn: "MISTER SMART | Restaurant & Cafe POS & ERP System (ZATCA)",
+  titleTemplateAr: "%s | مستر سمارت — نظام كاشير وERP",
+  titleTemplateEn: "%s | MISTER SMART POS & ERP",
   defaultDescriptionAr:
-    "نظام مستر سمارت (MISTER SMART) لإدارة المطاعم والمقاهي والمنشآت التجارية: نقاط البيع، المحاسبة الختامية، المخزون والموردين، الموارد البشرية، شاشات المطبخ KDS، الفوترة الإلكترونية ZATCA المرحلة الثانية، الواتساب المدمج، وشركات التوصيل.",
+    "أفضل برنامج كاشير ونقاط بيع POS ومحاسبة ERP للمطاعم والكافيهات والمتاجر. يعمل بدون نت، شاشة مطبخ KDS، مخزون، وفوترة ZATCA المرحلة الثانية. جربه مجاناً 7 أيام!",
   defaultDescriptionEn:
-    "MISTER SMART POS & ERP system for restaurants, cafes, and commercial enterprises: point of sale, accounting, inventory, HR & payroll, Kitchen Display (KDS), ZATCA Phase 2 e-invoicing, built-in WhatsApp, and delivery apps.",
+    "All-in-one Restaurant & Cafe POS & ERP system. Works offline with KDS kitchen display, accounting, inventory & ZATCA Phase 2 e-invoicing. 7-day free trial!",
   keywordsAr:
-    "مستر سمارت, MISTER SMART, برنامج كاشير, نظام نقاط البيع, نظام محاسبة للمطاعم, برنامج كاشير للمقاهي, الفوترة الإلكترونية ZATCA المرحلة الثانية, نظام ERP, شاشة مطبخ KDS, برنامج إدارة المطاعم, كاشير بدون نت",
+    "مستر سمارت, MISTER SMART, برنامج كاشير, برنامج كاشير للمطاعم, نظام نقاط البيع POS, أفضل برنامج كاشير في السعودية, كاشير للمقاهي والكافيهات, الفوترة الإلكترونية ZATCA المرحلة الثانية, نظام محاسبة للمطاعم, نظام ERP عربي, شاشة مطبخ KDS, كاشير بدون نت",
   keywordsEn:
-    "MISTER SMART, POS software, ERP system, restaurant POS, cafe POS, ZATCA phase 2 e-invoicing, offline POS, kitchen display system KDS, inventory accounting HR software",
+    "MISTER SMART, restaurant POS system Saudi Arabia, cafe POS software, best POS system KSA, offline POS software, ZATCA phase 2 e-invoicing POS, kitchen display system KDS, restaurant ERP accounting software",
 
   verificationMetaToken: "",
   verificationFileName: "",
@@ -84,7 +84,7 @@ export const DEFAULT_SEO_CONFIG: SeoConfig = {
   googleAnalyticsId: "",
   googleTagManagerId: "",
 
-  businessLegalName: "MISTER SMART",
+  businessLegalName: "BasmaSoft — MISTER SMART",
   country: "SA",
   city: "",
   streetAddress: "",
@@ -92,8 +92,8 @@ export const DEFAULT_SEO_CONFIG: SeoConfig = {
   priceRange: "100 SAR - 1000 SAR",
   socialLinks: {
     twitter: "",
-    facebook: "",
-    instagram: "",
+    facebook: "https://www.facebook.com/share/1CUyGwivKp/",
+    instagram: "https://www.instagram.com/mister_smart_pos/",
     linkedin: "",
     youtube: "",
   },

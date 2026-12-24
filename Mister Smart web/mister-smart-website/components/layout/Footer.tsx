@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { Locale } from "@/lib/i18n";
-import { buildWhatsappUrl, type SiteContactInfo } from "@/lib/contact-config";
+import { buildWhatsappUrl } from "@/lib/contact-config";
 import { getPublicSiteSettings } from "@/lib/site-settings";
+import { resolveSocialSameAs } from "@/lib/seo-server";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 
 interface FooterProps {
   locale: Locale;
@@ -11,11 +13,6 @@ interface FooterProps {
   footer: Record<string, string>;
 }
 
-async function getFooterContact(): Promise<SiteContactInfo> {
-  const { contact } = await getPublicSiteSettings();
-  return contact;
-}
-
 export async function Footer({
   locale,
   siteName = "MISTER SMART",
@@ -23,21 +20,25 @@ export async function Footer({
   nav,
   footer,
 }: FooterProps) {
-  const otherLocale: Locale = locale === "ar" ? "en" : "ar";
-  const contact = await getFooterContact();
+  const isAr = locale === "ar";
+  const otherLocale: Locale = isAr ? "en" : "ar";
+  const { seo, contact } = await getPublicSiteSettings();
+  const socialUrls = resolveSocialSameAs(seo);
+  const officialEmail =
+    contact.email && !contact.email.toLowerCase().includes("gmail.com")
+      ? contact.email
+      : "info@basmasoft.com";
 
   return (
     <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 grid gap-8 md:grid-cols-4">
         <div className="space-y-3">
           <div className="flex items-center gap-2.5 font-bold text-lg text-brand-navy dark:text-white">
-            <img
+            <BrandLogo
               src={logoUrl}
               alt={`${siteName} Logo`}
               width={96}
               height={96}
-              loading="lazy"
-              decoding="async"
               className="h-24 w-24 object-contain shrink-0"
             />
             <span>{siteName}</span>
@@ -64,15 +65,41 @@ export async function Footer({
                 Phone: {contact.phoneDisplay}
               </a>
             </div>
-            {contact.email && (
-              <div>
-                <a
-                  href={`mailto:${contact.email}`}
-                  className="text-sky-700 dark:text-sky-400 hover:underline"
-                  dir="ltr"
-                >
-                  Email: {contact.email}
-                </a>
+            <div>
+              <a
+                href={`mailto:${officialEmail}`}
+                className="text-sky-700 dark:text-sky-400 hover:underline"
+                dir="ltr"
+              >
+                Email: {officialEmail}
+              </a>
+            </div>
+            {socialUrls.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                {socialUrls.map((url) => {
+                  const label = url.includes("instagram.com")
+                    ? "Instagram"
+                    : url.includes("facebook.com")
+                      ? "Facebook"
+                      : url.includes("twitter.com") || url.includes("x.com")
+                        ? "X"
+                        : url.includes("linkedin.com")
+                          ? "LinkedIn"
+                          : url.includes("youtube.com")
+                            ? "YouTube"
+                            : "Social";
+                  return (
+                    <a
+                      key={url}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-lg border border-slate-200 dark:border-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-300 hover:border-purple-400 dark:hover:border-cyan-400 hover:text-purple-700 dark:hover:text-cyan-300 transition-colors"
+                    >
+                      {label}
+                    </a>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -83,6 +110,7 @@ export async function Footer({
           <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-300">
             <li><Link href={`/${locale}`} className="hover:text-brand-blue">{nav.home}</Link></li>
             <li><Link href={`/${locale}/about`} className="hover:text-brand-blue">{nav.about}</Link></li>
+            <li><Link href={`/${locale}/articles`} className="hover:text-brand-blue">{isAr ? "المقالات والأدلة" : "Articles & Guides"}</Link></li>
             <li><Link href={`/${locale}/support`} className="hover:text-brand-blue">{nav.support}</Link></li>
             <li><Link href={`/${locale}/contact`} className="hover:text-brand-blue">{nav.contact}</Link></li>
           </ul>
@@ -91,6 +119,7 @@ export async function Footer({
         <div>
           <h3 className="font-bold text-sm text-slate-950 dark:text-white mb-3">{footer.offerings}</h3>
           <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-300">
+            <li><Link href={`/${locale}/install`} className="hover:text-brand-blue">{isAr ? "التحميل والتجربة المجانية" : "Download & Free Trial"}</Link></li>
             <li><Link href={`/${locale}/products`} className="hover:text-brand-blue">{nav.products}</Link></li>
             <li><Link href={`/${locale}/services`} className="hover:text-brand-blue">{nav.services}</Link></li>
             <li><Link href={`/${locale}/marketer`} className="hover:text-brand-blue">{nav.marketer}</Link></li>

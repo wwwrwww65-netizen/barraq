@@ -16,6 +16,7 @@ export async function generateMetadata({
       "اختر باقتك في نظام مستر سمارت (شهرية، سنوية، أو دائمة مدى الحياة) وأكمل الاشتراك بعملتك المحلية.",
     descriptionEn:
       "Choose your MISTER SMART plan (Monthly, Annual, or Lifetime) and complete checkout in your local currency.",
+    noIndex: true,
   });
 }
 

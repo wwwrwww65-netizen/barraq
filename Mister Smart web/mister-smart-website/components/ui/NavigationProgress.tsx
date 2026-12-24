@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 const WARM_ROUTES = [
   "",
@@ -19,7 +19,6 @@ const WARM_ROUTES = [
 
 export function NavigationProgress({ locale }: { locale: "ar" | "en" }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const router = useRouter();
 
   const [visible, setVisible] = useState(false);
@@ -71,13 +70,13 @@ export function NavigationProgress({ locale }: { locale: "ar" | "en" }) {
     }, 8000);
   };
 
-  // Complete progress immediately when route or query changes
+  // Complete progress immediately when route changes
   useEffect(() => {
-    const query = searchParams?.toString();
-    currentUrlRef.current = `${pathname || ""}${query ? `?${query}` : ""}`;
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    currentUrlRef.current = `${pathname || ""}${search}`;
     completeBar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, searchParams]);
+  }, [pathname]);
 
   // Background route pre-warmer: compiles & caches primary routes during browser idle time
   useEffect(() => {

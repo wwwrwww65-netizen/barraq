@@ -8,6 +8,7 @@ import { useTheme } from "@/components/ui/ThemeProvider";
 import { useCurrency } from "@/components/ui/CurrencyProvider";
 import { CURRENCY_LIST, type CurrencyCode } from "@/lib/currency";
 import type { Locale } from "@/lib/i18n";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 
 interface NavbarProps {
   locale: Locale;
@@ -92,14 +93,12 @@ export function Navbar({
     <header className="sticky top-0 z-50 border-b border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#070B1E]/85 backdrop-blur-xl">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-24 flex items-center justify-between gap-4">
         <Link href={`/${locale}`} className="flex items-center gap-3 font-extrabold text-lg sm:text-xl tracking-tight">
-          <img
+          <BrandLogo
             src={logoUrl}
             alt={`${siteName} Logo`}
             width={88}
             height={88}
-            loading="eager"
-            fetchPriority="high"
-            decoding="async"
+            priority={true}
             className="h-20 w-20 sm:h-[88px] sm:w-[88px] object-contain shrink-0"
           />
           <span className="text-brand-gradient">{siteName}</span>

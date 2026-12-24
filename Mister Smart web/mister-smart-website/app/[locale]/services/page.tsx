@@ -5,6 +5,7 @@ import { buildPageMetadata } from "@/lib/seo-server";
 import { getPublicSiteSettings } from "@/lib/site-settings";
 import { notFound } from "next/navigation";
 import { DownloadButton } from "@/components/download/DownloadButton";
+import { BreadcrumbSchema } from "@/components/seo/BreadcrumbSchema";
 
 export async function generateMetadata({
   params,
@@ -65,6 +66,10 @@ export default async function ServicesPage({ params }: { params: Promise<{ local
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-16 space-y-10">
+      <BreadcrumbSchema
+        locale={locale}
+        items={[{ name: isAr ? "خدمات التشغيل والدعم" : "Onboarding & Support Services", path: "/services" }]}
+      />
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6">
         <div>
           <h1 className="text-3xl font-extrabold">

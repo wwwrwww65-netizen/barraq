@@ -50,10 +50,6 @@ export async function POST(req: NextRequest) {
       await fs.mkdir(brandDir, { recursive: true });
       await fs.writeFile(path.join(brandDir, fileName), buffer);
 
-      if (safeTarget === "favicon" && ext === "png") {
-        await fs.writeFile(path.join(process.cwd(), "app", "icon.png"), buffer);
-      }
-
       return NextResponse.json({ ok: true, url: `/brand/${fileName}` });
     } catch {
       // Serverless read-only filesystem fallback: return base64 data URI

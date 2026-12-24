@@ -7,13 +7,63 @@ import {
   Cloud,
   FileCheck2,
   Sparkles,
+  ChevronDown,
+  HelpCircle,
 } from "lucide-react";
 import { InstantLink } from "@/components/ui/InstantLink";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { isValidLocale } from "@/lib/i18n";
+import { buildPageMetadata } from "@/lib/seo-server";
 import { getPublicSiteSettings } from "@/lib/site-settings";
 import { notFound } from "next/navigation";
 import { SYSTEM_MODULES } from "@/lib/data/mister-smart-catalog";
 import { PricingSection } from "@/components/pricing/PricingSection";
+
+interface HomeFaqItem {
+  qAr: string;
+  aAr: string;
+  qEn: string;
+  aEn: string;
+}
+
+const HOME_FAQS: HomeFaqItem[] = [
+  {
+    qAr: "هل يعمل نظام مستر سمارت (MISTER SMART) بدون إنترنت؟",
+    aAr: "نعم، يعمل النظام بمعمارية Offline-First مع قاعدة بيانات محلية فائقة السرعة ومزامنة فورية بين أجهزة الكاشير عبر الشبكة المحلية (LAN Sync)، بالإضافة إلى النسخ الاحتياطي السحابي المباشر عند توفر الاتصال.",
+    qEn: "Does MISTER SMART work offline without internet?",
+    aEn: "Yes, MISTER SMART is built with an Offline-First SQLite architecture, instant LAN Sync across POS terminals, and direct cloud backup whenever internet connectivity is available.",
+  },
+  {
+    qAr: "هل نظام مستر سمارت متوافق مع هيئة الزكاة والضريبة والجمارك (ZATCA) المرحلة الثانية؟",
+    aAr: "نعم، النظام متوافق تماماً مع متطلبات المرحلة الثانية للفوترة الإلكترونية في المملكة العربية السعودية (الربط والتكامل)، بما يشمل توليد المفاتيح التشفيرية، الشهادات الرقمية CSID، توقيع فواتير UBL XML، ورموز QR المشفرة.",
+    qEn: "Is MISTER SMART compliant with ZATCA Phase 2 e-invoicing?",
+    aEn: "Yes, it is fully compliant with Saudi ZATCA Phase 2 integration requirements including cryptographic key generation, CSID certificates, UBL XML invoice signing, and encrypted QR codes.",
+  },
+  {
+    qAr: "هل توجد تجربة مجانية وهل جميع المميزات مفتوحة؟",
+    aAr: "نعم، تتوفر تجربة مجانية لمدة 7 أيام كاملة دون الحاجة لبطاقة بنكية، وجميع الوحدات الـ 16 (نقاط البيع، المحاسبة الختامية، المخزون، الموارد البشرية، شاشات المطبخ KDS، الواتساب، وتطبيقات التوصيل) مفتوحة بالكامل في كل الباقات.",
+    qEn: "Is there a free trial and are all features unlocked?",
+    aEn: "Yes, a 7-day free trial is available with no credit card required, and all 16 enterprise modules are fully unlocked across every monthly, annual, and lifetime plan.",
+  },
+  {
+    qAr: "هل يمكن نقل وترحيل بيانات مطعمي من نظام الكاشير السابق إلى مستر سمارت؟",
+    aAr: "نعم، يقدم فريقنا خدمة ترحيل البيانات بسلاسة وأمان، تشمل نقل قوائم الأصناف والمنيو والأسعار والعملاء والموردين والمخزون والأرصدة الافتتاحية دون توقف لعمل منشأتك.",
+    qEn: "Can I migrate my restaurant data from my legacy POS system?",
+    aEn: "Yes, our onboarding team seamlessly migrates your menus, items, prices, customers, suppliers, inventory, and opening balances from your previous system with zero downtime.",
+  },
+  {
+    qAr: "ما هي أجهزة الكاشير والطابعات التي يدعمها نظام مستر سمارت؟",
+    aAr: "يعمل النظام بكفاءة عالية على أجهزة Windows 10 و Windows 11 وأجهزة الكاشير بشاشات اللمس، ويدعم جميع الطابعات الحرارية 80mm و 58mm، قارئات الباركود، أدراج النقد، وشاشات عرض المطبخ KDS.",
+    qEn: "What POS hardware and thermal printers are supported?",
+    aEn: "MISTER SMART runs smoothly on Windows 10 and Windows 11 PCs and touchscreen POS terminals, supporting all 80mm/58mm thermal receipt printers, barcode scanners, cash drawers, and KDS displays.",
+  },
+  {
+    qAr: "هل أستطيع الحصول على ترخيص دائم مدى الحياة بدون اشتراكات شهرية؟",
+    aAr: "نعم، نوفر خيارين للترخيص الدائم مدى الحياة بدفعة واحدة: النسخة الدائمة المحلية (Offline + LAN Sync)، والنسخة الدائمة الشاملة (محلي + تخزين سحابي مباشر وصيانة ودعم سنوي رمزي).",
+    qEn: "Can I purchase a one-time lifetime license without monthly subscriptions?",
+    aEn: "Yes, we offer both a Lifetime Local license (Offline + LAN Sync) and a Lifetime Local + Cloud license with direct cloud backup and affordable annual support.",
+  },
+];
 
 export async function generateMetadata({
   params,
@@ -23,14 +73,19 @@ export async function generateMetadata({
   const { locale } = await params;
   const isAr = locale !== "en";
   const { seo } = await getPublicSiteSettings();
+  const baseMeta = await buildPageMetadata({
+    locale,
+    path: "/",
+    titleAr: seo.defaultTitleAr,
+    titleEn: seo.defaultTitleEn,
+    descriptionAr: seo.defaultDescriptionAr,
+    descriptionEn: seo.defaultDescriptionEn,
+  });
+
   return {
+    ...baseMeta,
     title: {
       absolute: isAr ? seo.defaultTitleAr : seo.defaultTitleEn,
-    },
-    description: isAr ? seo.defaultDescriptionAr : seo.defaultDescriptionEn,
-    alternates: {
-      canonical: `/${isAr ? "ar" : "en"}`,
-      languages: { ar: "/ar", en: "/en", "x-default": "/ar" },
     },
   };
 }
@@ -40,58 +95,28 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
   if (!isValidLocale(locale)) notFound();
   const isAr = locale === "ar";
   const Arrow = isAr ? ArrowLeft : ArrowRight;
-  const { seo, pricing, download } = await getPublicSiteSettings();
+  const { seo, pricing } = await getPublicSiteSettings();
   const logoUrl = seo.logoUrl || "/brand/logo.png?v=2";
   const siteName = isAr ? seo.siteNameAr : seo.siteNameEn;
 
   const faqJsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    mainEntity: [
-      {
-        "@type": "Question",
-        name: isAr
-          ? "هل يعمل نظام مستر سمارت (MISTER SMART) بدون إنترنت؟"
-          : "Does MISTER SMART work offline without internet?",
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: isAr
-            ? "نعم، يعمل النظام بمعمارية Offline-First مع قاعدة بيانات محلية سريعة ومزامنة بين أجهزة الكاشير عبر الشبكة المحلية (LAN Sync)، بالإضافة إلى النسخ الاحتياطي السحابي المباشر."
-            : "Yes, MISTER SMART is Offline-First with fast local SQLite, instant LAN Sync across terminals, and direct cloud backups.",
-        },
+    mainEntity: HOME_FAQS.map((item) => ({
+      "@type": "Question",
+      name: isAr ? item.qAr : item.qEn,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: isAr ? item.aAr : item.aEn,
       },
-      {
-        "@type": "Question",
-        name: isAr
-          ? "هل نظام مستر سمارت متوافق مع هيئة الزكاة والضريبة والجمارك (ZATCA) المرحلة الثانية؟"
-          : "Is MISTER SMART compliant with ZATCA Phase 2 e-invoicing?",
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: isAr
-            ? "نعم، النظام متوافق تماماً مع متطلبات المرحلة الثانية للفوترة الإلكترونية في السعودية (توليد المفاتيح، CSID، UBL XML، ورموز QR المشفرة)."
-            : "Yes, it is fully compliant with Saudi ZATCA Phase 2 requirements including cryptographic keys, CSID, UBL XML signing, and encrypted QR codes.",
-        },
-      },
-      {
-        "@type": "Question",
-        name: isAr
-          ? "هل توجد تجربة مجانية وهل جميع المميزات مفتوحة؟"
-          : "Is there a free trial and are all features unlocked?",
-        acceptedAnswer: {
-          "@type": "Answer",
-          text: isAr
-            ? "نعم، تتوفر تجربة مجانية لمدة 7 أيام، وجميع الوحدات الـ 16 مفتوحة بالكامل في كل الباقات الشهرية والسنوية والدائمة."
-            : "Yes, a 7-day free trial is available and all 16 modules are unlocked across every plan.",
-        },
-      },
-    ],
+    })),
   };
 
   return (
     <div>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, "\\u003c") }}
       />
       {/* 1. Hero — Adaptive Light & Dark Neon Identity */}
       <section className="relative overflow-hidden bg-gradient-to-b from-slate-100/70 via-white/60 to-sky-50/50 dark:bg-none dark:bg-[#070B1E]/60 text-slate-950 dark:text-white py-20 sm:py-28 border-b border-slate-200 dark:border-white/10">
@@ -100,14 +125,12 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
 
         <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center">
           <div className="mx-auto mb-7 h-[220px] w-[220px] sm:h-[240px] sm:w-[240px]">
-            <img
+            <BrandLogo
               src={logoUrl}
               alt={siteName}
               width={240}
               height={240}
-              loading="eager"
-              fetchPriority="high"
-              decoding="async"
+              priority={true}
               className="h-full w-full object-contain"
             />
           </div>
@@ -119,7 +142,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
               </>
             ) : (
               <>
-                <span className="text-brand-gradient">MISTER SMART POS & ERP</span> — One Unified System to Run Your Business
+                <span className="text-brand-gradient">MISTER SMART POS &amp; ERP</span> — One Unified System to Run Your Business
               </>
             )}
           </h1>
@@ -233,7 +256,9 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
             {SYSTEM_MODULES.map((mod) => (
               <div key={mod.id} className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0B1026] p-6">
-                <div className="text-xs font-bold text-purple-700 dark:text-cyan-400 mb-2">0{mod.id}</div>
+                <div className="text-xs font-bold text-purple-700 dark:text-cyan-400 mb-2">
+                  {String(mod.id).padStart(2, "0")}
+                </div>
                 <h3 className="font-bold text-base text-slate-900 dark:text-white mb-3">{isAr ? mod.titleAr : mod.titleEn}</h3>
                 <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                   {(isAr ? mod.pointsAr : mod.pointsEn).slice(0, 3).map((pt) => (
@@ -257,8 +282,44 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         </div>
       </section>
 
-      {/* 5. CTA */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16">
+      {/* 5. Visible Frequently Asked Questions (100% synced with FAQPage JSON-LD) */}
+      <section id="faq" className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 py-20">
+        <div className="text-center max-w-2xl mx-auto mb-12 space-y-3">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-100 dark:bg-cyan-500/15 px-3.5 py-1 text-xs font-bold text-purple-800 dark:text-cyan-300">
+            <HelpCircle className="h-3.5 w-3.5" />
+            {isAr ? "إجابات سريعة وواضحة" : "Quick & Clear Answers"}
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-950 dark:text-white">
+            {isAr ? "الأسئلة الشائعة حول نظام مستر سمارت" : "Frequently Asked Questions"}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {isAr
+              ? "كل ما تحتاج معرفته عن التشغيل بدون إنترنت، الربط مع هيئة الزكاة والضريبة ZATCA، والباقات."
+              : "Everything you need to know about Offline-First POS, ZATCA Phase 2 compliance, hardware, and licensing."}
+          </p>
+        </div>
+
+        <div className="space-y-3.5">
+          {HOME_FAQS.map((item, idx) => (
+            <details
+              key={item.qEn}
+              open={idx === 0}
+              className="group rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0B1026] p-5 sm:p-6 shadow-sm open:border-purple-400/70 dark:open:border-cyan-400/50 transition-colors"
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-extrabold text-sm sm:text-base text-slate-950 dark:text-white">
+                <span>{isAr ? item.qAr : item.qEn}</span>
+                <ChevronDown className="h-5 w-5 shrink-0 text-purple-700 dark:text-cyan-400 transition-transform duration-200 group-open:rotate-180" />
+              </summary>
+              <p className="mt-3.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300 border-t border-slate-100 dark:border-white/10 pt-3.5">
+                {isAr ? item.aAr : item.aEn}
+              </p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      {/* 6. CTA */}
+      <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-16">
         <div className="rounded-2xl bg-brand-navy text-white p-10 text-center">
           <h2 className="text-2xl sm:text-3xl font-bold">
             {isAr ? "جرّب نظام مستر سمارت مجاناً لمدة 7 أيام" : "Try MISTER SMART Free for 7 Days"}

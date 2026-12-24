@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 
@@ -15,6 +15,7 @@ interface InstantLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement>
 
 /**
  * Lightning-fast Next.js Link wrapper with:
+ * - Full SSR compatibility (never calls useSearchParams during render, preventing CSR bailout)
  * - Immediate `prefetch={true}`
  * - 0ms tactile loading spinner & active state on click
  * - Non-blocking `useTransition` router push fallback for query-string links (like `/checkout?plan=...`)
@@ -31,7 +32,6 @@ export function InstantLink({
 }: InstantLinkProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const [clicked, setClicked] = useState(false);
 
@@ -39,7 +39,7 @@ export function InstantLink({
 
   useEffect(() => {
     setClicked(false);
-  }, [pathname, searchParams]);
+  }, [pathname]);
 
   // Safety auto-reset in case navigation was cancelled or same URL
   useEffect(() => {
@@ -53,8 +53,8 @@ export function InstantLink({
     if (e.defaultPrevented) return;
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 
-    const currentQuery = searchParams?.toString();
-    const currentFull = `${pathname || ""}${currentQuery ? `?${currentQuery}` : ""}`;
+    const currentSearch = typeof window !== "undefined" ? window.location.search : "";
+    const currentFull = `${pathname || ""}${currentSearch}`;
     if (href === currentFull || href.startsWith("#")) return;
 
     e.preventDefault();

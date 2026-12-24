@@ -16,6 +16,8 @@ import { isValidLocale } from "@/lib/i18n";
 import { buildPageMetadata } from "@/lib/seo-server";
 import { getPublicSiteSettings } from "@/lib/site-settings";
 import { DownloadButton } from "@/components/download/DownloadButton";
+import { BrandLogo } from "@/components/ui/BrandLogo";
+import { BreadcrumbSchema } from "@/components/seo/BreadcrumbSchema";
 
 export async function generateMetadata({
   params,
@@ -115,14 +117,19 @@ export default async function AboutPage({ params }: { params: Promise<{ locale: 
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14 space-y-16">
+      <BreadcrumbSchema
+        locale={locale}
+        items={[{ name: isAr ? "من نحن" : "About Us", path: "/about" }]}
+      />
       {/* Hero */}
       <section className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white/85 dark:bg-[#0B1026]/85 backdrop-blur-md p-8 sm:p-12 text-center space-y-6 shadow-sm">
         <div className="mx-auto h-28 w-28 sm:h-32 sm:w-32">
-          <img
+          <BrandLogo
             src={logoUrl}
             alt={siteName}
             width={128}
             height={128}
+            priority={true}
             className="h-full w-full object-contain"
           />
         </div>

@@ -20,6 +20,8 @@ import { buildPageMetadata } from "@/lib/seo-server";
 import { getPublicSiteSettings } from "@/lib/site-settings";
 import { buildWhatsappUrl } from "@/lib/contact-config";
 import { InstantLink } from "@/components/ui/InstantLink";
+import { BrandLogo } from "@/components/ui/BrandLogo";
+import { BreadcrumbSchema } from "@/components/seo/BreadcrumbSchema";
 
 export async function generateMetadata({
   params,
@@ -129,6 +131,10 @@ export default async function InstallPage({
 
   return (
     <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-14">
+      <BreadcrumbSchema
+        locale={locale}
+        items={[{ name: isAr ? "تحميل وتثبيت النظام" : "Download & Install", path: "/install" }]}
+      />
       {/* Top Breadcrumb Return */}
       <div>
         <InstantLink
@@ -148,13 +154,12 @@ export default async function InstallPage({
 
         <div className="relative max-w-3xl mx-auto space-y-6">
           <div className="mx-auto h-24 w-24 sm:h-28 sm:w-28">
-            <img
+            <BrandLogo
               src={logoUrl}
               alt={siteName}
               width={112}
               height={112}
-              loading="eager"
-              decoding="async"
+              priority={true}
               className="h-full w-full object-contain"
             />
           </div>

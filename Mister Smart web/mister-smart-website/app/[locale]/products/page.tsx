@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { SYSTEM_MODULES } from "@/lib/data/mister-smart-catalog";
 import { PricingSection } from "@/components/pricing/PricingSection";
 import { DownloadButton } from "@/components/download/DownloadButton";
+import { BreadcrumbSchema } from "@/components/seo/BreadcrumbSchema";
 
 export async function generateMetadata({
   params,
@@ -34,6 +35,10 @@ export default async function ProductsPage({ params }: { params: Promise<{ local
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 space-y-16">
+      <BreadcrumbSchema
+        locale={locale}
+        items={[{ name: isAr ? "النظام والمميزات" : "System & Features", path: "/products" }]}
+      />
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-8">
         <div className="max-w-3xl">
           <span className="inline-block rounded-full bg-sky-100 dark:bg-sky-900/40 text-brand-blue dark:text-sky-300 px-3 py-1 text-xs font-semibold mb-3">

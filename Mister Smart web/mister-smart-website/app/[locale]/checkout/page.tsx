@@ -1,9 +1,8 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
 import Link from "next/link";
-import CheckoutLoading from "./loading";
 import {
   ShieldCheck,
   CheckCircle2,
@@ -29,9 +28,8 @@ import { PRICING_PLANS } from "@/lib/data/mister-smart-catalog";
 import { DEFAULT_CONTACT_INFO, buildWhatsappUrl, type SiteContactInfo } from "@/lib/contact-config";
 import { trackConversionEvent } from "@/components/analytics/AnalyticsTracker";
 
-function CheckoutPageContent() {
+export default function CheckoutPage() {
   const params = useParams<{ locale: string }>();
-  const searchParams = useSearchParams();
   const locale = params?.locale === "en" ? "en" : "ar";
   const isAr = locale === "ar";
   const BackArrow = isAr ? ArrowRight : ArrowLeft;
@@ -39,8 +37,15 @@ function CheckoutPageContent() {
   const { currency, setCurrency } = useCurrency();
   const [pricing, setPricing] = useState<EditablePricing>(DEFAULT_PRICING_SAR);
   const [contactInfo, setContactInfo] = useState<SiteContactInfo>(DEFAULT_CONTACT_INFO);
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(searchParams.get("plan") || "lifetime-cloud");
+  const [selectedPlanId, setSelectedPlanId] = useState<string>("lifetime-cloud");
   const [paymentMethod, setPaymentMethod] = useState<"ONLINE_CARD" | "BANK_TRANSFER" | "WHATSAPP_DIRECT">("ONLINE_CARD");
+
+  useEffect(() => {
+    const planFromUrl = new URLSearchParams(window.location.search).get("plan");
+    if (planFromUrl && PRICING_PLANS.some((p) => p.id === planFromUrl)) {
+      setSelectedPlanId(planFromUrl);
+    }
+  }, []);
 
   const [form, setForm] = useState({
     fullName: "",
@@ -74,13 +79,6 @@ function CheckoutPageContent() {
 
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [orderRef, setOrderRef] = useState<string>("");
-
-  useEffect(() => {
-    const qp = searchParams.get("plan");
-    if (qp && PRICING_PLANS.some((p) => p.id === qp)) {
-      setSelectedPlanId(qp);
-    }
-  }, [searchParams]);
 
   useEffect(() => {
     fetch("/api/public/pricing")
@@ -549,13 +547,5 @@ function CheckoutPageContent() {
         </aside>
       </div>
     </div>
-  );
-}
-
-export default function CheckoutPage() {
-  return (
-    <Suspense fallback={<CheckoutLoading />}>
-      <CheckoutPageContent />
-    </Suspense>
   );
 }
