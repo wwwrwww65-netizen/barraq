@@ -135,10 +135,10 @@ export function AdminDashboardClient({
   const kpis = data?.kpis ?? { customers: 0, orders: 0, tickets: 0, marketers: 0, commissions: 0, withdrawals: 0 };
 
   return (
-    <div className="min-h-[calc(100vh-6rem)] flex flex-col lg:flex-row">
+    <div className="min-h-[calc(100vh-5rem)] flex flex-col lg:flex-row">
       {/* Truly Fixed Full-Height Sidebar with Sleek Inner Scrollbar */}
       <aside
-        className={`w-full lg:w-72 shrink-0 lg:fixed lg:top-24 lg:bottom-0 ${
+        className={`w-full lg:w-72 shrink-0 lg:fixed lg:top-20 lg:bottom-0 ${
           isAr ? "lg:right-0" : "lg:left-0"
         } z-30 border-b lg:border-b-0 lg:border-e border-slate-200 dark:border-white/10 bg-white/95 dark:bg-[#0B1026]/95 p-4 flex flex-col`}
       >

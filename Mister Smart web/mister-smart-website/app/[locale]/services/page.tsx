@@ -16,8 +16,8 @@ export async function generateMetadata({
   return buildPageMetadata({
     locale,
     path: "/services",
-    titleAr: "خدمات التشغيل والدعم — التثبيت، ترحيل البيانات، والربط مع ZATCA",
-    titleEn: "Onboarding & Support Services — Setup, Migration & ZATCA",
+    titleAr: "خدمات التشغيل والدعم والربط مع ZATCA",
+    titleEn: "Setup, Migration & ZATCA Support Services",
     descriptionAr:
       "خدمات تشغيل نظام مستر سمارت: التثبيت الميداني، ترحيل البيانات من النظام السابق، الربط مع هيئة الزكاة والضريبة ZATCA في السعودية، التخزين السحابي، وتدريب الفريق.",
     descriptionEn:

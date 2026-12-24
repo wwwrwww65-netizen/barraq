@@ -91,15 +91,15 @@ export function Navbar({
   return (
     <>
     <header className="sticky top-0 z-50 border-b border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#070B1E]/85 backdrop-blur-xl">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-24 flex items-center justify-between gap-4">
-        <Link href={`/${locale}`} className="flex items-center gap-3 font-extrabold text-lg sm:text-xl tracking-tight">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
+        <Link href={`/${locale}`} className="flex items-center gap-2.5 font-extrabold text-lg sm:text-xl tracking-tight">
           <BrandLogo
             src={logoUrl}
             alt={`${siteName} Logo`}
-            width={88}
-            height={88}
+            width={56}
+            height={56}
             priority={true}
-            className="h-20 w-20 sm:h-[88px] sm:w-[88px] object-contain shrink-0"
+            className="h-12 w-12 sm:h-14 sm:w-14 object-contain shrink-0"
           />
           <span className="text-brand-gradient">{siteName}</span>
         </Link>
@@ -203,7 +203,7 @@ export function Navbar({
     </header>
 
       {open && (
-        <div className="lg:hidden fixed inset-x-0 top-24 bottom-0 z-50 overflow-y-auto border-t border-slate-200 dark:border-white/10 bg-white dark:bg-[#070B1E] px-5 py-5 space-y-5 shadow-2xl">
+        <div className="lg:hidden fixed inset-x-0 top-20 bottom-0 z-50 overflow-y-auto border-t border-slate-200 dark:border-white/10 bg-white dark:bg-[#070B1E] px-5 py-5 space-y-5 shadow-2xl">
           <div className="space-y-1.5">
             {isAdminPage ? (
               <Link

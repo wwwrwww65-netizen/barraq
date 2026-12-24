@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import { notFound } from "next/navigation";
 import { SUPPORTED_LOCALES, getDirection, getMessages, isValidLocale } from "@/lib/i18n";
-import { getSeoConfig, resolveFaviconUrl, resolveOgImage } from "@/lib/seo-server";
+import { getSeoConfig, resolveFaviconUrl, resolveOgImage, resolveTitleTemplate } from "@/lib/seo-server";
 import { ThemeProvider } from "@/components/ui/ThemeProvider";
 import { CurrencyProvider } from "@/components/ui/CurrencyProvider";
 import { Navbar } from "@/components/layout/Navbar";
@@ -36,7 +36,7 @@ export async function generateMetadata({
   }
 
   const defaultTitle = isAr ? seo.defaultTitleAr : seo.defaultTitleEn;
-  const template = isAr ? seo.titleTemplateAr : seo.titleTemplateEn;
+  const template = resolveTitleTemplate(seo, safeLocale);
   const description = isAr ? seo.defaultDescriptionAr : seo.defaultDescriptionEn;
   const siteName = isAr ? seo.siteNameAr : seo.siteNameEn;
   const keywordsRaw = isAr ? seo.keywordsAr : seo.keywordsEn;

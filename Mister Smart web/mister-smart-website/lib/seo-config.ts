@@ -66,8 +66,8 @@ export const DEFAULT_SEO_CONFIG: SeoConfig = {
 
   defaultTitleAr: "مستر سمارت | أفضل برنامج كاشير للمطاعم والكافيهات POS و ERP",
   defaultTitleEn: "MISTER SMART | Restaurant & Cafe POS & ERP System (ZATCA)",
-  titleTemplateAr: "%s | مستر سمارت — نظام كاشير وERP",
-  titleTemplateEn: "%s | MISTER SMART POS & ERP",
+  titleTemplateAr: "%s | مستر سمارت",
+  titleTemplateEn: "%s | MISTER SMART",
   defaultDescriptionAr:
     "أفضل برنامج كاشير ونقاط بيع POS ومحاسبة ERP للمطاعم والكافيهات والمتاجر. يعمل بدون نت، شاشة مطبخ KDS، مخزون، وفوترة ZATCA المرحلة الثانية. جربه مجاناً 7 أيام!",
   defaultDescriptionEn:

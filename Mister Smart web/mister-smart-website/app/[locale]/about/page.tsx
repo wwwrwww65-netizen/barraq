@@ -28,8 +28,8 @@ export async function generateMetadata({
   return buildPageMetadata({
     locale,
     path: "/about",
-    titleAr: "من نحن — رؤيتنا ورسالتنا في حلول نقاط البيع والمحاسبة",
-    titleEn: "About Us — Vision & Mission in POS & ERP Solutions",
+    titleAr: "من نحن — حلول نقاط البيع والمحاسبة للمطاعم",
+    titleEn: "About Us — Restaurant POS & ERP Solutions",
     descriptionAr:
       "تعرف على نظام مستر سمارت (MISTER SMART POS & ERP) ورؤيتنا ورسالتنا في تمكين المطاعم والمقاهي والمنشآت التجارية بمنظومة متكاملة تعمل دون إنترنت وتدعم ZATCA المرحلة الثانية.",
     descriptionEn:

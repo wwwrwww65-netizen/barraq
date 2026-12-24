@@ -11,8 +11,8 @@ export async function generateMetadata({
   return buildPageMetadata({
     locale,
     path: "/contact",
-    titleAr: "تواصل معنا — اطلب عرضاً توضيحياً وتجربة 7 أيام",
-    titleEn: "Contact Us — Request a Live Demo & 7-Day Free Trial",
+    titleAr: "تواصل معنا — اطلب عرضاً وتجربة 7 أيام",
+    titleEn: "Contact Us — Live Demo & 7-Day Free Trial",
     descriptionAr:
       "تواصل مع فريق MISTER SMART عبر الواتساب أو الهاتف أو البريد الإلكتروني لطلب عرض توضيحي وتجربة عملية لنظام نقاط البيع والمحاسبة.",
     descriptionEn:

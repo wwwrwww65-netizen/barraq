@@ -37,9 +37,9 @@ export async function Footer({
             <BrandLogo
               src={logoUrl}
               alt={`${siteName} Logo`}
-              width={96}
-              height={96}
-              className="h-24 w-24 object-contain shrink-0"
+              width={56}
+              height={56}
+              className="h-14 w-14 object-contain shrink-0"
             />
             <span>{siteName}</span>
           </div>

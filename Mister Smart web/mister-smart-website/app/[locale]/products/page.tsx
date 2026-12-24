@@ -18,8 +18,8 @@ export async function generateMetadata({
   return buildPageMetadata({
     locale,
     path: "/products",
-    titleAr: "النظام والمميزات — الدليل الشامل لنظام نقاط البيع والمحاسبة",
-    titleEn: "System & Features — Complete POS & ERP Technical Guide",
+    titleAr: "النظام والمميزات — كاشير POS ومحاسبة ERP",
+    titleEn: "System & Features — Complete POS & ERP",
     descriptionAr:
       "استعرض المميزات والوحدات الكاملة لنظام مستر سمارت: نقاط البيع POS، المحاسبة الختامية، المخازن والموردون، شاشات المطبخ KDS، الرواتب، ZATCA المرحلة الثانية، والباقات.",
     descriptionEn:

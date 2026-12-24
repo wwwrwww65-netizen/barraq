@@ -21,8 +21,8 @@ export async function generateMetadata({
   return buildPageMetadata({
     locale,
     path: "/articles",
-    titleAr: "المقالات والأدلة — إدارة المطاعم ونقاط البيع POS والفوترة الإلكترونية ZATCA",
-    titleEn: "Articles & Guides — Restaurant POS, ERP & ZATCA Phase 2 Insights",
+    titleAr: "المقالات والأدلة — كاشير المطاعم و ZATCA",
+    titleEn: "Articles & Guides — POS, ERP & ZATCA",
     descriptionAr:
       "مقالات وأدلة عملية حول اختيار أفضل برنامج كاشير للمطاعم والكافيهات، الفوترة الإلكترونية ZATCA المرحلة الثانية، شاشات المطبخ KDS، والمحاسبة الختامية.",
     descriptionEn:

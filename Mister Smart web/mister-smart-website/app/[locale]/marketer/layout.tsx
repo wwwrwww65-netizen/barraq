@@ -10,8 +10,8 @@ export async function generateMetadata({
   return buildPageMetadata({
     locale,
     path: "/marketer",
-    titleAr: "برنامج المسوقين والإحالات — اربح عمولات مجزية",
-    titleEn: "Marketer & Affiliate Program — Earn Recurring Commissions",
+    titleAr: "برنامج المسوقين والإحالات — عمولات متكررة",
+    titleEn: "Affiliate Program — Recurring Commissions",
     descriptionAr:
       "انضم إلى برنامج المسوقين المعتمد من MISTER SMART واحصل على رابط إحالة فريد وشرائح عمولات تصاعدية.",
     descriptionEn:

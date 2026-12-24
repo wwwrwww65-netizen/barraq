@@ -32,8 +32,8 @@ export async function generateMetadata({
   return buildPageMetadata({
     locale,
     path: "/install",
-    titleAr: "تثبيت وتحميل نظام مستر سمارت — ابدأ تجربتك المجانية لـ 7 أيام بكامل المميزات",
-    titleEn: "Download & Install MISTER SMART — Start Your 7-Day Full-Featured Free Trial",
+    titleAr: "تحميل وتثبيت النظام — تجربة مجانية 7 أيام",
+    titleEn: "Download & Install — 7-Day Free Trial",
     descriptionAr:
       "حمّل وثبّت نظام مستر سمارت (MISTER SMART POS & ERP) الآن وابدأ تجربتك المجانية لمدة 7 أيام بكامل المميزات والوحدات الـ 16 مفتوحة دون أي قيود.",
     descriptionEn:

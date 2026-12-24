@@ -41,6 +41,21 @@ export function resolveFaviconUrl(seo: SeoConfig): string {
   return raw;
 }
 
+export function resolveTitleTemplate(seo: SeoConfig, locale: "ar" | "en"): string {
+  const isAr = locale === "ar";
+  const siteName = (isAr ? seo.siteNameAr : seo.siteNameEn) || (isAr ? "مستر سمارت" : "MISTER SMART");
+  const raw = (isAr ? seo.titleTemplateAr : seo.titleTemplateEn || "").trim();
+  const isLegacyVerboseTemplate =
+    !raw ||
+    !raw.includes("%s") ||
+    raw === "%s | مستر سمارت — نظام كاشير وERP" ||
+    raw === "%s | MISTER SMART POS & ERP";
+  if (isLegacyVerboseTemplate) {
+    return `%s | ${siteName}`;
+  }
+  return raw;
+}
+
 export function resolveSocialSameAs(seo: SeoConfig): string[] {
   const merged = {
     twitter: seo.socialLinks?.twitter || DEFAULT_SEO_CONFIG.socialLinks.twitter,
@@ -106,9 +121,11 @@ export async function buildPageMetadata({
   const canonicalUrl = `${baseUrl}/${safeLocale}${normalizedPath}`;
 
   const shouldIndex = !noIndex && seo.enabled && seo.allowIndexing;
+  const resolvedTitle: Metadata["title"] =
+    ogType === "article" && title.length >= 56 ? { absolute: title } : title;
 
   return {
-    title,
+    title: resolvedTitle,
     description,
     ...(shouldIndex
       ? {
