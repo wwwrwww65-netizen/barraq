@@ -24,11 +24,13 @@ import {
   Megaphone,
   BarChart3,
   KeyRound,
+  Crown,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { PricingManager } from "@/components/admin/PricingManager";
 import { CommissionTiersManager } from "@/components/admin/CommissionTiersManager";
 import { WithdrawalsManager } from "@/components/admin/WithdrawalsManager";
+import type { SubAffiliateConfig } from "@/lib/commissions-config";
 
 const LicensesManager = dynamic(() => import("@/components/admin/LicensesManager").then((m) => m.LicensesManager));
 const DownloadManager = dynamic(() => import("@/components/admin/DownloadManager").then((m) => m.DownloadManager));
@@ -56,6 +58,7 @@ interface AdminData {
     commissions: number;
     withdrawals: number;
   };
+  subAffiliateConfig?: SubAffiliateConfig;
   leads: Array<{ id: string; fullName: string; contact: string; subject: string; status: string; createdAt: string }>;
   orders: Array<{ id: string; referenceCode: string; status: string; totalAmount: string; currency: string; user: { fullName: string; email: string } }>;
   tickets: Array<{ id: string; referenceCode: string; subject: string; priority: string; status: string; user: { fullName: string } }>;
@@ -65,6 +68,13 @@ interface AdminData {
     city?: string | null;
     user: { fullName: string; email: string; phone?: string | null };
     referralCodes: Array<{ code: string; isActive: boolean }>;
+    referredByMarketerId?: string | null;
+    sponsorName?: string | null;
+    totalTeamCount?: number;
+    activeTeamCount?: number;
+    qualifiedTeamCount?: number;
+    isTeamLeaderUnlocked?: boolean;
+    teamEarningsSar?: number;
   }>;
   auditLogs: Array<{ id: string; action: string; entityType: string; entityId: string; details?: string | null; createdAt: string }>;
 }
@@ -100,12 +110,33 @@ export function AdminDashboardClient({
     loadData();
   }, []);
 
+  const [sponsorError, setSponsorError] = useState("");
+
   async function updateMarketerStatus(id: string, status: "ACTIVE" | "REJECTED" | "SUSPENDED") {
     await fetch("/api/admin/overview", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ entity: "marketer", id, status }),
     });
+    loadData();
+  }
+
+  async function updateMarketerSponsor(id: string, referredByMarketerId: string) {
+    setSponsorError("");
+    const res = await fetch("/api/admin/overview", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entity: "marketer_sponsor",
+        id,
+        referredByMarketerId: referredByMarketerId || null,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      setSponsorError(err?.error || (isAr ? "تعذر تحديث المسوق الداعي." : "Failed to update sponsor."));
+      return;
+    }
     loadData();
   }
 
@@ -432,49 +463,123 @@ export function AdminDashboardClient({
 
           {activeTab === "marketers" && (
             <div className="space-y-6">
-              <AdminCreateMarketerForm locale={locale} onCreated={loadData} />
+              <AdminCreateMarketerForm
+                locale={locale}
+                existingMarketers={(data?.marketers || []).map((m) => ({
+                  id: m.id,
+                  fullName: m.user.fullName,
+                  code: m.referralCodes?.[0]?.code,
+                }))}
+                onCreated={loadData}
+              />
 
               <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0B1026] p-6 space-y-4">
-                <h2 className="text-lg font-bold text-slate-950 dark:text-white">
-                  {isAr ? "إدارة المسوقين وطلبات الانضمام" : "Marketers & Applications"}
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-slate-950 dark:text-white">
+                    {isAr ? "إدارة المسوقين وفرقهم وطلبات الانضمام" : "Marketers, Teams & Applications"}
+                  </h2>
+                  {data?.subAffiliateConfig && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-900 dark:text-amber-300 px-3 py-1 text-xs font-bold">
+                      <Crown className="h-3.5 w-3.5" />
+                      {isAr
+                        ? `عمولة الفريق: ${data.subAffiliateConfig.enabled ? `${data.subAffiliateConfig.commissionRate}% عند ${data.subAffiliateConfig.minActiveMarketers}+ مسوقين` : "موقفة"}`
+                        : `Team Override: ${data.subAffiliateConfig.enabled ? `${data.subAffiliateConfig.commissionRate}% at ${data.subAffiliateConfig.minActiveMarketers}+ marketers` : "Disabled"}`}
+                    </span>
+                  )}
+                </div>
+
+                {sponsorError && (
+                  <p className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-500/30 px-4 py-2.5 text-xs font-bold text-red-700 dark:text-red-300">
+                    {sponsorError}
+                  </p>
+                )}
+
                 {!data?.marketers.length ? (
                   <p className="text-sm text-slate-600 dark:text-slate-300">
                     {isAr ? "لا توجد طلبات مسوقين حالياً." : "No marketer applications yet."}
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {data.marketers.map((m) => (
-                      <div
-                        key={m.id}
-                        className="rounded-xl border border-slate-200 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-4"
-                      >
-                        <div>
-                          <p className="font-bold text-slate-900 dark:text-white">{m.user.fullName}</p>
-                          <p className="text-xs text-slate-600 dark:text-slate-300">
-                            {m.user.email} {m.user.phone ? `• ${m.user.phone}` : ""} • {m.status}
-                          </p>
+                    {data.marketers.map((m) => {
+                      const minReq = data.subAffiliateConfig?.minActiveMarketers ?? 5;
+                      const qualTeam = m.qualifiedTeamCount ?? 0;
+                      const primaryCode = m.referralCodes?.[0]?.code;
+                      return (
+                        <div
+                          key={m.id}
+                          className="rounded-xl border border-slate-200 dark:border-white/10 p-4 flex flex-wrap items-center justify-between gap-4"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-bold text-slate-900 dark:text-white">{m.user.fullName}</p>
+                              {primaryCode && (
+                                <span className="rounded-md bg-slate-100 dark:bg-white/10 px-2 py-0.5 text-[11px] font-mono font-bold text-purple-700 dark:text-cyan-300">
+                                  {primaryCode}
+                                </span>
+                              )}
+                              {m.isTeamLeaderUnlocked ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 px-2.5 py-0.5 text-[11px] font-extrabold">
+                                  <Crown className="h-3 w-3" />
+                                  {isAr ? `قائد فريق (${qualTeam}/${minReq})` : `Team Leader (${qualTeam}/${minReq})`}
+                                </span>
+                              ) : (m.totalTeamCount ?? 0) > 0 ? (
+                                <span className="rounded-full bg-purple-100 dark:bg-purple-500/15 text-purple-800 dark:text-purple-200 px-2.5 py-0.5 text-[11px] font-bold">
+                                  {isAr ? `فريقه: ${qualTeam}/${minReq}` : `Team: ${qualTeam}/${minReq}`}
+                                </span>
+                              ) : null}
+                              {(m.teamEarningsSar ?? 0) > 0 && (
+                                <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-bold">
+                                  {isAr ? `أرباح الفريق: ${m.teamEarningsSar} ر.س` : `Team Bonus: ${m.teamEarningsSar} SAR`}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              {m.user.email} {m.user.phone ? `• ${m.user.phone}` : ""} • {m.status}
+                              {m.sponsorName && (
+                                <span className="ms-2 font-semibold text-purple-700 dark:text-cyan-400">
+                                  • {isAr ? `دعاه: ${m.sponsorName}` : `Sponsor: ${m.sponsorName}`}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label={isAr ? "المسوق الداعي" : "Sponsor marketer"}
+                              value={m.referredByMarketerId || ""}
+                              onChange={(e) => updateMarketerSponsor(m.id, e.target.value)}
+                              className="rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-semibold"
+                            >
+                              <option value="">{isAr ? "الداعي: مستقل (بدون)" : "Sponsor: None"}</option>
+                              {data.marketers
+                                .filter((other) => other.id !== m.id)
+                                .map((other) => (
+                                  <option key={other.id} value={other.id}>
+                                    {isAr ? `دعاه: ${other.user.fullName}` : `Sponsor: ${other.user.fullName}`}
+                                  </option>
+                                ))}
+                            </select>
+
+                            <button
+                              type="button"
+                              onClick={() => updateMarketerStatus(m.id, "ACTIVE")}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {isAr ? "تفعيل" : "Approve"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateMarketerStatus(m.id, "REJECTED")}
+                              className="inline-flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-semibold"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              {isAr ? "رفض" : "Reject"}
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => updateMarketerStatus(m.id, "ACTIVE")}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {isAr ? "تفعيل" : "Approve"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateMarketerStatus(m.id, "REJECTED")}
-                            className="inline-flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-semibold"
-                          >
-                            <XCircle className="h-3.5 w-3.5" />
-                            {isAr ? "رفض" : "Reject"}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

@@ -10,6 +10,7 @@ import {
   CloudOff,
   Copy,
   CreditCard,
+  Crown,
   Edit3,
   HardDrive,
   History,
@@ -38,12 +39,28 @@ import type {
 
 type SubTab = "restaurants" | "requests" | "events";
 
+interface LicenseMarketerMeta {
+  code: string;
+  fullName: string;
+  status: string;
+  sponsorName: string | null;
+  sponsorStatus: string | null;
+  sponsorQualifiedCount: number;
+  sponsorMinRequired: number;
+  sponsorEligible: boolean;
+  sponsorRate: number;
+  sponsorRenewalRate: number;
+  sponsorApplyOnRenewals: boolean;
+  sponsorCalculationBase: "SALE_AMOUNT" | "SUB_COMMISSION";
+}
+
 interface LicensesApiResponse {
   configured: boolean;
   serverTime: number;
   licenses: CloudLicense[];
   requests: CloudActivationRequest[];
   events: CloudSubscriptionEvent[];
+  marketersByCode?: Record<string, LicenseMarketerMeta>;
   error?: string;
 }
 
@@ -201,6 +218,16 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
   const licenses = data?.licenses || [];
   const requests = data?.requests || [];
   const events = data?.events || [];
+  const marketersByCode = useMemo(() => data?.marketersByCode || {}, [data?.marketersByCode]);
+
+  const lookupMarketer = useCallback(
+    (code?: string | null): LicenseMarketerMeta | null => {
+      const key = (code || "").trim().toUpperCase();
+      if (!key) return null;
+      return marketersByCode[key] || null;
+    },
+    [marketersByCode]
+  );
 
   const restaurantNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -248,6 +275,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
       if (statusFilter === "lifetime-local" && lic.licenseType !== "lifetime-local") return false;
       if (statusFilter === "referred" && !lic.referralCode) return false;
       if (!q) return true;
+      const mk = lookupMarketer(lic.referralCode);
       const hay = [
         lic.restaurantName,
         lic.hubDeviceId,
@@ -255,6 +283,8 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
         lic.ownerPhone,
         lic.ownerEmail,
         lic.referralCode,
+        mk?.fullName,
+        mk?.sponsorName,
         lic.adminUsername,
         lic.notes,
       ]
@@ -262,7 +292,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [licenses, search, statusFilter]);
+  }, [licenses, search, statusFilter, lookupMarketer]);
 
   function copyText(id: string, value: string) {
     if (!value) return;
@@ -922,8 +952,8 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
                   isAr
-                    ? "ابحث باسم المطعم، Device ID، الجوال، الإيميل، أو كود المسوق..."
-                    : "Search restaurant, Device ID, phone, email, or referral code..."
+                    ? "ابحث باسم المطعم، Device ID، الجوال، الإيميل، اسم/كود المسوق أو قائد الفريق..."
+                    : "Search restaurant, Device ID, phone, email, marketer or team leader..."
                 }
                 className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-[#0B1026] ps-10 pe-4 py-2.5 text-sm text-slate-900 dark:text-white"
               />
@@ -988,11 +1018,36 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                               <Wifi className="h-3 w-3" /> LAN
                             </span>
                           )}
-                          {lic.referralCode && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-bold">
-                              <Tag className="h-3 w-3" /> {isAr ? "مسوق:" : "Ref:"} {lic.referralCode}
-                            </span>
-                          )}
+                          {lic.referralCode && (() => {
+                            const mk = lookupMarketer(lic.referralCode);
+                            return (
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-bold">
+                                  <Tag className="h-3 w-3" />
+                                  {isAr ? "مسوق:" : "Ref:"}{" "}
+                                  {mk ? `${mk.fullName} (${lic.referralCode})` : lic.referralCode}
+                                </span>
+                                {mk?.sponsorName && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                      mk.sponsorEligible
+                                        ? "bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300"
+                                        : "bg-purple-100 dark:bg-purple-500/15 text-purple-800 dark:text-purple-200"
+                                    }`}
+                                  >
+                                    <Crown className="h-3 w-3" />
+                                    {mk.sponsorEligible
+                                      ? isAr
+                                        ? `قائد الفريق: ${mk.sponsorName} (+${mk.sponsorRate}%)`
+                                        : `Team Leader: ${mk.sponsorName} (+${mk.sponsorRate}%)`
+                                      : isAr
+                                        ? `فريق: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired})`
+                                        : `Team: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired})`}
+                                  </span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
@@ -1320,11 +1375,35 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                               : `+${req.requestedDevicesCount} Extra Devices`
                             : req.requestedPlan || req.actionType || req.type}
                         </span>
-                        {req.referralCode && (
-                          <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 text-[11px] font-bold">
-                            Ref: {req.referralCode}
-                          </span>
-                        )}
+                        {req.referralCode && (() => {
+                          const mk = lookupMarketer(req.referralCode);
+                          return (
+                            <>
+                              <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 text-[11px] font-bold">
+                                {isAr ? "مسوق:" : "Ref:"}{" "}
+                                {mk ? `${mk.fullName} (${req.referralCode})` : req.referralCode}
+                              </span>
+                              {mk?.sponsorName && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                    mk.sponsorEligible
+                                      ? "bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300"
+                                      : "bg-purple-100 dark:bg-purple-500/15 text-purple-800 dark:text-purple-200"
+                                  }`}
+                                >
+                                  <Crown className="h-3 w-3" />
+                                  {mk.sponsorEligible
+                                    ? isAr
+                                      ? `قائد الفريق: ${mk.sponsorName} (+${mk.sponsorRate}%)`
+                                      : `Leader: ${mk.sponsorName} (+${mk.sponsorRate}%)`
+                                    : isAr
+                                      ? `فريق: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired})`
+                                      : `Team: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired})`}
+                                </span>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap gap-x-3 gap-y-1">
                         <span className="font-mono" dir="ltr">
@@ -1442,11 +1521,49 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                           {ev.amount} {ev.currency}
                         </td>
                         <td className="py-3">
-                          {ev.referralCode ? (
-                            <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 font-bold">
-                              {ev.referralCode}
-                            </span>
-                          ) : (
+                          {ev.referralCode ? (() => {
+                            const mk = lookupMarketer(ev.referralCode);
+                            const isRen = ev.eventType === "subscription.renewed";
+                            const appliedTeamRate = mk
+                              ? isRen
+                                ? mk.sponsorRenewalRate
+                                : mk.sponsorRate
+                              : 0;
+                            const teamBonusActive = Boolean(
+                              mk?.sponsorEligible && (!isRen || mk.sponsorApplyOnRenewals)
+                            );
+                            const estTeamSar =
+                              teamBonusActive && mk?.sponsorCalculationBase === "SALE_AMOUNT" && ev.amount > 0
+                                ? Number(((ev.amount * appliedTeamRate) / 100).toFixed(2))
+                                : null;
+                            return (
+                              <div className="space-y-1">
+                                <span className="inline-block rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 font-bold">
+                                  {mk ? `${mk.fullName} (${ev.referralCode})` : ev.referralCode}
+                                </span>
+                                {mk?.sponsorName && (
+                                  <div className="flex items-center gap-1 text-[10px]">
+                                    <span
+                                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-bold ${
+                                        teamBonusActive
+                                          ? "bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300"
+                                          : "bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300"
+                                      }`}
+                                    >
+                                      <Crown className="h-2.5 w-2.5" />
+                                      {teamBonusActive
+                                        ? isAr
+                                          ? `قائد الفريق: ${mk.sponsorName} (+${appliedTeamRate}%${estTeamSar ? ` ≈ ${estTeamSar} ${ev.currency}` : ""})`
+                                          : `Leader: ${mk.sponsorName} (+${appliedTeamRate}%${estTeamSar ? ` ≈ ${estTeamSar} ${ev.currency}` : ""})`
+                                        : isAr
+                                          ? `فريق: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired})`
+                                          : `Team: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired})`}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })() : (
                             <span className="text-slate-400">—</span>
                           )}
                         </td>
@@ -1703,10 +1820,48 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
               </div>
             )}
 
+            {(() => {
+              const mk = lookupMarketer(subForm.referralCode);
+              const amtNum = Number(subForm.amount || 0);
+              const isRen = subForm.action === "renew";
+              if (!mk) return null;
+              const appliedTeamRate = isRen ? mk.sponsorRenewalRate : mk.sponsorRate;
+              const teamBonusApplies = Boolean(
+                subForm.action !== "refund" &&
+                  mk.sponsorEligible &&
+                  (!isRen || mk.sponsorApplyOnRenewals)
+              );
+              const estTeamBonus =
+                teamBonusApplies && mk.sponsorCalculationBase === "SALE_AMOUNT" && amtNum > 0
+                  ? Number(((amtNum * appliedTeamRate) / 100).toFixed(2))
+                  : null;
+              return (
+                <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-500/25 px-4 py-2.5 text-xs space-y-1">
+                  <p className="font-bold text-emerald-900 dark:text-emerald-300">
+                    {isAr
+                      ? `المسوق المباشر: ${mk.fullName} (${mk.code})`
+                      : `Direct Marketer: ${mk.fullName} (${mk.code})`}
+                  </p>
+                  {mk.sponsorName && (
+                    <p className="text-amber-900 dark:text-amber-300 font-semibold flex items-center gap-1.5 flex-wrap">
+                      <Crown className="h-3.5 w-3.5 shrink-0" />
+                      {teamBonusApplies
+                        ? isAr
+                          ? `قائد الفريق: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired}) — سيُحتسب له تلقائياً +${appliedTeamRate}%${estTeamBonus ? ` (${estTeamBonus} ${subForm.currency})` : ""}`
+                          : `Team Leader: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired}) — auto bonus +${appliedTeamRate}%${estTeamBonus ? ` (${estTeamBonus} ${subForm.currency})` : ""}`
+                        : isAr
+                          ? `يتبع لفريق: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired} — بدون عمولة فريق حالياً)`
+                          : `Team Sponsor: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired} — no team bonus active)`}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="rounded-xl bg-purple-50/70 dark:bg-cyan-500/10 border border-purple-200 dark:border-cyan-500/20 px-4 py-2.5 text-xs text-purple-950 dark:text-cyan-200">
               {isAr
-                ? "سيتم توقيع الترخيص فوراً (Ed25519) وتحديث برنامج الكاشير خلال ثانيتين عبر SSE، واحتساب عمولة المسوق (التفعيل أو التجديد) تلقائياً."
-                : "License will be Ed25519-signed immediately, pushed live via SSE, and marketer commission auto-calculated."}
+                ? "سيتم توقيع الترخيص فوراً (Ed25519) وتحديث برنامج الكاشير خلال ثانيتين عبر SSE، واحتساب عمولة المسوق المباشر وعمولة قائد الفريق (إن كان مؤهلاً) تلقائياً."
+                : "License will be Ed25519-signed immediately, pushed live via SSE, and both direct marketer & eligible team-leader commissions auto-calculated."}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -2084,6 +2239,37 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                 />
               </div>
             </div>
+
+            {(() => {
+              const mk = lookupMarketer(approveForm.referralCode);
+              if (!mk) return null;
+              const amtNum = Number(approveForm.amount || 0);
+              const estTeamBonus =
+                mk.sponsorEligible && mk.sponsorCalculationBase === "SALE_AMOUNT" && amtNum > 0
+                  ? Number(((amtNum * mk.sponsorRate) / 100).toFixed(2))
+                  : null;
+              return (
+                <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-500/25 px-4 py-2.5 text-xs space-y-1">
+                  <p className="font-bold text-emerald-900 dark:text-emerald-300">
+                    {isAr
+                      ? `المسوق المباشر: ${mk.fullName} (${mk.code})`
+                      : `Direct Marketer: ${mk.fullName} (${mk.code})`}
+                  </p>
+                  {mk.sponsorName && (
+                    <p className="text-amber-900 dark:text-amber-300 font-semibold flex items-center gap-1.5 flex-wrap">
+                      <Crown className="h-3.5 w-3.5 shrink-0" />
+                      {mk.sponsorEligible
+                        ? isAr
+                          ? `قائد الفريق: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired}) — عمولة فريق تلقائية +${mk.sponsorRate}%${estTeamBonus ? ` (${estTeamBonus} ${approveForm.currency})` : ""}`
+                          : `Team Leader: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired}) — auto team bonus +${mk.sponsorRate}%${estTeamBonus ? ` (${estTeamBonus} ${approveForm.currency})` : ""}`
+                        : isAr
+                          ? `يتبع لفريق: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired})`
+                          : `Team Sponsor: ${mk.sponsorName} (${mk.sponsorQualifiedCount}/${mk.sponsorMinRequired})`}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="flex justify-end gap-2 pt-2">
               <button

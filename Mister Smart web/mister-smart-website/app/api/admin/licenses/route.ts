@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
+import { getSubAffiliateRenewalRate } from "@/lib/commissions-config";
+import { getMarketerTiersConfig } from "@/lib/sub-affiliate";
 import {
   CloudApiError,
   createCloudPairingCode,
@@ -62,10 +64,95 @@ export async function GET() {
   }
 
   try {
-    const [overview, eventsRes] = await Promise.all([
+    const [overview, eventsRes, tiersConfig, allMarketers] = await Promise.all([
       getCloudAdminOverview(),
       getCloudSubscriptionEvents().catch(() => ({ ok: false, events: [] })),
+      getMarketerTiersConfig(),
+      prisma.marketerProfile
+        .findMany({
+          include: {
+            user: { select: { fullName: true } },
+            referralCodes: { select: { code: true, isActive: true } },
+            _count: {
+              select: {
+                conversions: { where: { status: "CONFIRMED" } },
+              },
+            },
+          },
+        })
+        .catch(() => []),
     ]);
+
+    const subCfg = tiersConfig.subAffiliate;
+    const sponsorQualifiedCounts = new Map<string, number>();
+    const marketerById = new Map<
+      string,
+      { id: string; fullName: string; status: string; referredByMarketerId: string | null }
+    >();
+
+    for (const m of allMarketers) {
+      marketerById.set(m.id, {
+        id: m.id,
+        fullName: m.user.fullName,
+        status: m.status,
+        referredByMarketerId: m.referredByMarketerId,
+      });
+      if (m.referredByMarketerId && m.status === "ACTIVE") {
+        const qualified = !subCfg.requireSubConversion || m._count.conversions > 0;
+        if (qualified) {
+          sponsorQualifiedCounts.set(
+            m.referredByMarketerId,
+            (sponsorQualifiedCounts.get(m.referredByMarketerId) || 0) + 1
+          );
+        }
+      }
+    }
+
+    const marketersByCode: Record<
+      string,
+      {
+        code: string;
+        fullName: string;
+        status: string;
+        sponsorName: string | null;
+        sponsorStatus: string | null;
+        sponsorQualifiedCount: number;
+        sponsorMinRequired: number;
+        sponsorEligible: boolean;
+        sponsorRate: number;
+        sponsorRenewalRate: number;
+        sponsorApplyOnRenewals: boolean;
+        sponsorCalculationBase: "SALE_AMOUNT" | "SUB_COMMISSION";
+      }
+    > = {};
+
+    for (const m of allMarketers) {
+      const sponsor = m.referredByMarketerId ? marketerById.get(m.referredByMarketerId) || null : null;
+      const sponsorQualifiedCount = sponsor ? sponsorQualifiedCounts.get(sponsor.id) || 0 : 0;
+      const sponsorEligible = Boolean(
+        subCfg.enabled &&
+          sponsor &&
+          sponsor.status === "ACTIVE" &&
+          sponsorQualifiedCount >= subCfg.minActiveMarketers
+      );
+
+      for (const rc of m.referralCodes) {
+        marketersByCode[rc.code.toUpperCase()] = {
+          code: rc.code,
+          fullName: m.user.fullName,
+          status: m.status,
+          sponsorName: sponsor?.fullName || null,
+          sponsorStatus: sponsor?.status || null,
+          sponsorQualifiedCount,
+          sponsorMinRequired: subCfg.minActiveMarketers,
+          sponsorEligible,
+          sponsorRate: subCfg.commissionRate,
+          sponsorRenewalRate: getSubAffiliateRenewalRate(subCfg),
+          sponsorApplyOnRenewals: subCfg.applyOnRenewals,
+          sponsorCalculationBase: subCfg.calculationBase,
+        };
+      }
+    }
 
     return NextResponse.json({
       configured: true,
@@ -73,6 +160,7 @@ export async function GET() {
       licenses: overview.licenses || [],
       requests: overview.requests || [],
       events: eventsRes.events || [],
+      marketersByCode,
     });
   } catch (err) {
     const status = err instanceof CloudApiError ? err.status : 502;

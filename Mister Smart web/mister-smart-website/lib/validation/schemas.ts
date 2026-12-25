@@ -43,6 +43,7 @@ export const marketerApplySchema = z.object({
   city: z.string().max(100).optional(),
   country: z.string().max(100).optional(),
   preferredContact: z.string().max(100).optional(),
+  sponsorCode: z.string().trim().max(32).optional().or(z.literal("")),
   termsAccepted: z.literal(true),
 });
 

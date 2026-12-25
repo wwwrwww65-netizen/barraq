@@ -5,6 +5,7 @@ import {
   DEFAULT_MARKETER_LANDING_CONFIG,
   type MarketerLandingConfig,
 } from "@/lib/marketer-landing-config";
+import { getMarketerTiersConfig } from "@/lib/sub-affiliate";
 import { MarketerPortalClient } from "@/components/marketer/MarketerPortalClient";
 import { BreadcrumbSchema } from "@/components/seo/BreadcrumbSchema";
 
@@ -30,7 +31,10 @@ export default async function MarketerPage({
   const { locale } = await params;
   if (!isValidLocale(locale)) notFound();
   const isAr = locale === "ar";
-  const initialLandingConfig = await getMarketerLandingConfig();
+  const [initialLandingConfig, tiersConfig] = await Promise.all([
+    getMarketerLandingConfig(),
+    getMarketerTiersConfig(),
+  ]);
 
   return (
     <>
@@ -40,7 +44,11 @@ export default async function MarketerPage({
           { name: isAr ? "برنامج المسوقين" : "Marketer Program", path: "/marketer" },
         ]}
       />
-      <MarketerPortalClient locale={locale} initialLandingConfig={initialLandingConfig} />
+      <MarketerPortalClient
+        locale={locale}
+        initialLandingConfig={initialLandingConfig}
+        initialSubAffiliateConfig={tiersConfig.subAffiliate}
+      />
     </>
   );
 }

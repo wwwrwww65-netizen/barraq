@@ -2,7 +2,12 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
-import { DEFAULT_TIERS_CONFIG, getTierRenewalValue, type MarketerTiersConfig } from "@/lib/commissions-config";
+import { getTierRenewalValue } from "@/lib/commissions-config";
+import {
+  computeSubAffiliateCommission,
+  countQualifiedSubMarketers,
+  getMarketerTiersConfig,
+} from "@/lib/sub-affiliate";
 
 const webhookSchema = z.object({
   event_id: z.string().min(4).max(120),
@@ -28,16 +33,6 @@ function verifySignature(rawBody: string, signatureHeader: string | null, secret
   const a = Buffer.from(cleanSig);
   const b = Buffer.from(expected);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-async function getTiersConfig(): Promise<MarketerTiersConfig> {
-  try {
-    const row = await prisma.setting.findUnique({ where: { key: "marketer_tiers_config" } });
-    if (row) return { ...DEFAULT_TIERS_CONFIG, ...JSON.parse(row.value) };
-  } catch {
-    // fallback
-  }
-  return DEFAULT_TIERS_CONFIG;
 }
 
 export async function POST(req: NextRequest) {
@@ -110,18 +105,36 @@ export async function POST(req: NextRequest) {
       const rawCode = payload.referral_code.trim();
       let refCode = await prisma.referralCode.findUnique({
         where: { code: rawCode },
-        include: { marketer: true },
+        include: {
+          marketer: {
+            include: {
+              user: { select: { fullName: true } },
+            },
+          },
+        },
       });
       if (!refCode && rawCode !== rawCode.toUpperCase()) {
         refCode = await prisma.referralCode.findUnique({
           where: { code: rawCode.toUpperCase() },
-          include: { marketer: true },
+          include: {
+            marketer: {
+              include: {
+                user: { select: { fullName: true } },
+              },
+            },
+          },
         });
       }
       if (!refCode && rawCode !== rawCode.toLowerCase()) {
         refCode = await prisma.referralCode.findUnique({
           where: { code: rawCode.toLowerCase() },
-          include: { marketer: true },
+          include: {
+            marketer: {
+              include: {
+                user: { select: { fullName: true } },
+              },
+            },
+          },
         });
       }
 
@@ -133,7 +146,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, skipped: "Marketer or referral code is not active" });
       }
 
-      const tiersConfig = await getTiersConfig();
+      const tiersConfig = await getMarketerTiersConfig();
       const confirmedCount = await prisma.conversion.count({
         where: { marketerId: refCode.marketerId, status: "CONFIRMED" },
       });
@@ -175,8 +188,10 @@ export async function POST(req: NextRequest) {
         data: {
           marketerId: refCode.marketerId,
           conversionId: conversion.id,
+          commissionType: "DIRECT",
           ruleSnapshotJson: JSON.stringify({
             ...matchedTier,
+            commissionType: "DIRECT",
             appliedRate,
             isRenewal,
             eventType: payload.event_type,
@@ -200,6 +215,75 @@ export async function POST(req: NextRequest) {
         },
       });
 
+      // Tier-2 Sub-Affiliate Team Leader Commission (separate bonus from company; sub-marketer keeps 100%)
+      let subAffiliateCommissionId: string | null = null;
+      let subAffiliateCommissionAmount = 0;
+      const sponsorId = refCode.marketer.referredByMarketerId;
+      const subCfg = tiersConfig.subAffiliate;
+
+      if (sponsorId && sponsorId !== refCode.marketerId && subCfg.enabled) {
+        const sponsor = await prisma.marketerProfile.findUnique({
+          where: { id: sponsorId },
+          include: { user: { select: { fullName: true } } },
+        });
+
+        if (sponsor && sponsor.status === "ACTIVE") {
+          const teamCounts = await countQualifiedSubMarketers(sponsor.id, subCfg.requireSubConversion);
+          const subCalc = computeSubAffiliateCommission({
+            config: subCfg,
+            qualifiedTeamCount: teamCounts.qualifiedCount,
+            isRenewal,
+            saleAmount: payload.amount,
+            subMarketerCommissionAmount: commissionAmount,
+          });
+
+          if (subCalc.eligible && subCalc.commissionAmount > 0) {
+            const subMarketerName = refCode.marketer.user?.fullName || refCode.code;
+            const baseLabelAr =
+              subCfg.calculationBase === "SUB_COMMISSION" ? "من عمولة المسوق" : "من قيمة الاشتراك";
+            const subCommission = await prisma.commission.create({
+              data: {
+                marketerId: sponsor.id,
+                conversionId: conversion.id,
+                commissionType: "SUB_AFFILIATE",
+                ruleSnapshotJson: JSON.stringify({
+                  commissionType: "SUB_AFFILIATE",
+                  appliedRate: subCalc.appliedRate,
+                  calculationBase: subCfg.calculationBase,
+                  baseAmount: subCalc.baseAmount,
+                  isRenewal,
+                  eventType: payload.event_type,
+                  sourceMarketerId: refCode.marketerId,
+                  sourceMarketerName: subMarketerName,
+                  sourceReferralCode: refCode.code,
+                  qualifiedTeamSize: teamCounts.qualifiedCount,
+                  minActiveMarketers: subCfg.minActiveMarketers,
+                  planName: payload.plan_name || null,
+                  restaurantName: payload.restaurant_name || null,
+                  invoiceId: payload.invoice_id || null,
+                }),
+                amount: subCalc.commissionAmount,
+                currency: payload.currency,
+                status: "APPROVED",
+                statusReason: `عمولة فريق (${subCalc.appliedRate}% ${baseLabelAr} — ${isRenewal ? "تجديد" : "تفعيل"}) عبر المسوق: ${subMarketerName}`,
+              },
+            });
+
+            subAffiliateCommissionId = subCommission.id;
+            subAffiliateCommissionAmount = subCalc.commissionAmount;
+
+            await prisma.auditLog.create({
+              data: {
+                action: "WEBHOOK_SUB_AFFILIATE_COMMISSION_CREATED",
+                entityType: "Commission",
+                entityId: subCommission.id,
+                details: `Sponsor ${sponsor.user.fullName} (${teamCounts.qualifiedCount}/${subCfg.minActiveMarketers}) | Sub ${subMarketerName} (${refCode.code}) | Rate ${subCalc.appliedRate}% (${subCfg.calculationBase}) | ${subCalc.commissionAmount} ${payload.currency}`,
+              },
+            });
+          }
+        }
+      }
+
       await prisma.integrationEvent.update({
         where: { idempotencyKey: payload.event_id },
         data: { status: "PROCESSED" },
@@ -212,6 +296,8 @@ export async function POST(req: NextRequest) {
         conversionId: conversion.id,
         commissionId: commission.id,
         commissionAmount,
+        subAffiliateCommissionId,
+        subAffiliateCommissionAmount,
         currency: payload.currency,
         tier: matchedTier.id,
       });

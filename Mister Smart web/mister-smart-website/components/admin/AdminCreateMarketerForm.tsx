@@ -13,9 +13,11 @@ interface CreatedMarketerResult {
 
 export function AdminCreateMarketerForm({
   locale,
+  existingMarketers = [],
   onCreated,
 }: {
   locale: "ar" | "en";
+  existingMarketers?: Array<{ id: string; fullName: string; code?: string }>;
   onCreated: () => void;
 }) {
   const isAr = locale === "ar";
@@ -26,6 +28,7 @@ export function AdminCreateMarketerForm({
     phone: "",
     city: "",
     referralCode: "",
+    referredByMarketerId: "",
     activateImmediately: true,
   });
   const [showPassword, setShowPassword] = useState(false);
@@ -67,6 +70,7 @@ export function AdminCreateMarketerForm({
         phone: "",
         city: "",
         referralCode: "",
+        referredByMarketerId: "",
         activateImmediately: true,
       });
       setStatus("idle");
@@ -198,6 +202,26 @@ export function AdminCreateMarketerForm({
               className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm font-mono uppercase text-slate-950 dark:text-white"
             />
           </div>
+
+          {existingMarketers.length > 0 && (
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
+                {isAr ? "المسوق الداعي / قائد الفريق (اختياري)" : "Sponsoring Marketer / Team Leader (optional)"}
+              </label>
+              <select
+                value={form.referredByMarketerId}
+                onChange={(e) => setForm({ ...form, referredByMarketerId: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-3.5 py-2.5 text-sm font-medium"
+              >
+                <option value="">{isAr ? "بدون مسوق داعي (مسوق مستقل)" : "No Sponsor (Independent Marketer)"}</option>
+                {existingMarketers.map((em) => (
+                  <option key={em.id} value={em.id}>
+                    {em.fullName} {em.code ? `(${em.code})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-1">

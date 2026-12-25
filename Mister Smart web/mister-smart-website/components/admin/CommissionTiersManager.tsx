@@ -1,8 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Award, Percent, Save, CheckCircle2 } from "lucide-react";
-import { getTierRenewalValue, type MarketerTiersConfig, type MarketerTier } from "@/lib/commissions-config";
+import { Award, Percent, Save, CheckCircle2, Crown } from "lucide-react";
+import {
+  DEFAULT_SUB_AFFILIATE_CONFIG,
+  getSubAffiliateRenewalRate,
+  getTierRenewalValue,
+  type MarketerTiersConfig,
+  type MarketerTier,
+  type SubAffiliateCalculationBase,
+  type SubAffiliateConfig,
+} from "@/lib/commissions-config";
 
 export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
   const isAr = locale === "ar";
@@ -33,12 +41,25 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
   }
 
   const activeTier = config.tiers.find((t) => t.id === activeTierId) || config.tiers[0];
+  const subCfg: SubAffiliateConfig = config.subAffiliate || DEFAULT_SUB_AFFILIATE_CONFIG;
 
   function updateTier(id: string, patch: Partial<MarketerTier>) {
     if (!config) return;
     setConfig({
       ...config,
       tiers: config.tiers.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    });
+    setStatus("idle");
+  }
+
+  function updateSubAffiliate(patch: Partial<SubAffiliateConfig>) {
+    if (!config) return;
+    setConfig({
+      ...config,
+      subAffiliate: {
+        ...subCfg,
+        ...patch,
+      },
     });
     setStatus("idle");
   }
@@ -54,6 +75,10 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
         body: JSON.stringify(config),
       });
       if (!res.ok) throw new Error();
+      const savedData = await res.json().catch(() => null);
+      if (savedData?.config) {
+        setConfig(savedData.config);
+      }
       setStatus("saved");
     } catch {
       setStatus("error");
@@ -71,7 +96,7 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
           </h2>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
               {isAr ? "سياسة الإسناد" : "Attribution Policy"}
@@ -113,6 +138,165 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
             />
           </div>
         </div>
+      </div>
+
+      {/* Tier-2 Sub-Affiliate Team Leader Commission Settings */}
+      <div className="rounded-2xl border border-amber-300/70 dark:border-amber-400/30 bg-white dark:bg-[#0B1026] p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="h-9 w-9 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <Crown className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-950 dark:text-white">
+                {isAr
+                  ? "نظام فريق المسوقين والعمولة الفرعية (المستوى الثاني — Tier-2)"
+                  : "Marketer Team & Sub-Affiliate Override (Tier-2)"}
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {isAr
+                  ? "احتساب عمولة إضافية تلقائياً للمسوق القائد عند إضافته عدداً محدداً من المسوقين، دون خصم أي مبلغ من المسوق الفرعي."
+                  : "Automatically award a separate team override bonus when a marketer recruits the minimum threshold of active marketers."}
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 rounded-xl border border-amber-300/70 dark:border-amber-400/30 bg-amber-50/70 dark:bg-amber-500/10 px-3.5 py-2 text-xs font-extrabold text-amber-900 dark:text-amber-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={subCfg.enabled}
+              onChange={(e) => updateSubAffiliate({ enabled: e.target.checked })}
+              className="h-4 w-4 accent-amber-600"
+            />
+            <span>{isAr ? "تفعيل عمولة فريق المسوقين" : "Enable Sub-Affiliate Program"}</span>
+          </label>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "الحد الأدنى لعدد المسوقين لتفعيل العمولة" : "Min Active Marketers to Unlock"}
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={500}
+              value={subCfg.minActiveMarketers}
+              onChange={(e) => updateSubAffiliate({ minActiveMarketers: Math.max(1, Number(e.target.value)) })}
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm font-bold text-slate-950 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "نسبة عمولة التفعيل لقائد الفريق (%)" : "Team Leader Activation Rate (%)"}
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              step="0.5"
+              value={subCfg.commissionRate}
+              onChange={(e) => {
+                const nextRate = Number(e.target.value);
+                const curRen = getSubAffiliateRenewalRate(subCfg);
+                const keepEqual = subCfg.renewalRate === undefined || curRen === subCfg.commissionRate;
+                updateSubAffiliate(
+                  keepEqual ? { commissionRate: nextRate, renewalRate: nextRate } : { commissionRate: nextRate }
+                );
+              }}
+              className="w-full rounded-xl border border-amber-300 dark:border-amber-400/40 bg-transparent px-3.5 py-2.5 text-sm font-bold text-slate-950 dark:text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "أساس احتساب العمولة" : "Commission Calculation Base"}
+            </label>
+            <select
+              value={subCfg.calculationBase}
+              onChange={(e) =>
+                updateSubAffiliate({ calculationBase: e.target.value as SubAffiliateCalculationBase })
+              }
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-3.5 py-2.5 text-sm font-medium"
+            >
+              <option value="SALE_AMOUNT">
+                {isAr ? "نسبة من قيمة الاشتراك المباع (الموصى به)" : "% of Subscription Sale Amount (Recommended)"}
+              </option>
+              <option value="SUB_COMMISSION">
+                {isAr ? "نسبة من عمولة المسوق الفرعي" : "% of Sub-Marketer Commission"}
+              </option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "شرط احتساب المسوق الفرعي ضمن العدد" : "Sub-Marketer Qualification Rule"}
+            </label>
+            <select
+              value={subCfg.requireSubConversion ? "WITH_SALE" : "ACTIVE_ONLY"}
+              onChange={(e) => updateSubAffiliate({ requireSubConversion: e.target.value === "WITH_SALE" })}
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-3.5 py-2.5 text-sm font-medium"
+            >
+              <option value="ACTIVE_ONLY">
+                {isAr ? "بمجرد اعتماده وتفعيله من الإدارة (ACTIVE)" : "Upon Admin Approval (ACTIVE)"}
+              </option>
+              <option value="WITH_SALE">
+                {isAr ? "نشط + أنجز مبيعة واحدة مؤكدة على الأقل" : "ACTIVE + At Least 1 Confirmed Sale"}
+              </option>
+            </select>
+          </div>
+
+          <div className="flex flex-col justify-center">
+            <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer pt-4">
+              <input
+                type="checkbox"
+                checked={subCfg.applyOnRenewals}
+                onChange={(e) => updateSubAffiliate({ applyOnRenewals: e.target.checked })}
+                className="h-4 w-4 accent-purple-600"
+              />
+              <span>{isAr ? "شمول تجديدات الاشتراكات أيضاً" : "Include Recurring Renewals"}</span>
+            </label>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+              {isAr ? "نسبة عمولة التجديد لفريق المسوقين (%)" : "Team Leader Renewal Rate (%)"}
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              step="0.5"
+              disabled={!subCfg.applyOnRenewals}
+              value={getSubAffiliateRenewalRate(subCfg)}
+              onChange={(e) => updateSubAffiliate({ renewalRate: Number(e.target.value) })}
+              className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-3.5 py-2.5 text-sm font-bold text-slate-950 dark:text-white disabled:opacity-40"
+            />
+          </div>
+        </div>
+
+        {/* Live Calculation Preview */}
+        {(() => {
+          const sampleSale = 1000;
+          const sampleSubDirect = 100; // 10%
+          const sampleBase = subCfg.calculationBase === "SUB_COMMISSION" ? sampleSubDirect : sampleSale;
+          const sampleLeaderBonus = Number(((sampleBase * subCfg.commissionRate) / 100).toFixed(2));
+          return (
+            <div className="rounded-xl bg-amber-50/70 dark:bg-white/5 border border-amber-200/70 dark:border-white/10 px-4 py-3 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <strong className="text-amber-900 dark:text-amber-300">
+                {isAr ? "معاينة حسابية فورية: " : "Live Calculation Preview: "}
+              </strong>
+              {!subCfg.enabled
+                ? isAr
+                  ? "النظام موقوف حالياً — لن تُحتسب عمولات فريق حتى إعادة تفعيل خيار «تفعيل عمولة فريق المسوقين» أعلاه."
+                  : "Currently disabled — no team override commissions will be awarded until re-enabled above."
+                : isAr
+                  ? `عندما يبيع أحد المسوقين في فريقك اشتراكاً بقيمة 1,000 ر.س (وعمولته 10% = 100 ر.س) بعد بلوغ ${subCfg.minActiveMarketers} مسوقين مؤهلين: يأخذ المسوق الفرعي 100 ر.س كاملة، ويحصل قائد الفريق تلقائياً على ${sampleLeaderBonus} ر.س (${subCfg.commissionRate}%).`
+                  : `When a sub-marketer sells a 1,000 SAR subscription (10% = 100 SAR) after reaching ${subCfg.minActiveMarketers} qualified marketers: the sub-marketer keeps all 100 SAR, and the team leader automatically earns ${sampleLeaderBonus} SAR (${subCfg.commissionRate}%).`}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Interactive Tier Tabs */}

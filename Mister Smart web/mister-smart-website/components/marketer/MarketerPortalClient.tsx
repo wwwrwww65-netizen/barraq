@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { CheckCircle2, LogIn, UserPlus } from "lucide-react";
-import type { MarketerDetails } from "@/components/marketer/MarketerDashboard";
+import { CheckCircle2, LogIn, UserPlus, Users } from "lucide-react";
+import type { MarketerDetails, MarketerTeamData } from "@/components/marketer/MarketerDashboard";
 import { MarketerLandingView } from "@/components/marketer/MarketerLandingView";
 import type { MarketerLandingConfig } from "@/lib/marketer-landing-config";
+import type { SubAffiliateConfig } from "@/lib/commissions-config";
 
 const MarketerDashboard = dynamic(() =>
   import("@/components/marketer/MarketerDashboard").then((m) => m.MarketerDashboard)
@@ -14,9 +15,11 @@ const MarketerDashboard = dynamic(() =>
 export function MarketerPortalClient({
   locale,
   initialLandingConfig,
+  initialSubAffiliateConfig,
 }: {
   locale: "ar" | "en";
   initialLandingConfig: MarketerLandingConfig;
+  initialSubAffiliateConfig?: SubAffiliateConfig;
 }) {
   const isAr = locale === "ar";
 
@@ -24,7 +27,9 @@ export function MarketerPortalClient({
     isMarketer: boolean;
     status: string;
     referralLink: string | null;
+    teamInviteLink?: string | null;
     isLinkActive: boolean;
+    sponsorName?: string | null;
     stats: {
       visits: number;
       downloads?: number;
@@ -33,7 +38,11 @@ export function MarketerPortalClient({
       conversions: number;
       commissions: number;
       withdrawals: number;
+      teamMembers?: number;
+      qualifiedTeamMembers?: number;
+      teamEarnings?: number;
     };
+    team?: MarketerTeamData;
     details?: MarketerDetails;
   } | null>(null);
   const [userName, setUserName] = useState("");
@@ -51,8 +60,13 @@ export function MarketerPortalClient({
     city: "",
     country: "",
     preferredContact: "",
+    sponsorCode: "",
     termsAccepted: false,
   });
+  const [detectedSponsor, setDetectedSponsor] = useState<{ code: string; name: string } | null>(null);
+  const [subAffiliateConfig, setSubAffiliateConfig] = useState<SubAffiliateConfig | undefined>(
+    initialSubAffiliateConfig
+  );
   const [googleVerified, setGoogleVerified] = useState(false);
   const [googleNotConfigured, setGoogleNotConfigured] = useState(false);
   const [legalModal, setLegalModal] = useState<null | "terms" | "privacy">(null);
@@ -63,6 +77,17 @@ export function MarketerPortalClient({
     const gEmail = sp.get("google_email");
     const gMissing = sp.get("google_not_configured") === "1";
     const forceAuth = sp.get("auth") === "1";
+    const urlRef = (sp.get("ref") || sp.get("sponsor") || "").trim();
+
+    if (urlRef) {
+      try {
+        sessionStorage.setItem("ms_sponsor_code", urlRef);
+      } catch {
+        // ignore storage errors
+      }
+      setForm((prev) => ({ ...prev, sponsorCode: prev.sponsorCode || urlRef }));
+    }
+
     if (gVerified && gEmail) {
       setGoogleVerified(true);
       setGoogleNotConfigured(false);
@@ -74,8 +99,38 @@ export function MarketerPortalClient({
       setAuthTab("register");
       setViewMode("auth");
     } else if (forceAuth) {
+      setAuthTab("register");
       setViewMode("auth");
     }
+
+    // Resolve sponsor banner + live sub-affiliate config from URL, sessionStorage, or httpOnly cookie
+    let candidateCode = urlRef;
+    if (!candidateCode) {
+      try {
+        candidateCode = sessionStorage.getItem("ms_sponsor_code") || "";
+      } catch {
+        candidateCode = "";
+      }
+    }
+    const infoUrl = candidateCode
+      ? `/api/public/sponsor-info?code=${encodeURIComponent(candidateCode)}`
+      : "/api/public/sponsor-info";
+    fetch(infoUrl, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        if (d.subAffiliate) setSubAffiliateConfig(d.subAffiliate);
+        if (d.found && d.code && d.sponsorName) {
+          setDetectedSponsor({ code: d.code, name: d.sponsorName });
+          setForm((prev) => ({ ...prev, sponsorCode: prev.sponsorCode || d.code }));
+          try {
+            sessionStorage.setItem("ms_sponsor_code", d.code);
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -101,15 +156,20 @@ export function MarketerPortalClient({
 
   if (dashboard?.isMarketer) {
     return (
-      <MarketerDashboard
-        locale={locale}
-        fullName={userName || "Marketer"}
-        status={dashboard.status}
-        referralLink={dashboard.referralLink}
-        isLinkActive={dashboard.isLinkActive}
-        stats={dashboard.stats}
-        details={dashboard.details}
-      />
+      <Suspense fallback={null}>
+        <MarketerDashboard
+          locale={locale}
+          fullName={userName || "Marketer"}
+          status={dashboard.status}
+          referralLink={dashboard.referralLink}
+          teamInviteLink={dashboard.teamInviteLink}
+          isLinkActive={dashboard.isLinkActive}
+          sponsorName={dashboard.sponsorName}
+          stats={dashboard.stats}
+          team={dashboard.team}
+          details={dashboard.details}
+        />
+      </Suspense>
     );
   }
 
@@ -118,6 +178,8 @@ export function MarketerPortalClient({
       <MarketerLandingView
         locale={locale}
         initialConfig={initialLandingConfig}
+        subAffiliateConfig={subAffiliateConfig}
+        sponsorName={detectedSponsor?.name || null}
         onJoinClick={() => {
           setViewMode("auth");
           window.scrollTo({ top: 0, behavior: "smooth" });
@@ -141,6 +203,11 @@ export function MarketerPortalClient({
     if (!res.ok) {
       setStatus("error");
       return;
+    }
+    try {
+      sessionStorage.removeItem("ms_sponsor_code");
+    } catch {
+      // ignore
     }
     setStatus("success");
   }
@@ -275,6 +342,26 @@ export function MarketerPortalClient({
             {isAr ? "إنشاء حساب مسوق جديد" : "Create New Marketer Account"}
           </h2>
 
+          {detectedSponsor && (
+            <div className="rounded-2xl border border-emerald-400/50 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-3 flex items-center gap-3">
+              <div className="h-9 w-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Users className="h-4 w-4" />
+              </div>
+              <div className="text-xs sm:text-sm">
+                <p className="font-bold text-emerald-800 dark:text-emerald-300">
+                  {isAr
+                    ? `تمت دعوتك عبر شريك النجاح: ${detectedSponsor.name}`
+                    : `Invited by success partner: ${detectedSponsor.name}`}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {isAr
+                    ? "ستحصل على كامل عمولتك المباشرة دون أي خصم، مع ربطك تلقائياً بفريق الداعي."
+                    : "You keep 100% of your direct commissions while joining your sponsor's partner team."}
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
@@ -322,6 +409,30 @@ export function MarketerPortalClient({
                 value={form.city}
                 onChange={(e) => setForm({ ...form, city: e.target.value })}
                 className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-4 py-2.5 text-sm text-slate-950 dark:text-white"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">
+                {isAr ? "كود المسوق الداعي (اختياري)" : "Sponsor Marketer Code (optional)"}
+              </label>
+              <input
+                dir="ltr"
+                value={form.sponsorCode}
+                onChange={(e) => {
+                  const nextCode = e.target.value.toUpperCase();
+                  setForm({ ...form, sponsorCode: nextCode });
+                  try {
+                    if (nextCode.trim()) {
+                      sessionStorage.setItem("ms_sponsor_code", nextCode.trim());
+                    } else {
+                      sessionStorage.removeItem("ms_sponsor_code");
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }}
+                placeholder="MSXXXXXXXX"
+                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-4 py-2.5 text-sm font-mono uppercase text-slate-950 dark:text-cyan-300"
               />
             </div>
           </div>

@@ -49,23 +49,28 @@ model CustomerProfile {
 }
 
 model MarketerProfile {
-  id               String   @id @default(uuid())
-  userId           String   @unique
-  status           String   @default("PENDING_REVIEW") // PENDING_REVIEW, ACTIVE, REJECTED, SUSPENDED, CLOSED
-  city             String?
-  country          String?
-  preferredContact String?
-  reviewedBy       String?
-  reviewNote       String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id                   String   @id @default(uuid())
+  userId               String   @unique
+  status               String   @default("PENDING_REVIEW") // PENDING_REVIEW, ACTIVE, REJECTED, SUSPENDED, CLOSED
+  city                 String?
+  country              String?
+  preferredContact     String?
+  reviewedBy           String?
+  reviewNote           String?
+  referredByMarketerId String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referredByMarketer MarketerProfile?     @relation("MarketerTeam", fields: [referredByMarketerId], references: [id], onDelete: SetNull)
+  referredMarketers  MarketerProfile[]    @relation("MarketerTeam")
   referralCodes      ReferralCode[]
   attributions       ReferralAttribution[]
   conversions        Conversion[]
   commissions        Commission[]
   withdrawalRequests WithdrawalRequest[]
+
+  @@index([referredByMarketerId])
 }
 
 model Category {
@@ -348,6 +353,7 @@ model Commission {
   id               String   @id @default(uuid())
   marketerId       String
   conversionId     String
+  commissionType   String   @default("DIRECT") // DIRECT, SUB_AFFILIATE
   ruleSnapshotJson String   // Immutable snapshot of the commission rule at calculation time
   amount           Decimal
   currency         String   @default("USD")
@@ -358,6 +364,8 @@ model Commission {
 
   marketer   MarketerProfile @relation(fields: [marketerId], references: [id])
   conversion Conversion      @relation(fields: [conversionId], references: [id])
+
+  @@index([marketerId, commissionType])
 }
 
 model WithdrawalRequest {

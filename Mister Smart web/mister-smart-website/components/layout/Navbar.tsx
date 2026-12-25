@@ -71,6 +71,7 @@ export function Navbar({
 
   const marketerLinks = [
     { href: `/${locale}/marketer?tab=overview`, label: locale === "ar" ? "الرئيسية والشرائح" : "Overview & Tiers" },
+    { href: `/${locale}/marketer?tab=team`, label: locale === "ar" ? "فريقي من المسوقين" : "My Marketer Team" },
     { href: `/${locale}/marketer?tab=visits`, label: locale === "ar" ? "عدد الزيارات" : "Total Visits" },
     { href: `/${locale}/marketer?tab=attributions`, label: locale === "ar" ? "الإحالات المسجلة" : "Attributions" },
     { href: `/${locale}/marketer?tab=conversions`, label: locale === "ar" ? "التحويلات المؤكدة" : "Verified Conversions" },

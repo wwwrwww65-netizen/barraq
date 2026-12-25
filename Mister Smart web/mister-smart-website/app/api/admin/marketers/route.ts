@@ -12,6 +12,7 @@ const adminCreateMarketerSchema = z.object({
   phone: z.string().trim().max(30).optional().default(""),
   city: z.string().trim().max(100).optional().default(""),
   referralCode: z.string().trim().max(32).optional().default(""),
+  referredByMarketerId: z.string().trim().max(64).optional().default(""),
   activateImmediately: z.boolean().optional().default(true),
 });
 
@@ -63,6 +64,20 @@ export async function POST(req: NextRequest) {
     const passwordHash = await hashPassword(d.password);
     const isActiveStatus = d.activateImmediately !== false;
 
+    let sponsorRecord: { id: string; user: { fullName: string } } | null = null;
+    if (d.referredByMarketerId) {
+      sponsorRecord = await prisma.marketerProfile.findUnique({
+        where: { id: d.referredByMarketerId },
+        select: { id: true, user: { select: { fullName: true } } },
+      });
+      if (!sponsorRecord) {
+        return NextResponse.json(
+          { error: "المسوق الداعي المحدد غير موجود." },
+          { status: 400 }
+        );
+      }
+    }
+
     const user = await prisma.user.create({
       data: {
         email: normalizedIdentifier,
@@ -76,6 +91,7 @@ export async function POST(req: NextRequest) {
             status: isActiveStatus ? "ACTIVE" : "PENDING_REVIEW",
             city: d.city || null,
             reviewedBy: isActiveStatus ? session.fullName : null,
+            referredByMarketerId: sponsorRecord?.id || null,
             referralCodes: {
               create: {
                 code: refCode,
@@ -98,7 +114,7 @@ export async function POST(req: NextRequest) {
         action: "ADMIN_CREATED_MARKETER",
         entityType: "MarketerProfile",
         entityId: user.marketerProfile?.id || user.id,
-        details: `${d.fullName} (${normalizedIdentifier}) | Ref: ${refCode} by ${session.fullName}`,
+        details: `${d.fullName} (${normalizedIdentifier}) | Ref: ${refCode}${sponsorRecord ? ` | Sponsor: ${sponsorRecord.user.fullName}` : ""} by ${session.fullName}`,
       },
     });
 
