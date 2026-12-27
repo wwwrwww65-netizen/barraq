@@ -192,9 +192,11 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
 
       setStatus("saved");
       setSaveMessage(
-        isAr
-          ? "تم حفظ الإعدادات والمفاتيح المشفّرة (AES-256-GCM) بنجاح."
-          : "Payment settings & AES-256-GCM encrypted keys saved successfully."
+        typeof data?.modeOverrideNotice === "string" && data.modeOverrideNotice
+          ? data.modeOverrideNotice
+          : isAr
+            ? "تم حفظ الإعدادات والمفاتيح المشفّرة (AES-256-GCM) بنجاح."
+            : "Payment settings & AES-256-GCM encrypted keys saved successfully."
       );
     } catch (err) {
       setStatus("error");
@@ -478,16 +480,68 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                {isAr ? "وضع التشغيل (يُكتشف تلقائياً من بادئة المفتاح)" : "Environment Mode (Auto-detected from key prefix)"}
+                {form.provider === "TAMQIN"
+                  ? isAr
+                    ? "وضع التشغيل (يتحدد تلقائياً حسب نوع مفتاح تمكين)"
+                    : "Environment Mode (Auto-locked by Tamqin key prefix)"
+                  : isAr
+                    ? "وضع التشغيل"
+                    : "Environment Mode"}
               </label>
-              <select
-                value={form.mode}
-                onChange={(e) => setForm({ ...form, mode: e.target.value as "TEST" | "LIVE" })}
-                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-4 py-2.5 text-sm font-semibold"
-              >
-                <option value="TEST">{isAr ? "تجريبي (Test / Sandbox — لا يمس التراخيص الفعلية)" : "Test / Sandbox (Safe — no live licenses mutated)"}</option>
-                <option value="LIVE">{isAr ? "إنتاج فعلي (Live — تفعيل فوري وعمولات حقيقية)" : "Production Live (Instant activation & real billing)"}</option>
-              </select>
+
+              {form.provider === "TAMQIN" ? (() => {
+                const pasted = newApiKey.trim();
+                const previewMode: "TEST" | "LIVE" = pasted.startsWith("tmq_live_")
+                  ? "LIVE"
+                  : pasted.startsWith("tmq_test_")
+                    ? "TEST"
+                    : effectiveMode;
+                const willSwitchOnSave =
+                  (pasted.startsWith("tmq_live_") && effectiveMode !== "LIVE") ||
+                  (pasted.startsWith("tmq_test_") && effectiveMode !== "TEST");
+
+                return (
+                  <div className="space-y-1.5">
+                    <div
+                      className={`w-full rounded-xl border px-4 py-2.5 text-sm font-bold flex items-center justify-between gap-2 ${
+                        previewMode === "LIVE"
+                          ? "border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                          : "border-amber-300 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-500/10 text-amber-900 dark:text-amber-300"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        {previewMode === "LIVE"
+                          ? isAr
+                            ? "إنتاج فعلي (LIVE — تفعيل فوري وعمولات حقيقية)"
+                            : "Production Live (Instant activation & real billing)"
+                          : isAr
+                            ? "تجريبي (TEST / Sandbox — معزول عن التراخيص الفعلية)"
+                            : "Test / Sandbox (Isolated from live licenses)"}
+                      </span>
+                      {willSwitchOnSave && (
+                        <span className="rounded-full bg-white/80 dark:bg-slate-900/70 px-2 py-0.5 text-[10px] font-extrabold">
+                          {isAr ? "يتفعّل عند الحفظ" : "Applies on save"}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {isAr
+                        ? "يتبدل الوضع تلقائياً عند لصق المفتاح: tmq_test_ = تجريبي | tmq_live_ = إنتاج فعلي (للانتقال للإنتاج الصق مفتاح tmq_live_... وسر Webhook الإنتاجي ثم اضغط حفظ)."
+                        : "Mode switches automatically by key prefix: tmq_test_ = Sandbox | tmq_live_ = Production Live. Paste your tmq_live_ key & live webhook secret then save."}
+                    </p>
+                  </div>
+                );
+              })() : (
+                <select
+                  value={form.mode}
+                  onChange={(e) => setForm({ ...form, mode: e.target.value as "TEST" | "LIVE" })}
+                  className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-4 py-2.5 text-sm font-semibold"
+                >
+                  <option value="TEST">{isAr ? "تجريبي (Test / Sandbox — لا يمس التراخيص الفعلية)" : "Test / Sandbox (Safe — no live licenses mutated)"}</option>
+                  <option value="LIVE">{isAr ? "إنتاج فعلي (Live — تفعيل فوري وعمولات حقيقية)" : "Production Live (Instant activation & real billing)"}</option>
+                </select>
+              )}
             </div>
 
             {/* Secret API Key */}

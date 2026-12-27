@@ -34,9 +34,10 @@ export async function GET() {
       .catch(() => []),
   ]);
 
-  // Strip encrypted blobs before sending to admin UI
+  // Strip encrypted blobs before sending to admin UI and align displayed mode with effectiveMode
   const safeConfig = {
     ...runtime.config,
+    mode: runtime.effectiveMode,
     apiKeyEncrypted: undefined,
     webhookSecretEncrypted: undefined,
   };
@@ -116,8 +117,38 @@ export async function PUT(req: NextRequest) {
       webhookSecretEncrypted = encryptSecret(body.webhookSecret.trim());
     }
 
-    // TODO(post-test): Restore automatic `tmq_test_` -> TEST lock after merchant finishes LIVE-flow simulation
-    const nextMode: "TEST" | "LIVE" = body.mode === "LIVE" ? "LIVE" : "TEST";
+    // Automatically enforce TEST/LIVE mode from the effective Tamqin API key prefix so Sandbox keys can NEVER trigger live production licenses
+    const finalKeyForMode =
+      typeof body.apiKey === "string" && body.apiKey.trim()
+        ? body.apiKey.trim()
+        : body.clearApiKey
+          ? (process.env.TAMQIN_API_KEY || process.env.PAYMENT_GATEWAY_SECRET_KEY || "").trim()
+          : existingRuntime.apiKey;
+
+    const requestedMode: "TEST" | "LIVE" = body.mode === "LIVE" ? "LIVE" : "TEST";
+    const pastedNewKey = typeof body.apiKey === "string" && body.apiKey.trim().length > 0;
+    let nextMode: "TEST" | "LIVE" = requestedMode;
+    let modeOverrideNotice: string | null = null;
+
+    if (finalKeyForMode.startsWith("tmq_test_")) {
+      nextMode = "TEST";
+      if (pastedNewKey) {
+        modeOverrideNotice =
+          "تم حفظ مفتاح الاختبار (tmq_test_) وضبط الوضع تلقائياً على التجريبي (TEST / Sandbox).";
+      } else if (requestedMode === "LIVE") {
+        modeOverrideNotice =
+          "مفتاح API المحفوظ حالياً هو مفتاح اختبار (tmq_test_)، لذا أبقى النظام الوضع على TEST. للتحويل للإنتاج الفعلي الصق مفتاح الإنتاج (tmq_live_...).";
+      }
+    } else if (finalKeyForMode.startsWith("tmq_live_")) {
+      nextMode = "LIVE";
+      if (pastedNewKey) {
+        modeOverrideNotice =
+          "تم حفظ مفتاح الإنتاج (tmq_live_) وتفعيل وضع الإنتاج الفعلي (LIVE) تلقائياً بنجاح.";
+      } else if (requestedMode === "TEST") {
+        modeOverrideNotice =
+          "مفتاح API المحفوظ هو مفتاح إنتاج فعلي (tmq_live_)، لذا تم ضبط الوضع تلقائياً على LIVE.";
+      }
+    }
 
     const updated = normalizePaymentGatewayConfig({
       ...body,
@@ -145,6 +176,7 @@ export async function PUT(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      modeOverrideNotice,
       config: {
         ...updated,
         apiKeyEncrypted: undefined,

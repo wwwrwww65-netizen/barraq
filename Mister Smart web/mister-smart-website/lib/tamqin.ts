@@ -54,8 +54,9 @@ export async function getPaymentGatewayRuntime(): Promise<ResolvedGatewayRuntime
   ).trim();
   const webhookSecret = dbWebhookSecret || envWebhookSecret;
 
-  // TODO(post-test): Restore strict `tmq_test_` -> TEST lock after merchant finishes LIVE-flow simulation
-  const effectiveMode: "TEST" | "LIVE" = config.mode;
+  let effectiveMode: "TEST" | "LIVE" = config.mode;
+  if (apiKey.startsWith("tmq_test_")) effectiveMode = "TEST";
+  else if (apiKey.startsWith("tmq_live_")) effectiveMode = "LIVE";
 
   return { config, apiKey, webhookSecret, effectiveMode };
 }
@@ -576,8 +577,8 @@ export async function syncAndFinalizeTamqinPayment(
     return { status: "PAID", autoActivated: tx.autoActivated, alreadyFinalized: true };
   }
 
-  // TODO(post-test): Restore `|| String(remote.mode || "").toLowerCase() === "test"` guard after merchant finishes LIVE-flow simulation
-  const isTestTransaction = tx.mode === "TEST";
+  const isTestTransaction =
+    tx.mode === "TEST" || String(remote.mode || "").toLowerCase() === "test";
 
   // Update mirrored Order / Lead status
   if (tx.orderId) {

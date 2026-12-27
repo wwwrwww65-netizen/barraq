@@ -213,7 +213,7 @@ export async function POST(req: NextRequest) {
         currency: "USD",
         sarAmount: quote.sarAmount,
         planId: quote.planId,
-        planName: quote.titleAr,
+        planName: planDisplayName,
         actionType: resolvedActionType,
         locale: d.locale,
         customerName,
@@ -241,7 +241,7 @@ export async function POST(req: NextRequest) {
     const cancelUrl = `${callbackOrigin}/${d.locale}/checkout/cancel?ref=${encodeURIComponent(referenceCode)}`;
     const webhookUrl = `${callbackOrigin}/api/payments/tamqin/webhook`;
 
-    const description = `${quote.titleEn} — ${businessName || customerName} (${referenceCode})`;
+    const description = `${planDisplayName} — ${businessName || customerName} (${referenceCode})`;
 
     try {
       const tamqinRes = await createTamqinPayment({
@@ -257,8 +257,12 @@ export async function POST(req: NextRequest) {
         webhookUrl,
       });
 
-      // TODO(post-test): Restore strict `tamqinRes.mode` check after merchant finishes LIVE-flow simulation
-      const resolvedMode: "TEST" | "LIVE" = runtime.effectiveMode;
+      const resolvedMode: "TEST" | "LIVE" =
+        tamqinRes.mode?.toLowerCase() === "live"
+          ? "LIVE"
+          : tamqinRes.mode?.toLowerCase() === "test"
+            ? "TEST"
+            : runtime.effectiveMode;
 
       await prisma.paymentTransaction.update({
         where: { id: tx.id },
