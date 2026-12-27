@@ -116,20 +116,8 @@ export async function PUT(req: NextRequest) {
       webhookSecretEncrypted = encryptSecret(body.webhookSecret.trim());
     }
 
-    // Derive final effective API key to guarantee config.mode matches key prefix (tmq_test_ vs tmq_live_)
-    const finalKeyForMode =
-      typeof body.apiKey === "string" && body.apiKey.trim()
-        ? body.apiKey.trim()
-        : body.clearApiKey
-          ? (process.env.TAMQIN_API_KEY || process.env.PAYMENT_GATEWAY_SECRET_KEY || "").trim()
-          : existingRuntime.apiKey;
-
-    let nextMode: "TEST" | "LIVE" = body.mode === "LIVE" ? "LIVE" : "TEST";
-    if (finalKeyForMode.startsWith("tmq_test_")) {
-      nextMode = "TEST";
-    } else if (finalKeyForMode.startsWith("tmq_live_")) {
-      nextMode = "LIVE";
-    }
+    // TODO(post-test): Restore automatic `tmq_test_` -> TEST lock after merchant finishes LIVE-flow simulation
+    const nextMode: "TEST" | "LIVE" = body.mode === "LIVE" ? "LIVE" : "TEST";
 
     const updated = normalizePaymentGatewayConfig({
       ...body,

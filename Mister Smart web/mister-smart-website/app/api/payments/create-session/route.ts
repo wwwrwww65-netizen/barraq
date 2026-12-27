@@ -257,12 +257,8 @@ export async function POST(req: NextRequest) {
         webhookUrl,
       });
 
-      const resolvedMode: "TEST" | "LIVE" =
-        tamqinRes.mode?.toLowerCase() === "live"
-          ? "LIVE"
-          : tamqinRes.mode?.toLowerCase() === "test"
-            ? "TEST"
-            : runtime.effectiveMode;
+      // TODO(post-test): Restore strict `tamqinRes.mode` check after merchant finishes LIVE-flow simulation
+      const resolvedMode: "TEST" | "LIVE" = runtime.effectiveMode;
 
       await prisma.paymentTransaction.update({
         where: { id: tx.id },

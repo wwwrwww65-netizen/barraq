@@ -54,9 +54,8 @@ export async function getPaymentGatewayRuntime(): Promise<ResolvedGatewayRuntime
   ).trim();
   const webhookSecret = dbWebhookSecret || envWebhookSecret;
 
-  let effectiveMode: "TEST" | "LIVE" = config.mode;
-  if (apiKey.startsWith("tmq_test_")) effectiveMode = "TEST";
-  else if (apiKey.startsWith("tmq_live_")) effectiveMode = "LIVE";
+  // TODO(post-test): Restore strict `tmq_test_` -> TEST lock after merchant finishes LIVE-flow simulation
+  const effectiveMode: "TEST" | "LIVE" = config.mode;
 
   return { config, apiKey, webhookSecret, effectiveMode };
 }
@@ -207,9 +206,9 @@ function getTamqinPaymentsEndpoint(apiBaseUrl?: string): string {
   return raw;
 }
 
-export async function createTamqinPayment(params: {
+async function createTamqinPaymentOnce(params: {
+  endpoint: string;
   apiKey: string;
-  apiBaseUrl?: string;
   idempotencyKey: string;
   amountMinor: number;
   currency: "USD";
@@ -219,12 +218,11 @@ export async function createTamqinPayment(params: {
   cancelUrl: string;
   webhookUrl: string;
 }): Promise<TamqinPaymentResponse> {
-  const endpoint = getTamqinPaymentsEndpoint(params.apiBaseUrl);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
 
   try {
-    const res = await fetch(endpoint, {
+    const res = await fetch(params.endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -283,55 +281,118 @@ export async function createTamqinPayment(params: {
   }
 }
 
+export async function createTamqinPayment(params: {
+  apiKey: string;
+  apiBaseUrl?: string;
+  idempotencyKey: string;
+  amountMinor: number;
+  currency: "USD";
+  externalReference: string;
+  description: string;
+  successUrl: string;
+  cancelUrl: string;
+  webhookUrl: string;
+}): Promise<TamqinPaymentResponse> {
+  const endpoint = getTamqinPaymentsEndpoint(params.apiBaseUrl);
+  const maxAttempts = 2;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // On retry after a transient 5xx/network failure, use a fresh Idempotency-Key so Tamqin doesn't replay a cached 500
+    const attemptKey = attempt === 1 ? params.idempotencyKey : `${params.idempotencyKey}_r${attempt}`;
+    try {
+      return await createTamqinPaymentOnce({
+        endpoint,
+        apiKey: params.apiKey,
+        idempotencyKey: attemptKey,
+        amountMinor: params.amountMinor,
+        currency: params.currency,
+        externalReference: params.externalReference,
+        description: params.description,
+        successUrl: params.successUrl,
+        cancelUrl: params.cancelUrl,
+        webhookUrl: params.webhookUrl,
+      });
+    } catch (err) {
+      lastError = err;
+      const isRetryable =
+        attempt < maxAttempts &&
+        (err instanceof TamqinApiError ? err.status >= 500 : true);
+      if (!isRetryable) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new TamqinApiError("Could not connect to Tamqin payment gateway", 502);
+}
+
 export async function fetchTamqinPayment(params: {
   apiKey: string;
   apiBaseUrl?: string;
   paymentId: string;
 }): Promise<TamqinPaymentResponse> {
   const endpoint = `${getTamqinPaymentsEndpoint(params.apiBaseUrl)}/${encodeURIComponent(params.paymentId)}`;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
+  const maxAttempts = 2;
+  let lastError: unknown;
 
-  try {
-    const res = await fetch(endpoint, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${params.apiKey}`,
-      },
-      signal: controller.signal,
-    });
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
 
-    const text = await res.text();
-    let json: Record<string, unknown> = {};
     try {
-      json = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      json = { raw: text };
-    }
+      const res = await fetch(endpoint, {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${params.apiKey}`,
+        },
+        signal: controller.signal,
+      });
 
-    if (!res.ok) {
-      const msg =
-        (typeof json.message === "string" && json.message) ||
-        `Tamqin GET payment failed with HTTP ${res.status}`;
-      throw new TamqinApiError(msg, res.status, json);
-    }
+      const text = await res.text();
+      let json: Record<string, unknown> = {};
+      try {
+        json = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        json = { raw: text };
+      }
 
-    return {
-      id: String(json.id || params.paymentId),
-      status: String(json.status || "pending"),
-      amount_minor: Number(json.amount_minor ?? 0),
-      currency: String(json.currency || "USD"),
-      mode: typeof json.mode === "string" ? json.mode : undefined,
-      external_reference: typeof json.external_reference === "string" ? json.external_reference : undefined,
-      paid_at: typeof json.paid_at === "string" ? json.paid_at : null,
-      available_at: typeof json.available_at === "string" ? json.available_at : null,
-      refunded_minor: Number(json.refunded_minor || 0),
-      disputed: Boolean(json.disputed),
-    };
-  } finally {
-    clearTimeout(timeout);
+      if (!res.ok) {
+        const msg =
+          (typeof json.message === "string" && json.message) ||
+          `Tamqin GET payment failed with HTTP ${res.status}`;
+        throw new TamqinApiError(msg, res.status, json);
+      }
+
+      return {
+        id: String(json.id || params.paymentId),
+        status: String(json.status || "pending"),
+        amount_minor: Number(json.amount_minor ?? 0),
+        currency: String(json.currency || "USD"),
+        mode: typeof json.mode === "string" ? json.mode : undefined,
+        external_reference: typeof json.external_reference === "string" ? json.external_reference : undefined,
+        paid_at: typeof json.paid_at === "string" ? json.paid_at : null,
+        available_at: typeof json.available_at === "string" ? json.available_at : null,
+        refunded_minor: Number(json.refunded_minor || 0),
+        disputed: Boolean(json.disputed),
+      };
+    } catch (err) {
+      lastError = err;
+      const isRetryable =
+        attempt < maxAttempts &&
+        (err instanceof TamqinApiError ? err.status >= 500 : true);
+      if (!isRetryable) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new TamqinApiError("Tamqin GET payment failed", 502);
 }
 
 function timingSafeHexCompare(a: string, b: string): boolean {
@@ -398,7 +459,7 @@ export function isTamqinPaymentConfirmedPaid(remote: TamqinPaymentResponse): boo
   if (remote.disputed) return false;
   if ((remote.refunded_minor || 0) >= remote.amount_minor && remote.amount_minor > 0) return false;
   const st = String(remote.status || "").toLowerCase();
-  if (["paid", "succeeded", "completed", "captured"].includes(st)) return true;
+  if (["paid", "test_paid", "succeeded", "completed", "captured"].includes(st)) return true;
   if (remote.paid_at && !["refunded", "cancelled", "canceled", "failed", "expired"].includes(st)) {
     return true;
   }
@@ -515,8 +576,8 @@ export async function syncAndFinalizeTamqinPayment(
     return { status: "PAID", autoActivated: tx.autoActivated, alreadyFinalized: true };
   }
 
-  const isTestTransaction =
-    tx.mode === "TEST" || String(remote.mode || "").toLowerCase() === "test";
+  // TODO(post-test): Restore `|| String(remote.mode || "").toLowerCase() === "test"` guard after merchant finishes LIVE-flow simulation
+  const isTestTransaction = tx.mode === "TEST";
 
   // Update mirrored Order / Lead status
   if (tx.orderId) {
