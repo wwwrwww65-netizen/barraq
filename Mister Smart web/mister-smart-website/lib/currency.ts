@@ -77,3 +77,24 @@ export const DEFAULT_PRICING_SAR: EditablePricing = {
   lifetimeCloud: 1000,
   annualMaintenance: 100,
 };
+
+export const DEFAULT_USD_SAR_RATE = 3.75;
+
+/**
+ * Converts a SAR amount to US Dollar minor units (cents) using the official peg rate.
+ * Example: 100 SAR / 3.75 = $26.67 -> 2667 cents.
+ */
+export function sarToUsdMinor(
+  sarAmount: number,
+  sarPerUsd = DEFAULT_USD_SAR_RATE
+): { amountMinor: number; usdAmount: number; usdFormatted: string } {
+  const safeRate = Number.isFinite(sarPerUsd) && sarPerUsd > 0 ? sarPerUsd : DEFAULT_USD_SAR_RATE;
+  const safeSar = Number.isFinite(sarAmount) && sarAmount > 0 ? sarAmount : 0;
+  const amountMinor = Math.round((safeSar / safeRate) * 100);
+  const usdAmount = Number((amountMinor / 100).toFixed(2));
+  return {
+    amountMinor,
+    usdAmount,
+    usdFormatted: usdAmount.toFixed(2),
+  };
+}

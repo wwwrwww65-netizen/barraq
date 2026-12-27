@@ -1,12 +1,18 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { POST as handleTamqinWebhook } from "@/app/api/payments/tamqin/webhook/route";
 
 /**
- * Server-side Payment Gateway Webhook (Moyasar / Tap / Stripe).
- * Orders are ONLY marked paid after verified server-side webhook confirmation.
+ * Unified Payment Gateway Webhook.
+ * Automatically routes Tamqin webhooks (X-Tamqin-Signature) to the Tamqin handler,
+ * while preserving Moyasar / Tap / Stripe compatibility.
  */
 export async function POST(req: NextRequest) {
+  if (req.headers.get("x-tamqin-signature")) {
+    return handleTamqinWebhook(req);
+  }
+
   const secret = process.env.PAYMENT_GATEWAY_WEBHOOK_SECRET;
   if (!secret) {
     return NextResponse.json({ error: "Payment webhook secret not configured" }, { status: 503 });

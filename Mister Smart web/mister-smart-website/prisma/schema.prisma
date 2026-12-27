@@ -511,3 +511,43 @@ model SiteConversionEvent {
   @@index([eventType], map: "idx_sce_eventType")
   @@index([referralCode], map: "idx_sce_refCode")
 }
+
+model PaymentTransaction {
+  id                String    @id @default(uuid())
+  referenceCode     String    @unique
+  provider          String    @default("TAMQIN") // TAMQIN, MOYASAR, TAP, STRIPE
+  mode              String    @default("TEST") // TEST, LIVE
+  providerPaymentId String?   @unique
+  idempotencyKey    String    @unique
+  status            String    @default("INITIATED") // INITIATED, PENDING, PAID, CANCELLED, FAILED, REFUNDED, DISPUTED
+  amountMinor       Int
+  amountDecimal     Decimal
+  currency          String    @default("USD")
+  sarAmount         Decimal   @default(0)
+  planId            String
+  planName          String
+  actionType        String    @default("ACTIVATE") // ACTIVATE, RENEW, UPGRADE
+  locale            String    @default("ar")
+  customerName      String
+  customerPhone     String    @default("")
+  customerEmail     String?
+  businessName      String?
+  referralCode      String?
+  userId            String?
+  orderId           String?
+  leadId            String?
+  restaurantId      String?
+  hubDeviceId       String?
+  checkoutUrl       String?
+  autoActivated     Boolean   @default(false)
+  activationNote    String?
+  webhookVerifiedAt DateTime?
+  paidAt            DateTime?
+  rawMetaJson       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@index([restaurantId])
+}

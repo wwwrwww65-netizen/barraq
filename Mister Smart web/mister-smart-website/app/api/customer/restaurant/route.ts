@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
 import { getPublicSiteSettings } from "@/lib/site-settings";
+import { getPublicPaymentOptions, loadAuthoritativePricingSar } from "@/lib/tamqin";
 import {
   CloudApiError,
   createCloudActivationRequestFromWeb,
@@ -19,15 +20,7 @@ import { validateActiveReferralCode } from "@/server/auth/owner-account-sync";
 export const dynamic = "force-dynamic";
 
 async function loadEditablePricing(): Promise<EditablePricing> {
-  try {
-    const row = await prisma.setting.findUnique({ where: { key: "pricing_config" } });
-    if (row) {
-      return { ...DEFAULT_PRICING_SAR, ...JSON.parse(row.value) };
-    }
-  } catch {
-    // fallback to defaults
-  }
-  return DEFAULT_PRICING_SAR;
+  return loadAuthoritativePricingSar();
 }
 
 async function resolveOwnerRestaurant(userId: string) {
@@ -105,10 +98,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [{ user, restaurant, events }, pricing, siteSettings, orders, tickets] = await Promise.all([
+  const [{ user, restaurant, events }, pricing, siteSettings, paymentOptions, orders, tickets] = await Promise.all([
     resolveOwnerRestaurant(session.userId),
     loadEditablePricing(),
     getPublicSiteSettings(),
+    getPublicPaymentOptions(),
     prisma.order.findMany({
       where: { userId: session.userId },
       orderBy: { createdAt: "desc" },
@@ -176,6 +170,7 @@ export async function GET(req: NextRequest) {
       createdAt: t.createdAt.toISOString(),
     })),
     pricing,
+    paymentOptions,
     contact: {
       whatsappNumber: siteSettings.contact.whatsappNumber,
       phoneNumber: siteSettings.contact.phoneNumber,

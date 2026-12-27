@@ -25,8 +25,9 @@ import {
   Tag,
   Wifi,
 } from "lucide-react";
-import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
+import { DEFAULT_PRICING_SAR, DEFAULT_USD_SAR_RATE, sarToUsdMinor, type EditablePricing } from "@/lib/currency";
 import { buildWhatsappUrl } from "@/lib/contact-config";
+import type { PublicPaymentOptions } from "@/lib/payment-config";
 import type { CloudLicense, CloudSubscriptionEvent } from "@/server/integrations/cloud-admin-client";
 
 type PortalTab = "billing" | "devices" | "orders";
@@ -70,6 +71,7 @@ interface OwnerPortalPayload {
   orders: OwnerOrder[];
   tickets: OwnerTicket[];
   pricing: EditablePricing;
+  paymentOptions?: PublicPaymentOptions;
   contact: {
     whatsappNumber: string;
     phoneNumber: string;
@@ -153,6 +155,42 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
     navigator.clipboard?.writeText(id);
     setCopiedDevice(true);
     setTimeout(() => setCopiedDevice(false), 1800);
+  }
+
+  async function payPlanOnline(planId: string, actionType?: "ACTIVATE" | "RENEW" | "UPGRADE") {
+    setSubmitting(true);
+    setFeedback(null);
+    setCreatedOrder(null);
+    try {
+      const res = await fetch("/api/payments/create-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          planId,
+          locale,
+          actionType,
+          referralCode: manualRefCode.trim() || undefined,
+          notes: orderNotes.trim() || undefined,
+          source: "ACCOUNT",
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.checkoutUrl) {
+        throw new Error(json.error || "payment_init_failed");
+      }
+      window.location.href = json.checkoutUrl;
+    } catch (err) {
+      setFeedback({
+        kind: "err",
+        text:
+          err instanceof Error && err.message && err.message !== "payment_init_failed"
+            ? err.message
+            : isAr
+              ? "تعذر بدء جلسة الدفع الإلكتروني حالياً، يمكنك استخدام خيار التحويل البنكي / واتساب."
+              : "Could not start online card checkout. You may use bank transfer or WhatsApp.",
+      });
+      setSubmitting(false);
+    }
   }
 
   async function submitPlanOrder(planId: string, actionType?: string, extraDevices?: number) {
@@ -633,14 +671,29 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
                     : "Extend cloud sync, updates, and priority support for 365 days."}
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => submitPlanOrder("annual-maintenance", "RENEW")}
-                className="rounded-xl btn-brand-gradient text-white px-5 py-2.5 text-xs font-extrabold"
-              >
-                {isAr ? `تجديد الصيانة (${pricing.annualMaintenance} ر.س)` : `Renew (${pricing.annualMaintenance} SAR)`}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {data?.paymentOptions?.onlineCardAvailable && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => payPlanOnline("annual-maintenance", "RENEW")}
+                    className="inline-flex items-center gap-1.5 rounded-xl btn-brand-gradient text-white px-5 py-2.5 text-xs font-extrabold shadow"
+                  >
+                    <CreditCard className="h-4 w-4" />
+                    {isAr
+                      ? `ادفع بالبطاقة ($${sarToUsdMinor(pricing.annualMaintenance, data.paymentOptions.usdSarRate).usdFormatted} USD)`
+                      : `Pay by Card ($${sarToUsdMinor(pricing.annualMaintenance, data.paymentOptions.usdSarRate).usdFormatted} USD)`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => submitPlanOrder("annual-maintenance", "RENEW")}
+                  className="rounded-xl border border-slate-300 dark:border-white/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-5 py-2.5 text-xs font-extrabold"
+                >
+                  {isAr ? `طلب تحويل / واتساب (${pricing.annualMaintenance} ر.س)` : `Bank / WhatsApp (${pricing.annualMaintenance} SAR)`}
+                </button>
+              </div>
             </div>
           )}
 
@@ -739,24 +792,64 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
                     : "Activates immediately upon payment confirmation and syncs live to your POS in seconds."}
                 </span>
               </div>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => submitPlanOrder(selectedPlan, isPaidActive ? "RENEW" : "ACTIVATE")}
-                className="rounded-xl btn-brand-gradient text-white px-7 py-3 text-sm font-extrabold shadow-lg shadow-purple-500/20 disabled:opacity-50"
-              >
-                {submitting
-                  ? isAr
-                    ? "جاري إرسال الطلب..."
-                    : "Submitting..."
-                  : isPaidActive
+              <div className="flex flex-wrap items-center gap-2.5">
+                {data?.paymentOptions?.onlineCardAvailable && (() => {
+                  const chosenPrice =
+                    selectedPlan === "monthly"
+                      ? pricing.monthly
+                      : selectedPlan === "yearly"
+                        ? pricing.yearly
+                        : selectedPlan === "lifetime-local"
+                          ? pricing.lifetimeLocal
+                          : selectedPlan === "lifetime-cloud"
+                            ? pricing.lifetimeCloud
+                            : pricing.annualMaintenance;
+                  const usdQ = sarToUsdMinor(chosenPrice, data.paymentOptions?.usdSarRate || DEFAULT_USD_SAR_RATE);
+                  return (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => payPlanOnline(selectedPlan, isPaidActive ? "RENEW" : "ACTIVATE")}
+                      className="inline-flex items-center gap-2 rounded-xl btn-brand-gradient text-white px-6 py-3 text-sm font-extrabold shadow-lg shadow-purple-500/20 disabled:opacity-50"
+                    >
+                      <CreditCard className="h-4 w-4" />
+                      {submitting
+                        ? isAr
+                          ? "جاري التحويل..."
+                          : "Redirecting..."
+                        : isAr
+                          ? `ادفع الآن بالبطاقة — تفعيل فوري ($${usdQ.usdFormatted} USD)`
+                          : `Pay by Card — Instant Activation ($${usdQ.usdFormatted} USD)`}
+                    </button>
+                  );
+                })()}
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => submitPlanOrder(selectedPlan, isPaidActive ? "RENEW" : "ACTIVATE")}
+                  className={
+                    data?.paymentOptions?.onlineCardAvailable
+                      ? "rounded-xl border border-slate-300 dark:border-white/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-5 py-3 text-sm font-bold hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50"
+                      : "rounded-xl btn-brand-gradient text-white px-7 py-3 text-sm font-extrabold shadow-lg shadow-purple-500/20 disabled:opacity-50"
+                  }
+                >
+                  {submitting
                     ? isAr
-                      ? "تأكيد طلب التجديد / الترقية"
-                      : "Submit Renewal / Upgrade"
-                    : isAr
-                      ? "تأكيد طلب التفعيل الآن"
-                      : "Submit Activation Order"}
-              </button>
+                      ? "جاري إرسال الطلب..."
+                      : "Submitting..."
+                    : data?.paymentOptions?.onlineCardAvailable
+                      ? isAr
+                        ? "طلب تحويل بنكي / واتساب"
+                        : "Bank Transfer / WhatsApp"
+                      : isPaidActive
+                        ? isAr
+                          ? "تأكيد طلب التجديد / الترقية"
+                          : "Submit Renewal / Upgrade"
+                        : isAr
+                          ? "تأكيد طلب التفعيل الآن"
+                          : "Submit Activation Order"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
