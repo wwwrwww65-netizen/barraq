@@ -21,7 +21,7 @@ const webhookSchema = z.object({
   subscription_id: z.string().min(2).max(120),
   invoice_id: z.string().max(120).optional(),
   amount: z.number().nonnegative(),
-  currency: z.string().min(3).max(10).default("SAR"),
+  currency: z.string().min(3).max(10).default("USD"),
   plan_name: z.string().max(120).optional(),
   restaurant_name: z.string().max(200).optional(),
 });

@@ -89,7 +89,7 @@ export const DEFAULT_SEO_CONFIG: SeoConfig = {
   city: "",
   streetAddress: "",
   postalCode: "",
-  priceRange: "100 SAR - 1000 SAR",
+  priceRange: "$30 - $550 USD",
   socialLinks: {
     twitter: "",
     facebook: "https://www.facebook.com/share/1CUyGwivKp/",

@@ -4,10 +4,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/rbac";
-import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
+import { PRICING_SETTING_KEY } from "@/lib/currency";
 import { getPublicSiteSettings, SITE_SETTINGS_TAG } from "@/lib/site-settings";
 
-const SETTING_KEY = "pricing_plans_sar";
+const SETTING_KEY = PRICING_SETTING_KEY;
 
 const pricingSchema = z.object({
   monthly: z.coerce.number().nonnegative(),

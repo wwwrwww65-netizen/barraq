@@ -210,7 +210,7 @@ export function MarketerLandingView({
           </h2>
           <p className="text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed">
             {isAr
-              ? `بمجرد انضمام ${subCfg.minActiveMarketers} مسوقين معتمدين عبر رابط دعوتك الخاص، يُفعّل لك تلقائياً مستوى «قائد فريق» وتحصل على ${subCfg.commissionRate}% ${subCfg.calculationBase === "SUB_COMMISSION" ? "من عمولات فريقك" : "من قيمة كل اشتراك يبيعه فريقك"} كمكافأة منفصلة من الشركة دون أن يُخصم ريال واحد من عمولة المسوقين في فريقك${subCfg.applyOnRenewals ? ` — وتشمل التجديدات أيضاً بنسبة ${getSubAffiliateRenewalRate(subCfg)}%` : ""}.`
+              ? `بمجرد انضمام ${subCfg.minActiveMarketers} مسوقين معتمدين عبر رابط دعوتك الخاص، يُفعّل لك تلقائياً مستوى «قائد فريق» وتحصل على ${subCfg.commissionRate}% ${subCfg.calculationBase === "SUB_COMMISSION" ? "من عمولات فريقك" : "من قيمة كل اشتراك يبيعه فريقك"} كمكافأة منفصلة من الشركة دون أن يُخصم دولار واحد من عمولة المسوقين في فريقك${subCfg.applyOnRenewals ? ` — وتشمل التجديدات أيضاً بنسبة ${getSubAffiliateRenewalRate(subCfg)}%` : ""}.`
               : `Once ${subCfg.minActiveMarketers} approved marketers join through your team invite link, you automatically unlock Team Leader status and earn ${subCfg.commissionRate}% ${subCfg.calculationBase === "SUB_COMMISSION" ? "of your team's earned commissions" : "of every subscription sold by your team"} as a separate company bonus—without reducing your team's payouts${subCfg.applyOnRenewals ? `, including ${getSubAffiliateRenewalRate(subCfg)}% on recurring renewals` : ""}.`}
           </p>
         </div>

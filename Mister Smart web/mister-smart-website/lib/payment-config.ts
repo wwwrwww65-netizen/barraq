@@ -1,5 +1,3 @@
-import { DEFAULT_USD_SAR_RATE } from "@/lib/currency";
-
 export type PaymentProvider = "TAMQIN" | "MOYASAR" | "TAP" | "STRIPE";
 
 export interface PaymentGatewayConfig {
@@ -8,10 +6,8 @@ export interface PaymentGatewayConfig {
   enabled: boolean;
   publishableKey: string;
   apiBaseUrl: string;
-  /** Settlement currency sent to the online gateway (Tamqin supports USD). */
-  gatewayCurrency: "USD" | "SAR";
-  /** SAR per 1 USD conversion rate used when converting SAR catalog prices to USD minor units. */
-  usdSarRate: number;
+  /** Settlement currency sent to the online gateway (USD-only). */
+  gatewayCurrency: "USD";
   /** AES-256-GCM encrypted server-only API key (never returned to clients). */
   apiKeyEncrypted?: string;
   /** AES-256-GCM encrypted server-only Webhook signing secret (never returned to clients). */
@@ -35,8 +31,7 @@ export interface PublicPaymentOptions {
   provider: PaymentProvider;
   mode: "TEST" | "LIVE";
   onlineCardAvailable: boolean;
-  gatewayCurrency: "USD" | "SAR";
-  usdSarRate: number;
+  gatewayCurrency: "USD";
   methods: PaymentGatewayConfig["methods"];
   bankInfo: PaymentGatewayConfig["bankInfo"];
 }
@@ -50,7 +45,6 @@ export const DEFAULT_PAYMENT_GATEWAY: PaymentGatewayConfig = {
   publishableKey: "",
   apiBaseUrl: TAMQIN_DEFAULT_API_URL,
   gatewayCurrency: "USD",
-  usdSarRate: DEFAULT_USD_SAR_RATE,
   methods: {
     mada: false,
     visa: true,
@@ -75,14 +69,6 @@ export function normalizePaymentGatewayConfig(
       ? src.provider
       : DEFAULT_PAYMENT_GATEWAY.provider;
 
-  const usdSarRate =
-    typeof src.usdSarRate === "number" && Number.isFinite(src.usdSarRate) && src.usdSarRate > 0.5 && src.usdSarRate < 50
-      ? Number(src.usdSarRate.toFixed(4))
-      : DEFAULT_USD_SAR_RATE;
-
-  const gatewayCurrency: "USD" | "SAR" =
-    provider === "TAMQIN" ? "USD" : src.gatewayCurrency === "SAR" ? "SAR" : "USD";
-
   const defaultUrl =
     provider === "TAMQIN"
       ? TAMQIN_DEFAULT_API_URL
@@ -98,8 +84,7 @@ export function normalizePaymentGatewayConfig(
     enabled: typeof src.enabled === "boolean" ? src.enabled : DEFAULT_PAYMENT_GATEWAY.enabled,
     publishableKey: String(src.publishableKey || "").trim(),
     apiBaseUrl: String(src.apiBaseUrl || defaultUrl).trim() || defaultUrl,
-    gatewayCurrency,
-    usdSarRate,
+    gatewayCurrency: "USD",
     apiKeyEncrypted: src.apiKeyEncrypted || undefined,
     webhookSecretEncrypted: src.webhookSecretEncrypted || undefined,
     methods: {

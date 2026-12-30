@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
-import { CURRENCIES, type CurrencyCode, detectCurrencyByTimezone } from "@/lib/currency";
+import { createContext, useContext } from "react";
+import { SITE_CURRENCY, type CurrencyCode } from "@/lib/currency";
 
 interface CurrencyContextValue {
   currency: CurrencyCode;
@@ -9,30 +9,13 @@ interface CurrencyContextValue {
 }
 
 const CurrencyContext = createContext<CurrencyContextValue>({
-  currency: "SAR",
+  currency: SITE_CURRENCY,
   setCurrency: () => {},
 });
 
 export function CurrencyProvider({ children }: { children: React.ReactNode }) {
-  const [currency, setCurrencyState] = useState<CurrencyCode>("SAR");
-
-  useEffect(() => {
-    const saved = localStorage.getItem("ms_currency") as CurrencyCode | null;
-    if (saved && CURRENCIES[saved]) {
-      setCurrencyState(saved);
-    } else {
-      const detected = detectCurrencyByTimezone();
-      setCurrencyState(detected);
-    }
-  }, []);
-
-  const setCurrency = (code: CurrencyCode) => {
-    setCurrencyState(code);
-    localStorage.setItem("ms_currency", code);
-  };
-
   return (
-    <CurrencyContext.Provider value={{ currency, setCurrency }}>
+    <CurrencyContext.Provider value={{ currency: SITE_CURRENCY, setCurrency: () => {} }}>
       {children}
     </CurrencyContext.Provider>
   );

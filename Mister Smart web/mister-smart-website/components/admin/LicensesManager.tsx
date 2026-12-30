@@ -30,7 +30,7 @@ import {
   Wifi,
   X,
 } from "lucide-react";
-import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
+import { DEFAULT_PRICING_USD, type EditablePricing } from "@/lib/currency";
 import type {
   CloudActivationRequest,
   CloudLicense,
@@ -100,7 +100,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
   const isAr = locale === "ar";
   const [subTab, setSubTab] = useState<SubTab>("restaurants");
   const [data, setData] = useState<LicensesApiResponse | null>(null);
-  const [pricing, setPricing] = useState<EditablePricing>(DEFAULT_PRICING_SAR);
+  const [pricing, setPricing] = useState<EditablePricing>(DEFAULT_PRICING_USD);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -129,7 +129,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
     deviceLimit: "",
     extraDevices: "1",
     amount: "",
-    currency: "SAR",
+    currency: "USD",
     referralCode: "",
     invoiceId: "",
     notes: "",
@@ -174,7 +174,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
     durationDays: "",
     allowedClients: "2",
     amount: "",
-    currency: "SAR",
+    currency: "USD",
     referralCode: "",
     notes: "",
     lan: true,
@@ -333,7 +333,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
       deviceLimit: String(lic.deviceLimit || 2),
       extraDevices: "1",
       amount: String(defaultAmountForPlan(defaultPlan)),
-      currency: "SAR",
+      currency: "USD",
       referralCode: lic.referralCode || "",
       invoiceId: "",
       notes: "",
@@ -381,7 +381,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
           : Math.max(2, req.currentAllowed || 2)
       ),
       amount: amt > 0 ? String(amt) : "",
-      currency: req.currency || "SAR",
+      currency: req.currency || "USD",
       referralCode: req.referralCode || "",
       notes: "",
       lan: true,
@@ -409,7 +409,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
           services: { lan: subForm.lan, cloud: subForm.cloud },
           extendFromCurrent: subForm.action === "renew",
           amount: Number(subForm.amount) || 0,
-          currency: subForm.currency || "SAR",
+          currency: subForm.currency || "USD",
           referralCode: subForm.referralCode.trim() || undefined,
           invoiceId: subForm.invoiceId.trim() || undefined,
           notes: subForm.notes.trim() || undefined,
@@ -451,7 +451,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
           durationDays: createForm.durationDays ? Number(createForm.durationDays) : undefined,
           services: { lan: createForm.lan, cloud: createForm.cloud },
           amount: Number(createForm.amount) || 0,
-          currency: "SAR",
+          currency: "USD",
           referralCode: createForm.referralCode.trim() || undefined,
           notes: createForm.notes.trim() || undefined,
         }),
@@ -687,7 +687,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
           services: { lan: approveForm.lan, cloud: approveForm.cloud },
           extendFromCurrent: approveModalReq.actionType === "renew",
           amount: Number(approveForm.amount) || 0,
-          currency: approveForm.currency || "SAR",
+          currency: approveForm.currency || "USD",
           referralCode: approveForm.referralCode.trim() || undefined,
           notes: approveForm.notes.trim() || undefined,
         }),
@@ -1413,7 +1413,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                         {req.ownerEmail && <span dir="ltr">{req.ownerEmail}</span>}
                         {req.amount != null && req.amount > 0 && (
                           <span className="font-bold text-purple-700 dark:text-cyan-400">
-                            {req.amount} {req.currency || "SAR"}
+                            {req.amount} {req.currency || "USD"}
                           </span>
                         )}
                         <span>{formatDateTime(req.createdAt, isAr)}</span>
@@ -1667,11 +1667,11 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                 </label>
                 <div className="grid gap-2 grid-cols-2 sm:grid-cols-3">
                   {[
-                    { id: "monthly", ar: `شهري (${pricing.monthly} ر.س)`, en: `Monthly (${pricing.monthly} SAR)` },
-                    { id: "yearly", ar: `سنوي (${pricing.yearly} ر.س)`, en: `Annual (${pricing.yearly} SAR)` },
-                    { id: "lifetime-local", ar: `محلي مدى الحياة (${pricing.lifetimeLocal} ر.س)`, en: `Lifetime Local (${pricing.lifetimeLocal} SAR)` },
-                    { id: "lifetime-cloud", ar: `دائم + سحابي (${pricing.lifetimeCloud} ر.س)`, en: `Lifetime Cloud (${pricing.lifetimeCloud} SAR)` },
-                    { id: "annual-maintenance", ar: `صيانة سنوية (${pricing.annualMaintenance} ر.س)`, en: `Annual Maint (${pricing.annualMaintenance} SAR)` },
+                    { id: "monthly", ar: `شهري ($${pricing.monthly})`, en: `Monthly ($${pricing.monthly})` },
+                    { id: "yearly", ar: `سنوي ($${pricing.yearly})`, en: `Annual ($${pricing.yearly})` },
+                    { id: "lifetime-local", ar: `محلي مدى الحياة ($${pricing.lifetimeLocal})`, en: `Lifetime Local ($${pricing.lifetimeLocal})` },
+                    { id: "lifetime-cloud", ar: `دائم + سحابي ($${pricing.lifetimeCloud})`, en: `Lifetime Cloud ($${pricing.lifetimeCloud})` },
+                    { id: "annual-maintenance", ar: `صيانة سنوية ($${pricing.annualMaintenance})`, en: `Annual Maint ($${pricing.annualMaintenance})` },
                     { id: "custom", ar: "مدة مخصصة (أيام)", en: "Custom Days" },
                   ].map((p) => (
                     <button
@@ -1754,9 +1754,10 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                   />
                   <input
                     type="text"
-                    value={subForm.currency}
-                    onChange={(e) => setSubForm({ ...subForm, currency: e.target.value.toUpperCase() })}
-                    className="w-20 rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-2.5 py-2 text-sm font-bold text-center"
+                    readOnly
+                    value="USD"
+                    aria-label="Currency"
+                    className="w-20 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-100 dark:bg-white/5 px-2.5 py-2 text-sm font-bold text-center text-slate-700 dark:text-cyan-300 cursor-default"
                   />
                 </div>
               </div>
@@ -1985,7 +1986,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1">{isAr ? "المبلغ (ر.س)" : "Amount (SAR)"}</label>
+                <label className="block text-xs font-bold mb-1">{isAr ? "المبلغ ($ USD)" : "Amount ($ USD)"}</label>
                 <input
                   type="number"
                   min={0}
@@ -2220,7 +2221,7 @@ export function LicensesManager({ locale }: { locale: "ar" | "en" }) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1">{isAr ? "المبلغ (ر.س)" : "Amount (SAR)"}</label>
+                <label className="block text-xs font-bold mb-1">{isAr ? "المبلغ ($ USD)" : "Amount ($ USD)"}</label>
                 <input
                   type="number"
                   min={0}

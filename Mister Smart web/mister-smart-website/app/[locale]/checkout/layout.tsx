@@ -13,9 +13,9 @@ export async function generateMetadata({
     titleAr: "الباقات والاشتراك والدفع الإلكتروني",
     titleEn: "Plans, Subscription & Secure Checkout",
     descriptionAr:
-      "اختر باقتك في نظام مستر سمارت (شهرية، سنوية، أو دائمة مدى الحياة) وأكمل الاشتراك بعملتك المحلية.",
+      "اختر باقتك في نظام مستر سمارت (شهرية، سنوية، أو دائمة مدى الحياة) وأكمل الاشتراك الآمن بالدولار الأمريكي (USD).",
     descriptionEn:
-      "Choose your MISTER SMART plan (Monthly, Annual, or Lifetime) and complete checkout in your local currency.",
+      "Choose your MISTER SMART plan (Monthly, Annual, or Lifetime) and complete secure checkout in USD.",
     noIndex: true,
   });
 }

@@ -437,7 +437,7 @@ export async function createCloudActivationRequestFromWeb(payload: {
       currentAllowed: payload.currentAllowed || 1,
       referralCode: payload.referralCode || "",
       amount: payload.amount ?? null,
-      currency: payload.currency || "SAR",
+      currency: payload.currency || "USD",
       message: payload.message || "",
     }),
     cache: "no-store",

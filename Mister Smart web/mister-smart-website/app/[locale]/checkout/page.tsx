@@ -13,21 +13,15 @@ import {
   Sparkles,
   ArrowLeft,
   ArrowRight,
-  Coins,
   ExternalLink,
   Copy,
   Check,
   AlertCircle,
 } from "lucide-react";
-import { useCurrency } from "@/components/ui/CurrencyProvider";
 import {
-  CURRENCIES,
-  CURRENCY_LIST,
-  DEFAULT_PRICING_SAR,
-  DEFAULT_USD_SAR_RATE,
-  convertFromSar,
-  sarToUsdMinor,
-  type CurrencyCode,
+  DEFAULT_PRICING_USD,
+  formatUsd,
+  usdToMinor,
   type EditablePricing,
 } from "@/lib/currency";
 import { PRICING_PLANS } from "@/lib/data/mister-smart-catalog";
@@ -41,8 +35,7 @@ export default function CheckoutPage() {
   const isAr = locale === "ar";
   const BackArrow = isAr ? ArrowRight : ArrowLeft;
 
-  const { currency, setCurrency } = useCurrency();
-  const [pricing, setPricing] = useState<EditablePricing>(DEFAULT_PRICING_SAR);
+  const [pricing, setPricing] = useState<EditablePricing>(DEFAULT_PRICING_USD);
   const [contactInfo, setContactInfo] = useState<SiteContactInfo>(DEFAULT_CONTACT_INFO);
   const [paymentOptions, setPaymentOptions] = useState<PublicPaymentOptions | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string>("lifetime-cloud");
@@ -99,8 +92,6 @@ export default function CheckoutPage() {
   }, []);
 
   const plan = PRICING_PLANS.find((p) => p.id === selectedPlanId) || PRICING_PLANS[3];
-  const currInfo = CURRENCIES[currency] || CURRENCIES.SAR;
-  const symbol = isAr ? currInfo.symbolAr : currInfo.symbolEn;
 
   const priceMap: Record<string, number> = {
     monthly: pricing.monthly,
@@ -109,13 +100,12 @@ export default function CheckoutPage() {
     "lifetime-cloud": pricing.lifetimeCloud,
   };
 
-  const sarPrice = priceMap[plan.id] ?? 0;
-  const displayPrice = convertFromSar(sarPrice, currency);
-  const maintDisplay = convertFromSar(pricing.annualMaintenance, currency);
+  const usdPrice = priceMap[plan.id] ?? 0;
+  const displayPrice = formatUsd(usdPrice);
+  const maintDisplay = formatUsd(pricing.annualMaintenance);
   const planName = isAr ? plan.nameAr : plan.nameEn;
 
-  const usdRate = paymentOptions?.usdSarRate || DEFAULT_USD_SAR_RATE;
-  const usdQuote = sarToUsdMinor(sarPrice, usdRate);
+  const usdQuote = usdToMinor(usdPrice);
   const onlineCardReady = paymentOptions ? paymentOptions.onlineCardAvailable : true;
   const showBankTransfer = paymentOptions ? paymentOptions.methods.bankTransfer : true;
   const showWhatsapp = paymentOptions ? paymentOptions.methods.whatsappDirect : true;
@@ -141,7 +131,7 @@ export default function CheckoutPage() {
           planId: plan.id,
           planName,
           locale,
-          amountDisplay: `${displayPrice} ${symbol}`,
+          amountDisplay: `$${displayPrice} USD`,
           paymentMethod,
           source: "CHECKOUT",
           ...form,
@@ -159,7 +149,7 @@ export default function CheckoutPage() {
         return;
       }
 
-      trackConversionEvent("CHECKOUT_SUBMIT", `${planName} (${displayPrice} ${symbol})`, paymentMethod);
+      trackConversionEvent("CHECKOUT_SUBMIT", `${planName} ($${displayPrice} USD)`, paymentMethod);
 
       if (data.checkoutUrl) {
         setStatus("redirecting");
@@ -177,8 +167,8 @@ export default function CheckoutPage() {
 
   const whatsappConfirmText = encodeURIComponent(
     isAr
-      ? `مرحباً MISTER SMART، أرغب بتأكيد وتفعيل طلبي رقم ${orderRef}\nالباقة: ${planName}\nالقيمة: ${displayPrice} ${symbol}\nالاسم: ${form.fullName}`
-      : `Hello MISTER SMART, I'd like to confirm my order ${orderRef}\nPlan: ${planName}\nAmount: ${displayPrice} ${symbol}\nName: ${form.fullName}`
+      ? `مرحباً MISTER SMART، أرغب بتأكيد وتفعيل طلبي رقم ${orderRef}\nالباقة: ${planName}\nالقيمة: $${displayPrice} USD\nالاسم: ${form.fullName}`
+      : `Hello MISTER SMART, I'd like to confirm my order ${orderRef}\nPlan: ${planName}\nAmount: $${displayPrice} USD\nName: ${form.fullName}`
   );
 
   if (status === "success") {
@@ -207,7 +197,7 @@ export default function CheckoutPage() {
               {orderRef}
             </p>
             <p className="text-sm font-bold text-slate-900 dark:text-white">
-              {planName} — {displayPrice} {symbol}
+              {planName} — ${displayPrice} USD
             </p>
           </div>
 
@@ -248,22 +238,6 @@ export default function CheckoutPage() {
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-950 dark:text-white">
             {isAr ? "إتمام الاشتراك والدفع الآمن — MISTER SMART" : "Secure Checkout & Subscription — MISTER SMART"}
           </h1>
-        </div>
-
-        <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0B1026] px-3.5 py-2">
-          <Coins className="h-4 w-4 text-purple-700 dark:text-cyan-400" />
-          <select
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-            aria-label="Checkout currency"
-            className="bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-          >
-            {CURRENCY_LIST.map((c) => (
-              <option key={c.code} value={c.code} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                {c.code} — {isAr ? c.nameAr : c.nameEn}
-              </option>
-            ))}
-          </select>
         </div>
       </div>
 
@@ -456,8 +430,8 @@ export default function CheckoutPage() {
 
                 <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                   {isAr
-                    ? `بالضغط على زر الدفع أدناه سيتم تحويلك مباشرةً إلى صفحة الدفع المشفّرة عبر بوابة تمكين لإدخال بيانات بطاقتك بأمان تام (لا نقوم بتخزين بيانات بطاقتك على موقعنا). سعر الصرف المعتمد: 1 USD = ${usdRate} ر.س.`
-                    : `Clicking the pay button below securely redirects you to Tamqin's encrypted hosted checkout (your card details never touch our servers). Exchange rate: 1 USD = ${usdRate} SAR.`}
+                    ? "بالضغط على زر الدفع أدناه سيتم تحويلك مباشرةً إلى صفحة الدفع المشفّرة عبر بوابة تمكين لإدخال بيانات بطاقتك بأمان تام (لا نقوم بتخزين بيانات بطاقتك على موقعنا)."
+                    : "Clicking the pay button below securely redirects you to Tamqin's encrypted hosted checkout (your card details never touch our servers)."}
                 </p>
 
                 {paymentOptions?.mode === "TEST" && (
@@ -532,8 +506,8 @@ export default function CheckoutPage() {
                     ? `الدفع الآمن بالبطاقة الآن — $${usdQuote.usdFormatted} USD`
                     : `Pay Securely by Card — $${usdQuote.usdFormatted} USD`
                   : isAr
-                    ? `تأكيد طلب الاشتراك — ${displayPrice} ${symbol}`
-                    : `Confirm Subscription Request — ${displayPrice} ${symbol}`}
+                    ? `تأكيد طلب الاشتراك — $${displayPrice} USD`
+                    : `Confirm Subscription Request — $${displayPrice} USD`}
           </button>
         </form>
 
@@ -550,22 +524,15 @@ export default function CheckoutPage() {
 
             <div>
               <h2 className="text-2xl font-extrabold">{planName}</h2>
-              <div className="mt-3 flex items-baseline gap-2">
-                <span className="text-4xl font-extrabold text-cyan-300">{displayPrice}</span>
-                <span className="text-sm font-bold text-slate-200">{symbol}</span>
+              <div className="mt-3 inline-flex items-baseline gap-2" dir="ltr">
+                <span className="text-4xl font-extrabold text-cyan-300">${displayPrice}</span>
+                <span className="text-sm font-bold text-slate-200">USD</span>
               </div>
-              {paymentMethod === "ONLINE_CARD" && (
-                <p className="text-xs font-bold text-emerald-300 mt-1.5" dir="ltr">
-                  {isAr
-                    ? `الخصم بالبطاقة: $${usdQuote.usdFormatted} USD (${sarPrice} SAR)`
-                    : `Card Settlement: $${usdQuote.usdFormatted} USD (${sarPrice} SAR)`}
-                </p>
-              )}
               <p className="text-xs text-cyan-100/80 mt-1">
                 {plan.id === "lifetime-cloud"
                   ? isAr
-                    ? `مدى الحياة + ${maintDisplay} ${symbol}/سنوياً صيانة ودعم`
-                    : `Lifetime + ${maintDisplay} ${symbol}/yr maintenance & support`
+                    ? `مدى الحياة + $${maintDisplay}/سنوياً صيانة ودعم`
+                    : `Lifetime + $${maintDisplay}/yr maintenance & support`
                   : isAr
                     ? plan.periodAr
                     : plan.periodEn}
@@ -577,12 +544,18 @@ export default function CheckoutPage() {
                 {isAr ? "ما تحصل عليه في هذه الباقة:" : "Included in this plan:"}
               </p>
               <ul className="space-y-2.5 text-sm text-slate-200">
-                {(isAr ? plan.featuresAr : plan.featuresEn).map((feat) => (
-                  <li key={feat} className="flex items-start gap-2.5">
-                    <CheckCircle2 className="h-4 w-4 text-cyan-400 shrink-0 mt-0.5" />
-                    <span>{feat}</span>
-                  </li>
-                ))}
+                {(isAr ? plan.featuresAr : plan.featuresEn).map((rawFeat) => {
+                  const feat =
+                    plan.id === "lifetime-cloud"
+                      ? rawFeat.replace(/\$30/g, `$${maintDisplay}`)
+                      : rawFeat;
+                  return (
+                    <li key={feat} className="flex items-start gap-2.5">
+                      <CheckCircle2 className="h-4 w-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span>{feat}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
 

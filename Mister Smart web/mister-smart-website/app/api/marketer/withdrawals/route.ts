@@ -26,7 +26,7 @@ export async function GET() {
 
   return NextResponse.json({
     availableBalance,
-    currency: "SAR",
+    currency: "USD",
     withdrawals: profile.withdrawalRequests.map((w) => ({
       id: w.id,
       amount: String(w.amount),
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
         data: {
           marketerId: profile.id,
           amount: parsed.data.amount,
-          currency: "SAR",
+          currency: "USD",
           paymentMethod: parsed.data.paymentMethod,
           paymentDetail: parsed.data.paymentDetail,
           status: "NEW",
@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
           action: "WITHDRAWAL_REQUESTED",
           entityType: "WithdrawalRequest",
           entityId: created.id,
-          details: `${parsed.data.amount} SAR via ${parsed.data.paymentMethod}`,
+          details: `$${parsed.data.amount} USD via ${parsed.data.paymentMethod}`,
         },
       });
 

@@ -398,16 +398,16 @@ export function MarketerDashboard({
                   {
                     id: "team" as MarketerTab,
                     icon: Sparkles,
-                    ar: "أرباح الفريق (ر.س)",
-                    en: "Team Earnings (SAR)",
-                    value: team?.totalTeamEarningsSar ?? stats.teamEarnings ?? 0,
+                    ar: "أرباح الفريق ($ USD)",
+                    en: "Team Earnings ($ USD)",
+                    value: `$${team?.totalTeamEarningsSar ?? stats.teamEarnings ?? 0}`,
                   },
                   {
                     id: "withdrawals" as MarketerTab,
                     icon: Wallet,
-                    ar: "الرصيد المتاح (ر.س)",
-                    en: "Available Balance",
-                    value: balance,
+                    ar: "الرصيد المتاح ($ USD)",
+                    en: "Available Balance ($ USD)",
+                    value: `$${balance}`,
                   },
                 ].map((card) => (
                   <button
@@ -616,7 +616,7 @@ export function MarketerDashboard({
                             <span>{isAr ? tier.nameAr : tier.nameEn}</span>
                             <span className="rounded-full bg-black/15 px-2 py-0.5 text-xs">
                               {tier.value}
-                              {tier.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                              {tier.type === "PERCENTAGE" ? "%" : " USD"}
                             </span>
                           </button>
                         );
@@ -638,12 +638,12 @@ export function MarketerDashboard({
                             <span className="text-lg font-extrabold text-purple-700 dark:text-cyan-400">
                               {isAr ? "تفعيل: " : "Activation: "}
                               {current.value}
-                              {current.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                              {current.type === "PERCENTAGE" ? "%" : " USD"}
                             </span>
                             <span className="rounded-lg bg-emerald-100 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 px-2.5 py-1 text-xs font-bold">
                               {isAr ? "كل تجديد: " : "Every Renewal: "}
                               {getTierRenewalValue(current)}
-                              {current.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                              {current.type === "PERCENTAGE" ? "%" : " USD"}
                             </span>
                           </div>
                         </div>
@@ -719,8 +719,8 @@ export function MarketerDashboard({
                   </div>
                   <div className="rounded-xl bg-slate-50 dark:bg-white/5 p-4">
                     <p className="text-xs text-slate-500 dark:text-slate-400">{isAr ? "إجمالي أرباح الفريق" : "Total Team Earnings"}</p>
-                    <p className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">
-                      {team?.totalTeamEarningsSar ?? 0} {isAr ? "ر.س" : "SAR"}
+                    <p className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1" dir="ltr">
+                      ${team?.totalTeamEarningsSar ?? 0} USD
                     </p>
                   </div>
                 </div>
@@ -838,8 +838,8 @@ export function MarketerDashboard({
                               <td className="py-3 font-bold text-slate-900 dark:text-cyan-300">
                                 {member.confirmedConversions}
                               </td>
-                              <td className="py-3 font-extrabold text-emerald-700 dark:text-emerald-400">
-                                {member.teamEarningsFromMember} {isAr ? "ر.س" : "SAR"}
+                              <td className="py-3 font-extrabold text-emerald-700 dark:text-emerald-400" dir="ltr">
+                                ${member.teamEarningsFromMember} USD
                               </td>
                               <td className="py-3 text-xs text-slate-600 dark:text-slate-400">
                                 {new Date(member.joinedAt).toLocaleDateString(isAr ? "ar-SA" : "en-US")}
@@ -1047,14 +1047,14 @@ export function MarketerDashboard({
                     {isAr ? "طلب سحب أرباح" : "Request Withdrawal"}
                   </h2>
                   <span className="rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 px-3.5 py-1.5 text-sm font-extrabold">
-                    {isAr ? `الرصيد المتاح: ${balance} ر.س` : `Available: ${balance} SAR`}
+                    {isAr ? `الرصيد المتاح: $${balance} USD` : `Available: $${balance} USD`}
                   </span>
                 </div>
 
                 <form onSubmit={submitWithdrawal} className="grid gap-4 sm:grid-cols-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                      {isAr ? "المبلغ (ر.س)" : "Amount (SAR)"}
+                      {isAr ? "المبلغ ($ USD)" : "Amount ($ USD)"}
                     </label>
                     <input
                       type="number"

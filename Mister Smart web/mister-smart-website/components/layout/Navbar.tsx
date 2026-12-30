@@ -5,8 +5,6 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu, X, Sun, Moon, Globe, Home } from "lucide-react";
 import { useTheme } from "@/components/ui/ThemeProvider";
-import { useCurrency } from "@/components/ui/CurrencyProvider";
-import { CURRENCY_LIST, type CurrencyCode } from "@/lib/currency";
 import type { Locale } from "@/lib/i18n";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 
@@ -35,7 +33,6 @@ export function Navbar({
   const [open, setOpen] = useState(false);
   const [userRole, setUserRole] = useState<string | null>(null);
   const { theme, toggleTheme } = useTheme();
-  const { currency, setCurrency } = useCurrency();
   const pathname = usePathname();
   const isAuthArea =
     pathname?.includes("/account") ||
@@ -144,18 +141,6 @@ export function Navbar({
         </nav>
 
         <div className="hidden lg:flex items-center gap-2 shrink-0">
-          <select
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-            aria-label="Select currency"
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
-          >
-            {CURRENCY_LIST.map((c) => (
-              <option key={c.code} value={c.code} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                {c.code}
-              </option>
-            ))}
-          </select>
           <Link
             href={switchedPath}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"

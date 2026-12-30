@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Authoritative server-side price lookup (NEVER trust any price sent from browser)
-    const quote = await resolveAuthoritativePlanQuote(d.planId, runtime.config.usdSarRate);
+    const quote = await resolveAuthoritativePlanQuote(d.planId);
     if (!quote) {
       return NextResponse.json(
         { error: d.locale === "en" ? "Invalid or unavailable plan selected." : "الباقة المختارة غير صالحة." },
@@ -157,8 +157,8 @@ export async function POST(req: NextRequest) {
           referenceCode,
           userId,
           status: "NEW",
-          totalAmount: quote.sarAmount,
-          currency: "SAR",
+          totalAmount: quote.usdAmount,
+          currency: "USD",
           restaurantId,
           hubDeviceId,
           planId: quote.planId,
@@ -170,8 +170,8 @@ export async function POST(req: NextRequest) {
             create: {
               title: planDisplayName,
               quantity: 1,
-              unitPrice: quote.sarAmount,
-              currency: "SAR",
+              unitPrice: quote.usdAmount,
+              currency: "USD",
             },
           },
         },
@@ -182,10 +182,10 @@ export async function POST(req: NextRequest) {
         data: {
           fullName: customerName,
           contact: customerPhone || customerEmail || "-",
-          subject: `دفع إلكتروني تمكين [${referenceCode}] — ${quote.titleAr}`,
+          subject: `دفع إلكتروني تمكين [${referenceCode}] — ${planDisplayName}`,
           message: [
             `المرجع: ${referenceCode}`,
-            `الباقة: ${quote.titleAr} (${quote.sarAmount} SAR ≈ $${quote.usdFormatted} USD)`,
+            `الباقة: ${planDisplayName} ($${quote.usdFormatted} USD)`,
             businessName ? `المنشأة: ${businessName}` : "",
             customerEmail ? `البريد: ${customerEmail}` : "",
             referralCode ? `كود الإحالة: ${referralCode}` : "",
@@ -211,7 +211,7 @@ export async function POST(req: NextRequest) {
         amountMinor: quote.usdAmountMinor,
         amountDecimal: quote.usdAmount,
         currency: "USD",
-        sarAmount: quote.sarAmount,
+        sarAmount: 0,
         planId: quote.planId,
         planName: planDisplayName,
         actionType: resolvedActionType,
@@ -281,7 +281,7 @@ export async function POST(req: NextRequest) {
           action: "TAMQIN_SESSION_CREATED",
           entityType: "PaymentTransaction",
           entityId: tx.id,
-          details: `Ref ${referenceCode} | Pay ${tamqinRes.id} | $${quote.usdFormatted} USD (${quote.sarAmount} SAR) | Plan ${quote.planId} | Mode ${resolvedMode}`,
+          details: `Ref ${referenceCode} | Pay ${tamqinRes.id} | $${quote.usdFormatted} USD | Plan ${quote.planId} | Mode ${resolvedMode}`,
         },
       });
 
@@ -296,7 +296,6 @@ export async function POST(req: NextRequest) {
           checkoutUrl: tamqinRes.checkout_url,
           amountUsd: quote.usdFormatted,
           currency: "USD",
-          sarAmount: quote.sarAmount,
         },
         { status: 201 }
       );

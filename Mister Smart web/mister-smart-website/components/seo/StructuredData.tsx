@@ -19,8 +19,8 @@ export async function StructuredData({ locale }: { locale: "ar" | "en" }) {
   const prices = [pricing.monthly, pricing.yearly, pricing.lifetimeLocal, pricing.lifetimeCloud].filter(
     (n) => typeof n === "number" && n > 0
   );
-  const minPrice = prices.length ? Math.min(...prices) : 100;
-  const maxPrice = prices.length ? Math.max(...prices) : 1000;
+  const minPrice = prices.length ? Math.min(...prices) : 30;
+  const maxPrice = prices.length ? Math.max(...prices) : 550;
 
   const orgId = `${baseUrl}/#organization`;
   const websiteId = `${baseUrl}/#website`;
@@ -95,14 +95,14 @@ export async function StructuredData({ locale }: { locale: "ar" | "en" }) {
           "@type": "AggregateOffer",
           lowPrice: minPrice,
           highPrice: maxPrice,
-          priceCurrency: "SAR",
+          priceCurrency: "USD",
           offerCount: 4,
           offers: [
             {
               "@type": "Offer",
               name: isAr ? "الباقة الشهرية" : "Monthly Plan",
               price: pricing.monthly,
-              priceCurrency: "SAR",
+              priceCurrency: "USD",
               availability: "https://schema.org/InStock",
               url: `${baseUrl}/${locale}/install`,
             },
@@ -110,7 +110,7 @@ export async function StructuredData({ locale }: { locale: "ar" | "en" }) {
               "@type": "Offer",
               name: isAr ? "الباقة السنوية" : "Annual Plan",
               price: pricing.yearly,
-              priceCurrency: "SAR",
+              priceCurrency: "USD",
               availability: "https://schema.org/InStock",
               url: `${baseUrl}/${locale}/install`,
             },
@@ -118,7 +118,7 @@ export async function StructuredData({ locale }: { locale: "ar" | "en" }) {
               "@type": "Offer",
               name: isAr ? "النسخة الدائمة (محلي)" : "Lifetime Local License",
               price: pricing.lifetimeLocal,
-              priceCurrency: "SAR",
+              priceCurrency: "USD",
               availability: "https://schema.org/InStock",
               url: `${baseUrl}/${locale}/install`,
             },
@@ -126,7 +126,7 @@ export async function StructuredData({ locale }: { locale: "ar" | "en" }) {
               "@type": "Offer",
               name: isAr ? "النسخة الدائمة الشاملة (محلي + سحابي)" : "Lifetime Local + Cloud License",
               price: pricing.lifetimeCloud,
-              priceCurrency: "SAR",
+              priceCurrency: "USD",
               availability: "https://schema.org/InStock",
               url: `${baseUrl}/${locale}/install`,
             },

@@ -2,9 +2,9 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
-import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
+import { type EditablePricing } from "@/lib/currency";
 import { getPublicSiteSettings } from "@/lib/site-settings";
-import { getPublicPaymentOptions, loadAuthoritativePricingSar } from "@/lib/tamqin";
+import { getPublicPaymentOptions, loadAuthoritativePricingUsd } from "@/lib/tamqin";
 import {
   CloudApiError,
   createCloudActivationRequestFromWeb,
@@ -20,7 +20,7 @@ import { validateActiveReferralCode } from "@/server/auth/owner-account-sync";
 export const dynamic = "force-dynamic";
 
 async function loadEditablePricing(): Promise<EditablePricing> {
-  return loadAuthoritativePricingSar();
+  return loadAuthoritativePricingUsd();
 }
 
 async function resolveOwnerRestaurant(userId: string) {
@@ -304,7 +304,7 @@ export async function POST(req: NextRequest) {
           userId: user.id,
           status: "NEW",
           totalAmount: planInfo.amount,
-          currency: "SAR",
+          currency: "USD",
           restaurantId: restaurant?.id || null,
           hubDeviceId,
           planId,
@@ -317,7 +317,7 @@ export async function POST(req: NextRequest) {
               title: planInfo.titleAr,
               quantity: planId === "extra_devices" ? extraDevices : 1,
               unitPrice: planInfo.amount,
-              currency: "SAR",
+              currency: "USD",
             },
           },
         },
@@ -337,7 +337,7 @@ export async function POST(req: NextRequest) {
           currentAllowed: restaurant?.deviceLimit || 1,
           referralCode: resolvedRef || undefined,
           amount: planInfo.amount,
-          currency: "SAR",
+          currency: "USD",
           message: `طلب من بوابة العميل (${referenceCode}): ${planInfo.titleAr}${customerNotes ? ` — ${customerNotes}` : ""}`,
         }).catch(() => {});
       }
@@ -351,7 +351,7 @@ export async function POST(req: NextRequest) {
             planId,
             planTitle: planInfo.titleAr,
             totalAmount: planInfo.amount,
-            currency: "SAR",
+            currency: "USD",
             actionType,
             referralCode: resolvedRef || null,
             hubDeviceId,

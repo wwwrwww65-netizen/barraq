@@ -65,7 +65,6 @@ export async function GET(req: NextRequest) {
       status: tx.status,
       amountUsd: (tx.amountMinor / 100).toFixed(2),
       currency: tx.currency,
-      sarAmount: Number(tx.sarAmount),
       planId: tx.planId,
       planName: tx.planName,
       actionType: tx.actionType,

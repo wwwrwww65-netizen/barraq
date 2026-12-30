@@ -95,7 +95,7 @@ export interface MarketerTiersConfig {
 export const DEFAULT_TIERS_CONFIG: MarketerTiersConfig = {
   attributionPolicy: "LAST_TOUCH",
   cookieDays: 30,
-  minWithdrawalSar: 100,
+  minWithdrawalSar: 30,
   subAffiliate: DEFAULT_SUB_AFFILIATE_CONFIG,
   tiers: [
     {

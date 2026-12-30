@@ -1,18 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, Coins } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { InstantLink } from "@/components/ui/InstantLink";
-import { useCurrency } from "@/components/ui/CurrencyProvider";
 import {
-  CURRENCIES,
-  CURRENCY_LIST,
-  DEFAULT_PRICING_SAR,
-  convertFromSar,
-  type CurrencyCode,
+  DEFAULT_PRICING_USD,
+  formatUsd,
   type EditablePricing,
 } from "@/lib/currency";
-import { PRICING_PLANS, WHATSAPP_URL } from "@/lib/data/mister-smart-catalog";
+import { PRICING_PLANS } from "@/lib/data/mister-smart-catalog";
 
 export function PricingSection({
   locale,
@@ -22,8 +18,7 @@ export function PricingSection({
   initialPricing?: EditablePricing;
 }) {
   const isAr = locale === "ar";
-  const { currency, setCurrency } = useCurrency();
-  const [pricing, setPricing] = useState<EditablePricing>(initialPricing || DEFAULT_PRICING_SAR);
+  const [pricing, setPricing] = useState<EditablePricing>(initialPricing || DEFAULT_PRICING_USD);
 
   useEffect(() => {
     if (initialPricing) {
@@ -38,9 +33,6 @@ export function PricingSection({
       .catch(() => {});
   }, [initialPricing]);
 
-  const currInfo = CURRENCIES[currency] || CURRENCIES.SAR;
-  const symbol = isAr ? currInfo.symbolAr : currInfo.symbolEn;
-
   const priceByPlanId: Record<string, number> = {
     monthly: pricing.monthly,
     yearly: pricing.yearly,
@@ -48,11 +40,14 @@ export function PricingSection({
     "lifetime-cloud": pricing.lifetimeCloud,
   };
 
+  const annualSavings = Math.max(0, Math.round(pricing.monthly * 12 - pricing.yearly));
+  const maintDisplay = formatUsd(pricing.annualMaintenance);
+
   return (
     <section id="pricing" className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-20">
-      <div className="text-center max-w-3xl mx-auto mb-8">
+      <div className="text-center max-w-3xl mx-auto mb-10">
         <span className="inline-block rounded-full bg-sky-100 dark:bg-sky-900/40 text-brand-blue dark:text-sky-300 px-3 py-1 text-xs font-semibold mb-3">
-          {isAr ? "باقات مرنة + تجربة مجانية 7 أيام" : "Flexible Plans + 7-Day Free Trial"}
+          {isAr ? "باقات مرنة بالدولار الأمريكي (USD) + تجربة مجانية 7 أيام" : "Flexible Plans in USD + 7-Day Free Trial"}
         </span>
         <h2 className="text-3xl font-extrabold">
           {isAr ? "باقات نظام مستر سمارت (MISTER SMART)" : "MISTER SMART Pricing Plans"}
@@ -62,42 +57,34 @@ export function PricingSection({
             ? "كل المميزات والوحدات مفتوحة بالكامل في جميع الباقات دون أي قيود أو رسوم خفية."
             : "Every single feature and module is unlocked across all plans with zero hidden limits."}
         </p>
-
-        {/* Currency Switcher */}
-        <div className="mt-6 inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-4 py-2">
-          <Coins className="h-4 w-4 text-brand-blue dark:text-sky-400" />
-          <label htmlFor="pricing-currency" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-            {isAr ? "العملة المعروضة:" : "Display Currency:"}
-          </label>
-          <select
-            id="pricing-currency"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-            className="bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-          >
-            {CURRENCY_LIST.map((c) => (
-              <option key={c.code} value={c.code} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                {c.code} — {isAr ? c.nameAr : c.nameEn}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
 
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
         {PRICING_PLANS.map((plan) => {
-          const sarPrice = priceByPlanId[plan.id] ?? 0;
-          const displayPrice = convertFromSar(sarPrice, currency);
-          const maintDisplay = convertFromSar(pricing.annualMaintenance, currency);
+          const usdPrice = priceByPlanId[plan.id] ?? 0;
+          const displayPrice = formatUsd(usdPrice);
+
+          const dynamicBadge =
+            plan.id === "yearly" && annualSavings > 0
+              ? isAr
+                ? `وفر $${formatUsd(annualSavings)}`
+                : `Save $${formatUsd(annualSavings)}`
+              : isAr
+                ? plan.badgeAr
+                : plan.badgeEn;
 
           const periodText =
             plan.id === "lifetime-cloud"
               ? isAr
-                ? `مدى الحياة + ${maintDisplay} ${symbol}/سنوياً صيانة ودعم`
-                : `Lifetime + ${maintDisplay} ${symbol}/yr maintenance & support`
+                ? `مدى الحياة + $${maintDisplay}/سنوياً صيانة ودعم`
+                : `Lifetime + $${maintDisplay}/yr maintenance & support`
               : isAr
                 ? plan.periodAr
                 : plan.periodEn;
+
+          const features = (isAr ? plan.featuresAr : plan.featuresEn).map((feat) =>
+            plan.id === "lifetime-cloud" ? feat.replace(/\$30/g, `$${maintDisplay}`) : feat
+          );
 
           return (
             <div
@@ -113,25 +100,27 @@ export function PricingSection({
                   <h3 className={`font-bold text-lg ${plan.highlighted ? "text-white" : "text-slate-900 dark:text-white"}`}>
                     {isAr ? plan.nameAr : plan.nameEn}
                   </h3>
-                  {(plan.badgeAr || plan.badgeEn) && (
-                    <span className="rounded-full bg-cyan-400 text-slate-950 px-2.5 py-0.5 text-xs font-bold">
-                      {isAr ? plan.badgeAr : plan.badgeEn}
+                  {dynamicBadge && (
+                    <span className="rounded-full bg-cyan-400 text-slate-950 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                      {dynamicBadge}
                     </span>
                   )}
                 </div>
                 <div className="mb-4">
-                  <span className={`text-4xl font-extrabold ${plan.highlighted ? "text-white" : "text-slate-950 dark:text-white"}`}>
-                    {displayPrice}
-                  </span>{" "}
-                  <span className={`text-sm font-semibold ${plan.highlighted ? "text-cyan-200" : "text-slate-700 dark:text-slate-200"}`}>
-                    {symbol}
-                  </span>
+                  <div className="inline-flex items-baseline gap-1.5" dir="ltr">
+                    <span className={`text-4xl font-extrabold ${plan.highlighted ? "text-white" : "text-slate-950 dark:text-white"}`}>
+                      ${displayPrice}
+                    </span>
+                    <span className={`text-sm font-semibold ${plan.highlighted ? "text-cyan-200" : "text-slate-700 dark:text-slate-200"}`}>
+                      USD
+                    </span>
+                  </div>
                   <p className={`text-xs mt-1 ${plan.highlighted ? "text-cyan-100" : "text-slate-600 dark:text-slate-300"}`}>
                     {periodText}
                   </p>
                 </div>
                 <ul className="space-y-2.5 text-sm mb-6">
-                  {(isAr ? plan.featuresAr : plan.featuresEn).map((feat) => (
+                  {features.map((feat) => (
                     <li key={feat} className="flex items-start gap-2">
                       <CheckCircle2
                         className={`h-4 w-4 shrink-0 mt-0.5 ${plan.highlighted ? "text-cyan-300" : "text-emerald-600 dark:text-emerald-400"}`}

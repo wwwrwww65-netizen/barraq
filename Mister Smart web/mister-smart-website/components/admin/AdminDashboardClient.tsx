@@ -529,7 +529,7 @@ export function AdminDashboardClient({
                               ) : null}
                               {(m.teamEarningsSar ?? 0) > 0 && (
                                 <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-bold">
-                                  {isAr ? `أرباح الفريق: ${m.teamEarningsSar} ر.س` : `Team Bonus: ${m.teamEarningsSar} SAR`}
+                                  {isAr ? `أرباح الفريق: $${m.teamEarningsSar} USD` : `Team Bonus: $${m.teamEarningsSar} USD`}
                                 </span>
                               )}
                             </div>

@@ -1,7 +1,12 @@
 import crypto from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import { decryptSecret } from "@/lib/crypto/secret-box";
-import { DEFAULT_PRICING_SAR, sarToUsdMinor, type EditablePricing } from "@/lib/currency";
+import {
+  DEFAULT_PRICING_USD,
+  PRICING_SETTING_KEY,
+  usdToMinor,
+  type EditablePricing,
+} from "@/lib/currency";
 import {
   DEFAULT_PAYMENT_GATEWAY,
   normalizePaymentGatewayConfig,
@@ -12,7 +17,6 @@ import {
 import { applyCloudSubscription, isCloudAdminConfigured } from "@/server/integrations/cloud-admin-client";
 
 const GATEWAY_SETTING_KEY = "payment_gateway_config";
-const PRICING_SETTING_KEY = "pricing_plans_sar";
 
 export interface ResolvedGatewayRuntime {
   config: PaymentGatewayConfig;
@@ -70,35 +74,28 @@ export async function getPublicPaymentOptions(): Promise<PublicPaymentOptions> {
     provider: config.provider,
     mode: effectiveMode,
     onlineCardAvailable: Boolean(config.enabled && anyCardEnabled && apiKey.length >= 12),
-    gatewayCurrency: config.gatewayCurrency,
-    usdSarRate: config.usdSarRate,
+    gatewayCurrency: "USD",
     methods: config.methods,
     bankInfo: config.bankInfo,
   };
 }
 
-export async function loadAuthoritativePricingSar(): Promise<EditablePricing> {
+export async function loadAuthoritativePricingUsd(): Promise<EditablePricing> {
   try {
     const row = await prisma.setting.findUnique({ where: { key: PRICING_SETTING_KEY } });
     if (row) {
-      return { ...DEFAULT_PRICING_SAR, ...(JSON.parse(row.value) as Partial<EditablePricing>) };
-    }
-    // Backwards compatibility check if legacy key existed
-    const legacy = await prisma.setting.findUnique({ where: { key: "pricing_config" } });
-    if (legacy) {
-      return { ...DEFAULT_PRICING_SAR, ...(JSON.parse(legacy.value) as Partial<EditablePricing>) };
+      return { ...DEFAULT_PRICING_USD, ...(JSON.parse(row.value) as Partial<EditablePricing>) };
     }
   } catch {
-    // fallback
+    // fallback to defaults
   }
-  return DEFAULT_PRICING_SAR;
+  return DEFAULT_PRICING_USD;
 }
 
 export interface AuthoritativePlanQuote {
   planId: string;
   titleAr: string;
   titleEn: string;
-  sarAmount: number;
   usdAmountMinor: number;
   usdAmount: number;
   usdFormatted: string;
@@ -107,15 +104,14 @@ export interface AuthoritativePlanQuote {
 }
 
 export async function resolveAuthoritativePlanQuote(
-  planId: string,
-  usdSarRate?: number
+  planId: string
 ): Promise<AuthoritativePlanQuote | null> {
-  const pricing = await loadAuthoritativePricingSar();
+  const pricing = await loadAuthoritativePricingUsd();
   const cleanId = planId.trim();
 
   let titleAr = "";
   let titleEn = "";
-  let sarAmount = 0;
+  let usdPrice = 0;
   let durationDays: number | null = 30;
   let cloudEnabled = true;
 
@@ -123,35 +119,35 @@ export async function resolveAuthoritativePlanQuote(
     case "monthly":
       titleAr = "الباقة الشهرية (محلي + سحابي)";
       titleEn = "Monthly Plan (Local + Cloud)";
-      sarAmount = pricing.monthly;
+      usdPrice = pricing.monthly;
       durationDays = 30;
       cloudEnabled = true;
       break;
     case "yearly":
       titleAr = "الباقة السنوية (محلي + سحابي)";
       titleEn = "Annual Plan (Local + Cloud)";
-      sarAmount = pricing.yearly;
+      usdPrice = pricing.yearly;
       durationDays = 365;
       cloudEnabled = true;
       break;
     case "lifetime-local":
       titleAr = "النسخة الدائمة المحلية (LAN مدى الحياة)";
       titleEn = "Lifetime Local Edition (LAN Forever)";
-      sarAmount = pricing.lifetimeLocal;
+      usdPrice = pricing.lifetimeLocal;
       durationDays = null;
       cloudEnabled = false;
       break;
     case "lifetime-cloud":
       titleAr = "النسخة الدائمة الشاملة (محلي + سحابي)";
       titleEn = "Lifetime All-In-One (Local + Cloud)";
-      sarAmount = pricing.lifetimeCloud;
+      usdPrice = pricing.lifetimeCloud;
       durationDays = 365;
       cloudEnabled = true;
       break;
     case "annual-maintenance":
       titleAr = "تجديد الصيانة والاستضافة السحابية السنوية";
       titleEn = "Annual Cloud & Maintenance Renewal";
-      sarAmount = pricing.annualMaintenance;
+      usdPrice = pricing.annualMaintenance;
       durationDays = 365;
       cloudEnabled = true;
       break;
@@ -159,15 +155,14 @@ export async function resolveAuthoritativePlanQuote(
       return null;
   }
 
-  if (!Number.isFinite(sarAmount) || sarAmount <= 0) return null;
-  const usd = sarToUsdMinor(sarAmount, usdSarRate);
+  if (!Number.isFinite(usdPrice) || usdPrice <= 0) return null;
+  const usd = usdToMinor(usdPrice);
   if (usd.amountMinor < 200) return null; // Tamqin enforces minimum 200 minor units ($2.00)
 
   return {
     planId: cleanId,
     titleAr,
     titleEn,
-    sarAmount,
     usdAmountMinor: usd.amountMinor,
     usdAmount: usd.usdAmount,
     usdFormatted: usd.usdFormatted,
@@ -625,8 +620,8 @@ export async function syncAndFinalizeTamqinPayment(
       await applyCloudSubscription(tx.restaurantId, {
         action: cloudAction,
         plan: tx.planId,
-        amount: Number(tx.sarAmount) > 0 ? Number(tx.sarAmount) : Number(tx.amountDecimal),
-        currency: Number(tx.sarAmount) > 0 ? "SAR" : tx.currency,
+        amount: Number(tx.amountDecimal),
+        currency: "USD",
         referralCode: tx.referralCode || undefined,
         invoiceId: remote.id,
         idempotencyKey: `tamqin:${remote.id}`,
@@ -673,7 +668,7 @@ export async function syncAndFinalizeTamqinPayment(
       action: "TAMQIN_PAYMENT_CONFIRMED",
       entityType: "PaymentTransaction",
       entityId: tx.id,
-      details: `Ref ${tx.referenceCode} | Pay ${remote.id} | ${(tx.amountMinor / 100).toFixed(2)} ${tx.currency} (${tx.sarAmount} SAR) | AutoActivated=${autoActivated} | Source=${source}`,
+      details: `Ref ${tx.referenceCode} | Pay ${remote.id} | $${(tx.amountMinor / 100).toFixed(2)} ${tx.currency} | AutoActivated=${autoActivated} | Source=${source}`,
     },
   });
 

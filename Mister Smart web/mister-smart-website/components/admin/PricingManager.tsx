@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
-import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
+import { DEFAULT_PRICING_USD, type EditablePricing } from "@/lib/currency";
 
 export function PricingManager({ locale }: { locale: "ar" | "en" }) {
   const isAr = locale === "ar";
-  const [form, setForm] = useState<EditablePricing>(DEFAULT_PRICING_SAR);
+  const [form, setForm] = useState<EditablePricing>(DEFAULT_PRICING_USD);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -50,23 +50,23 @@ export function PricingManager({ locale }: { locale: "ar" | "en" }) {
   }
 
   const fields: { key: keyof EditablePricing; ar: string; en: string }[] = [
-    { key: "monthly", ar: "الباقة الشهرية (ر.س)", en: "Monthly Plan (SAR)" },
-    { key: "yearly", ar: "الباقة السنوية (ر.س)", en: "Annual Plan (SAR)" },
-    { key: "lifetimeLocal", ar: "النسخة الدائمة المحلية (ر.س)", en: "Lifetime Local (SAR)" },
-    { key: "lifetimeCloud", ar: "النسخة الدائمة الشاملة محلي + سحابي (ر.س)", en: "Lifetime Local + Cloud (SAR)" },
-    { key: "annualMaintenance", ar: "رسوم الصيانة والدعم السنوية للنسخة الشاملة (ر.س)", en: "Annual Maintenance & Support Fee (SAR)" },
+    { key: "monthly", ar: "الباقة الشهرية ($ USD)", en: "Monthly Plan ($ USD)" },
+    { key: "yearly", ar: "الباقة السنوية ($ USD)", en: "Annual Plan ($ USD)" },
+    { key: "lifetimeLocal", ar: "النسخة الدائمة المحلية ($ USD)", en: "Lifetime Local ($ USD)" },
+    { key: "lifetimeCloud", ar: "النسخة الدائمة الشاملة محلي + سحابي ($ USD)", en: "Lifetime Local + Cloud ($ USD)" },
+    { key: "annualMaintenance", ar: "رسوم الصيانة والدعم السنوية للنسخة الشاملة ($ USD)", en: "Annual Maintenance & Support Fee ($ USD)" },
   ];
 
   return (
     <form onSubmit={handleSave} className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 bg-white dark:bg-slate-900 space-y-5">
       <div>
         <h2 className="text-xl font-bold">
-          {isAr ? "التحكم بأسعار الباقات (بالريال السعودي — تُحوّل تلقائياً لباقي العملات)" : "Manage Package Pricing (Base SAR — Auto-converted to all currencies)"}
+          {isAr ? "التحكم بأسعار الباقات (بالدولار الأمريكي — USD)" : "Manage Package Pricing (USD)"}
         </h2>
         <p className="text-xs text-slate-500 mt-1">
           {isAr
-            ? "أي تعديل تحفظه هنا ينعكس فوراً في الصفحة الرئيسية وصفحة البرامج وبجميع العملات الدولية."
-            : "Any saved change reflects immediately on the Home & Products pages across all supported currencies."}
+            ? "أي تعديل تحفظه هنا ينعكس فوراً في الصفحة الرئيسية وصفحة البرامج وصفحة الدفع وبوابة تمكين بالدولار الأمريكي."
+            : "Any saved change reflects immediately on Home, Products, Checkout, and Tamqin Gateway in USD."}
         </p>
       </div>
 
@@ -77,8 +77,9 @@ export function PricingManager({ locale }: { locale: "ar" | "en" }) {
             <input
               type="number"
               min={0}
-              step="1"
+              step="0.01"
               required
+              dir="ltr"
               value={form[f.key]}
               onChange={(e) => setForm({ ...form, [f.key]: Number(e.target.value) })}
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-4 py-2.5 text-sm font-semibold"

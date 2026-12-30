@@ -127,7 +127,7 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-              {isAr ? "الحد الأدنى للسحب (ر.س)" : "Minimum Withdrawal (SAR)"}
+              {isAr ? "الحد الأدنى للسحب ($ USD)" : "Minimum Withdrawal ($ USD)"}
             </label>
             <input
               type="number"
@@ -278,8 +278,8 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
 
         {/* Live Calculation Preview */}
         {(() => {
-          const sampleSale = 1000;
-          const sampleSubDirect = 100; // 10%
+          const sampleSale = 550;
+          const sampleSubDirect = 55; // 10%
           const sampleBase = subCfg.calculationBase === "SUB_COMMISSION" ? sampleSubDirect : sampleSale;
           const sampleLeaderBonus = Number(((sampleBase * subCfg.commissionRate) / 100).toFixed(2));
           return (
@@ -292,8 +292,8 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
                   ? "النظام موقوف حالياً — لن تُحتسب عمولات فريق حتى إعادة تفعيل خيار «تفعيل عمولة فريق المسوقين» أعلاه."
                   : "Currently disabled — no team override commissions will be awarded until re-enabled above."
                 : isAr
-                  ? `عندما يبيع أحد المسوقين في فريقك اشتراكاً بقيمة 1,000 ر.س (وعمولته 10% = 100 ر.س) بعد بلوغ ${subCfg.minActiveMarketers} مسوقين مؤهلين: يأخذ المسوق الفرعي 100 ر.س كاملة، ويحصل قائد الفريق تلقائياً على ${sampleLeaderBonus} ر.س (${subCfg.commissionRate}%).`
-                  : `When a sub-marketer sells a 1,000 SAR subscription (10% = 100 SAR) after reaching ${subCfg.minActiveMarketers} qualified marketers: the sub-marketer keeps all 100 SAR, and the team leader automatically earns ${sampleLeaderBonus} SAR (${subCfg.commissionRate}%).`}
+                  ? `عندما يبيع أحد المسوقين في فريقك اشتراكاً بقيمة $550 (وعمولته 10% = $55) بعد بلوغ ${subCfg.minActiveMarketers} مسوقين مؤهلين: يأخذ المسوق الفرعي $55 كاملة، ويحصل قائد الفريق تلقائياً على $${sampleLeaderBonus} (${subCfg.commissionRate}%).`
+                  : `When a sub-marketer sells a $550 subscription (10% = $55) after reaching ${subCfg.minActiveMarketers} qualified marketers: the sub-marketer keeps all $55, and the team leader automatically earns $${sampleLeaderBonus} (${subCfg.commissionRate}%).`}
             </div>
           );
         })()}
@@ -330,13 +330,13 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
                   }`}
                 >
                   {tier.value}
-                  {tier.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                  {tier.type === "PERCENTAGE" ? "%" : " USD"}
                   {getTierRenewalValue(tier) !== tier.value && (
                     <>
                       {" / "}
                       {isAr ? "تجديد " : "Ren "}
                       {getTierRenewalValue(tier)}
-                      {tier.type === "PERCENTAGE" ? "%" : isAr ? " ر.س" : " SAR"}
+                      {tier.type === "PERCENTAGE" ? "%" : " USD"}
                     </>
                   )}
                 </span>
@@ -373,7 +373,7 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
                 className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-3.5 py-2.5 text-sm font-medium"
               >
                 <option value="PERCENTAGE">{isAr ? "نسبة مئوية (%)" : "Percentage (%)"}</option>
-                <option value="FIXED">{isAr ? "مبلغ ثابت (ر.س)" : "Fixed Amount (SAR)"}</option>
+                <option value="FIXED">{isAr ? "مبلغ ثابت ($ USD)" : "Fixed Amount ($ USD)"}</option>
               </select>
             </div>
             <div>
@@ -383,8 +383,8 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
                     ? "نسبة التفعيل الأول (%)"
                     : "First Activation Rate (%)"
                   : isAr
-                    ? "عمولة التفعيل الأول (ر.س)"
-                    : "First Activation Amount (SAR)"}
+                    ? "عمولة التفعيل الأول ($ USD)"
+                    : "First Activation Amount ($ USD)"}
               </label>
               <input
                 type="number"
@@ -407,8 +407,8 @@ export function CommissionTiersManager({ locale }: { locale: "ar" | "en" }) {
                     ? "نسبة عمولة التجديد (%)"
                     : "Renewal Commission Rate (%)"
                   : isAr
-                    ? "عمولة التجديد (ر.س)"
-                    : "Renewal Commission Amount (SAR)"}
+                    ? "عمولة التجديد ($ USD)"
+                    : "Renewal Commission Amount ($ USD)"}
               </label>
               <input
                 type="number"

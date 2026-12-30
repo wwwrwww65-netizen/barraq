@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import { SUPPORTED_LOCALES, getDirection, getMessages, isValidLocale } from "@/lib/i18n";
 import { getSeoConfig, resolveFaviconUrl, resolveOgImage, resolveTitleTemplate } from "@/lib/seo-server";
 import { ThemeProvider } from "@/components/ui/ThemeProvider";
-import { CurrencyProvider } from "@/components/ui/CurrencyProvider";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { ConditionalFooter } from "@/components/layout/ConditionalFooter";
@@ -140,16 +139,14 @@ export default async function LocaleLayout({
         )}
 
         <ThemeProvider>
-          <CurrencyProvider>
-            <NavigationProgress locale={locale} />
-            <AnalyticsTracker locale={locale} />
-            <InteractiveHeroBg />
-            <Navbar locale={locale} siteName={siteName} logoUrl={logoUrl} nav={messages.nav} />
-            <main className="relative z-10 flex-1">{children}</main>
-            <ConditionalFooter>
-              <Footer locale={locale} siteName={siteName} logoUrl={logoUrl} nav={messages.nav} footer={messages.footer} />
-            </ConditionalFooter>
-          </CurrencyProvider>
+          <NavigationProgress locale={locale} />
+          <AnalyticsTracker locale={locale} />
+          <InteractiveHeroBg />
+          <Navbar locale={locale} siteName={siteName} logoUrl={logoUrl} nav={messages.nav} />
+          <main className="relative z-10 flex-1">{children}</main>
+          <ConditionalFooter>
+            <Footer locale={locale} siteName={siteName} logoUrl={logoUrl} nav={messages.nav} footer={messages.footer} />
+          </ConditionalFooter>
         </ThemeProvider>
       </body>
     </html>

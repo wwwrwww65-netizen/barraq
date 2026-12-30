@@ -25,7 +25,7 @@ import {
   Tag,
   Wifi,
 } from "lucide-react";
-import { DEFAULT_PRICING_SAR, DEFAULT_USD_SAR_RATE, sarToUsdMinor, type EditablePricing } from "@/lib/currency";
+import { DEFAULT_PRICING_USD, formatUsd, usdToMinor, type EditablePricing } from "@/lib/currency";
 import { buildWhatsappUrl } from "@/lib/contact-config";
 import type { PublicPaymentOptions } from "@/lib/payment-config";
 import type { CloudLicense, CloudSubscriptionEvent } from "@/server/integrations/cloud-admin-client";
@@ -304,7 +304,7 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
   }
 
   const restaurant = data?.restaurant || null;
-  const pricing = data?.pricing || DEFAULT_PRICING_SAR;
+  const pricing = data?.pricing || DEFAULT_PRICING_USD;
   const contact = data?.contact || { whatsappNumber: "", phoneNumber: "", supportEmail: "" };
   const remainingDays =
     restaurant?.effectiveEndsAt ? Math.ceil((restaurant.effectiveEndsAt - Date.now()) / 86_400_000) : null;
@@ -365,8 +365,8 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
       titleAr: "النسخة الدائمة الشاملة (محلي + سحابي)",
       titleEn: "Lifetime All-In (Local + Cloud)",
       price: pricing.lifetimeCloud,
-      periodAr: `دفعة واحدة (+ ${pricing.annualMaintenance} ر.س صيانة سنوية اختيارية بعد السنة الأولى)`,
-      periodEn: `One-time (+ ${pricing.annualMaintenance} SAR optional annual maintenance)`,
+      periodAr: `دفعة واحدة (+ $${formatUsd(pricing.annualMaintenance)} صيانة سنوية اختيارية بعد السنة الأولى)`,
+      periodEn: `One-time (+ $${formatUsd(pricing.annualMaintenance)} optional annual maintenance)`,
       highlight: false,
       featuresAr: [
         "امتلاك دائم للبرنامج + مزامنة سحابية كاملة",
@@ -681,8 +681,8 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
                   >
                     <CreditCard className="h-4 w-4" />
                     {isAr
-                      ? `ادفع بالبطاقة ($${sarToUsdMinor(pricing.annualMaintenance, data.paymentOptions.usdSarRate).usdFormatted} USD)`
-                      : `Pay by Card ($${sarToUsdMinor(pricing.annualMaintenance, data.paymentOptions.usdSarRate).usdFormatted} USD)`}
+                      ? `ادفع بالبطاقة ($${usdToMinor(pricing.annualMaintenance).usdFormatted} USD)`
+                      : `Pay by Card ($${usdToMinor(pricing.annualMaintenance).usdFormatted} USD)`}
                   </button>
                 )}
                 <button
@@ -691,7 +691,7 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
                   onClick={() => submitPlanOrder("annual-maintenance", "RENEW")}
                   className="rounded-xl border border-slate-300 dark:border-white/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-5 py-2.5 text-xs font-extrabold"
                 >
-                  {isAr ? `طلب تحويل / واتساب (${pricing.annualMaintenance} ر.س)` : `Bank / WhatsApp (${pricing.annualMaintenance} SAR)`}
+                  {isAr ? `طلب تحويل / واتساب ($${formatUsd(pricing.annualMaintenance)} USD)` : `Bank / WhatsApp ($${formatUsd(pricing.annualMaintenance)} USD)`}
                 </button>
               </div>
             </div>
@@ -727,11 +727,9 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
                     )}
                   </div>
 
-                  <div className="text-3xl font-extrabold text-slate-950 dark:text-white">
-                    {p.price}{" "}
-                    <span className="text-sm font-bold text-slate-500 dark:text-slate-400">
-                      {isAr ? "ر.س" : "SAR"}
-                    </span>
+                  <div className="inline-flex items-baseline gap-1.5 text-3xl font-extrabold text-slate-950 dark:text-white" dir="ltr">
+                    <span>${formatUsd(p.price)}</span>
+                    <span className="text-sm font-bold text-slate-500 dark:text-slate-400">USD</span>
                   </div>
 
                   <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
@@ -804,7 +802,7 @@ export function OwnerPortalClient({ locale }: { locale: "ar" | "en" }) {
                           : selectedPlan === "lifetime-cloud"
                             ? pricing.lifetimeCloud
                             : pricing.annualMaintenance;
-                  const usdQ = sarToUsdMinor(chosenPrice, data.paymentOptions?.usdSarRate || DEFAULT_USD_SAR_RATE);
+                  const usdQ = usdToMinor(chosenPrice);
                   return (
                     <button
                       type="button"

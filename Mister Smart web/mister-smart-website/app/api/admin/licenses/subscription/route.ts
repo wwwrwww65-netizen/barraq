@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
         services: body.services,
         extendFromCurrent: body.extendFromCurrent,
         amount: body.amount !== undefined && body.amount !== "" ? Number(body.amount) : undefined,
-        currency: body.currency || "SAR",
+        currency: body.currency || "USD",
         referralCode: body.referralCode,
         notes: body.notes,
         actor,
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
         action: "CLOUD_REQUEST_APPROVED",
         entityType: "CloudActivationRequest",
         entityId: requestId,
-        details: `Plan: ${body.plan || "-"} | Amount: ${body.amount || 0} ${body.currency || "SAR"}`,
+        details: `Plan: ${body.plan || "-"} | Amount: ${body.amount || 0} ${body.currency || "USD"}`,
       });
 
       return NextResponse.json(res);
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
       services: body.services,
       extendFromCurrent: body.extendFromCurrent,
       amount: body.amount !== undefined && body.amount !== "" ? Number(body.amount) : 0,
-      currency: body.currency || "SAR",
+      currency: body.currency || "USD",
       referralCode: body.referralCode,
       invoiceId: body.invoiceId,
       notes: body.notes,
@@ -113,7 +113,7 @@ export async function POST(req: NextRequest) {
       action: `CLOUD_SUBSCRIPTION_${action.toUpperCase()}`,
       entityType: "CloudRestaurant",
       entityId: restaurantId,
-      details: `Plan: ${body.plan || res.license.plan} | Amount: ${body.amount || 0} ${body.currency || "SAR"} | Ref: ${res.license.referralCode || "-"}`,
+      details: `Plan: ${body.plan || res.license.plan} | Amount: ${body.amount || 0} ${body.currency || "USD"} | Ref: ${res.license.referralCode || "-"}`,
     });
 
     return NextResponse.json(res);

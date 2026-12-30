@@ -45,11 +45,11 @@ export async function GET() {
 - **All 16 Modules Unlocked:** POS, Full Accounting & Financial Statements, Inventory & Suppliers, HR & Payroll, Kitchen Display System (KDS), Built-in WhatsApp Integration, Delivery Apps, Thermal Printing (80mm / 58mm).
 - **Platform:** ${download.platform || "Windows 10 / 11 (64-bit)"} (v${download.version || "1.0"}) — 7-day full-featured free trial with no credit card required.
 
-## Pricing (SAR — All 16 Modules Unlocked)
-- Monthly Plan: ${pricing.monthly} SAR / month
-- Annual Plan: ${pricing.yearly} SAR / year
-- Lifetime Local License: ${pricing.lifetimeLocal} SAR one-time
-- Lifetime Local + Cloud License: ${pricing.lifetimeCloud} SAR one-time (+ 100 SAR/year maintenance & support)
+## Pricing (USD — All 16 Modules Unlocked)
+- Monthly Plan: $${pricing.monthly} USD / month
+- Annual Plan: $${pricing.yearly} USD / year
+- Lifetime Local License: $${pricing.lifetimeLocal} USD one-time
+- Lifetime Local + Cloud License: $${pricing.lifetimeCloud} USD one-time (+ $${pricing.annualMaintenance} USD/year maintenance & support)
 
 ## Official Pages
 - [Arabic Home (الصفحة الرئيسية)](${baseUrl}/ar)

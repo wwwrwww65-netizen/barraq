@@ -27,7 +27,7 @@ import {
   type PaymentGatewayConfig,
   type PaymentProvider,
 } from "@/lib/payment-config";
-import { DEFAULT_PRICING_SAR, sarToUsdMinor, type EditablePricing } from "@/lib/currency";
+import { DEFAULT_PRICING_USD, formatUsd, type EditablePricing } from "@/lib/currency";
 
 interface LedgerTx {
   id: string;
@@ -38,7 +38,6 @@ interface LedgerTx {
   status: string;
   amountUsd: string;
   currency: string;
-  sarAmount: number;
   planId: string;
   planName: string;
   customerName: string;
@@ -58,8 +57,7 @@ type SecretSource = "ADMIN_DB_ENCRYPTED" | "SERVER_ENV" | "NONE";
 export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
   const isAr = locale === "ar";
   const [form, setForm] = useState<PaymentGatewayConfig>(DEFAULT_PAYMENT_GATEWAY);
-  const [usdRateInput, setUsdRateInput] = useState<string>(String(DEFAULT_PAYMENT_GATEWAY.usdSarRate));
-  const [pricingSar, setPricingSar] = useState<EditablePricing>(DEFAULT_PRICING_SAR);
+  const [pricingUsd, setPricingUsd] = useState<EditablePricing>(DEFAULT_PRICING_USD);
   const [effectiveMode, setEffectiveMode] = useState<"TEST" | "LIVE">("TEST");
   const [hasSecretKey, setHasSecretKey] = useState(false);
   const [apiKeyPreview, setApiKeyPreview] = useState("");
@@ -104,9 +102,8 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
       const d = await res.json();
       if (d?.config) {
         setForm(d.config);
-        setUsdRateInput(String(d.config.usdSarRate ?? 3.75));
       }
-      if (d?.pricingSar) setPricingSar(d.pricingSar);
+      if (d?.pricingUsd) setPricingUsd(d.pricingUsd);
       if (d?.effectiveMode === "LIVE" || d?.effectiveMode === "TEST") {
         setEffectiveMode(d.effectiveMode);
       }
@@ -144,7 +141,7 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
       ...prev,
       provider,
       apiBaseUrl: defaultUrl,
-      gatewayCurrency: provider === "TAMQIN" ? "USD" : prev.gatewayCurrency,
+      gatewayCurrency: "USD",
     }));
   }
 
@@ -153,11 +150,9 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
     setStatus("saving");
     setSaveMessage("");
     try {
-      const parsedRate = Number(usdRateInput);
-      const safeRate = Number.isFinite(parsedRate) && parsedRate > 0.5 && parsedRate < 50 ? parsedRate : 3.75;
       const payload: Record<string, unknown> = {
         ...form,
-        usdSarRate: safeRate,
+        gatewayCurrency: "USD",
       };
       if (newApiKey.trim()) payload.apiKey = newApiKey.trim();
       if (newWebhookSecret.trim()) payload.webhookSecret = newWebhookSecret.trim();
@@ -172,7 +167,6 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
 
       if (data?.config) {
         setForm(data.config);
-        setUsdRateInput(String(data.config.usdSarRate ?? 3.75));
       }
       if (data?.effectiveMode === "LIVE" || data?.effectiveMode === "TEST") {
         setEffectiveMode(data.effectiveMode);
@@ -321,25 +315,18 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
     { key: "whatsappDirect", ar: "التفعيل المباشر عبر واتساب", en: "WhatsApp Direct" },
   ];
 
-  const parsedRatePreview = Number(usdRateInput);
-  const previewRate =
-    Number.isFinite(parsedRatePreview) && parsedRatePreview > 0.5 && parsedRatePreview < 50
-      ? parsedRatePreview
-      : 3.75;
-
   const planPreviews = [
-    { id: "monthly", ar: "الشهرية", en: "Monthly", sar: pricingSar.monthly },
-    { id: "yearly", ar: "السنوية", en: "Annual", sar: pricingSar.yearly },
-    { id: "lifetime-local", ar: "الدائمة المحلية", en: "Lifetime Local", sar: pricingSar.lifetimeLocal },
-    { id: "lifetime-cloud", ar: "الدائمة الشاملة", en: "Lifetime Cloud", sar: pricingSar.lifetimeCloud },
-    { id: "annual-maintenance", ar: "الصيانة السنوية", en: "Annual Maint.", sar: pricingSar.annualMaintenance },
+    { id: "monthly", ar: "الشهرية", en: "Monthly", usd: pricingUsd.monthly },
+    { id: "yearly", ar: "السنوية", en: "Annual", usd: pricingUsd.yearly },
+    { id: "lifetime-local", ar: "الدائمة المحلية", en: "Lifetime Local", usd: pricingUsd.lifetimeLocal },
+    { id: "lifetime-cloud", ar: "الدائمة الشاملة", en: "Lifetime Cloud", usd: pricingUsd.lifetimeCloud },
+    { id: "annual-maintenance", ar: "الصيانة السنوية", en: "Annual Maint.", usd: pricingUsd.annualMaintenance },
   ];
 
   const paidLiveTxs = transactions.filter((t) => t.status === "PAID" && t.mode === "LIVE");
   const paidTestTxs = transactions.filter((t) => t.status === "PAID" && t.mode !== "LIVE");
   const pendingTxs = transactions.filter((t) => t.status === "PENDING" || t.status === "INITIATED");
   const totalLiveUsd = paidLiveTxs.reduce((acc, t) => acc + Number(t.amountUsd || 0), 0);
-  const totalLiveSar = paidLiveTxs.reduce((acc, t) => acc + Number(t.sarAmount || 0), 0);
 
   function renderSourceBadge(source: SecretSource) {
     if (source === "ADMIN_DB_ENCRYPTED") {
@@ -682,64 +669,40 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
           </div>
         </div>
 
-        {/* 2. USD Exchange Rate & Live Conversion Preview */}
+        {/* 2. USD Settlement & Active Package Prices */}
         <div className="space-y-4 pt-2 border-t border-slate-200 dark:border-white/10">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <DollarSign className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                {isAr ? "2. عملة التحصيل وسعر صرف الدولار (USD Settlement)" : "2. USD Settlement & Exchange Rate"}
+                {isAr ? "2. عملة التحصيل وأسعار الباقات الفعّالة (USD)" : "2. USD Settlement & Active Plan Prices"}
               </h3>
             </div>
             <span className="rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-3 py-0.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
-              {isAr ? "العملة المعتمدة في تمكين: USD فقط (حد أدنى $2.00)" : "Tamqin Settlement Currency: USD Only (Min $2.00)"}
+              {isAr ? "العملة الموحّدة في الموقع والبوابة: USD فقط (حد أدنى $2.00)" : "Unified Site & Gateway Currency: USD Only (Min $2.00)"}
             </span>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-3 items-start">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                {isAr ? "سعر صرف 1 دولار بالريال (SAR / 1 USD)" : "Exchange Rate (SAR per 1 USD)"}
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="1"
-                max="20"
-                dir="ltr"
-                value={usdRateInput}
-                onChange={(e) => setUsdRateInput(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-white/15 bg-transparent px-4 py-2.5 text-sm font-mono font-bold text-slate-950 dark:text-white"
-              />
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                {isAr
-                  ? "السعر الرسمي الثابت 3.75 ريال/دولار. يُحتسب المبلغ في الخادم فقط لمنع أي تلاعب."
-                  : "Official peg is 3.75 SAR/USD. All amounts are calculated strictly server-side."}
-              </p>
-            </div>
-
-            <div className="lg:col-span-2 grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {planPreviews.map((p) => {
-                const conv = sarToUsdMinor(p.sar, previewRate);
-                return (
-                  <div
-                    key={p.id}
-                    className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-2.5 text-center"
-                  >
-                    <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate">
-                      {isAr ? p.ar : p.en}
-                    </p>
-                    <p className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400 font-mono mt-1" dir="ltr">
-                      ${conv.usdFormatted}
-                    </p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono" dir="ltr">
-                      {p.sar} SAR
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            {planPreviews.map((p) => (
+              <div
+                key={p.id}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-3 text-center"
+              >
+                <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate">
+                  {isAr ? p.ar : p.en}
+                </p>
+                <p className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400 font-mono mt-1" dir="ltr">
+                  ${formatUsd(p.usd)} USD
+                </p>
+              </div>
+            ))}
           </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {isAr
+              ? "يُرسل المبلغ بالدولار مباشرةً من الخادم دون أي تحويلات وسيطة. يمكنك تعديل الأسعار في أي وقت من تبويب «أسعار الباقات»."
+              : "Exact USD prices are calculated strictly server-side with zero intermediate conversion. Edit prices anytime in Package Pricing."}
+          </p>
         </div>
 
         {/* 3. Enabled Checkout Payment Methods */}
@@ -962,8 +925,8 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {isAr
-                ? `${paidLiveTxs.length} معاملة فعلية (≈ ${totalLiveSar.toLocaleString("en-US")} ريال)`
-                : `${paidLiveTxs.length} live orders (≈ ${totalLiveSar.toLocaleString("en-US")} SAR)`}
+                ? `${paidLiveTxs.length} معاملة فعلية مؤكّدة بالدولار الأمريكي`
+                : `${paidLiveTxs.length} confirmed live orders in USD`}
             </p>
           </div>
 
@@ -1075,11 +1038,6 @@ export function PaymentGatewayManager({ locale }: { locale: "ar" | "en" }) {
                       <p className="font-mono font-extrabold text-slate-950 dark:text-white" dir="ltr">
                         ${tx.amountUsd} {tx.currency}
                       </p>
-                      {tx.sarAmount > 0 && (
-                        <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400" dir="ltr">
-                          {tx.sarAmount} SAR
-                        </p>
-                      )}
                     </td>
 
                     <td className="py-3 px-3 align-top space-y-1">

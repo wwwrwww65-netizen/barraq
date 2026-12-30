@@ -2,7 +2,7 @@ import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { prisma } from "@/lib/db/prisma";
 import { DEFAULT_SEO_CONFIG, type SeoConfig } from "@/lib/seo-config";
-import { DEFAULT_PRICING_SAR, type EditablePricing } from "@/lib/currency";
+import { DEFAULT_PRICING_USD, PRICING_SETTING_KEY, type EditablePricing } from "@/lib/currency";
 import { DEFAULT_CONTACT_INFO, type SiteContactInfo } from "@/lib/contact-config";
 import { DEFAULT_DOWNLOAD_CONFIG, type AppDownloadConfig } from "@/lib/download-config";
 
@@ -17,7 +17,7 @@ export interface PublicSiteSettings {
 
 const KEYS = [
   "seo_search_console_config",
-  "pricing_plans_sar",
+  PRICING_SETTING_KEY,
   "site_contact_info",
   "app_download_config",
 ] as const;
@@ -27,7 +27,7 @@ async function fetchPublicSiteSettingsFromDb(): Promise<PublicSiteSettings> {
     ...DEFAULT_SEO_CONFIG,
     siteUrl: DEFAULT_SEO_CONFIG.siteUrl.replace(/\/$/, ""),
   };
-  let pricing: EditablePricing = DEFAULT_PRICING_SAR;
+  let pricing: EditablePricing = DEFAULT_PRICING_USD;
   let contact: SiteContactInfo = DEFAULT_CONTACT_INFO;
   let download: AppDownloadConfig = DEFAULT_DOWNLOAD_CONFIG;
 
@@ -51,9 +51,9 @@ async function fetchPublicSiteSettingsFromDb(): Promise<PublicSiteSettings> {
       };
     }
 
-    const pricingRaw = map.get("pricing_plans_sar");
+    const pricingRaw = map.get(PRICING_SETTING_KEY);
     if (pricingRaw) {
-      pricing = { ...DEFAULT_PRICING_SAR, ...(JSON.parse(pricingRaw) as Partial<EditablePricing>) };
+      pricing = { ...DEFAULT_PRICING_USD, ...(JSON.parse(pricingRaw) as Partial<EditablePricing>) };
     }
 
     const contactRaw = map.get("site_contact_info");
@@ -74,7 +74,7 @@ async function fetchPublicSiteSettingsFromDb(): Promise<PublicSiteSettings> {
 
 const getCachedSettings = unstable_cache(
   fetchPublicSiteSettingsFromDb,
-  ["public-site-settings-v1"],
+  ["public-site-settings-v2-usd"],
   {
     revalidate: 300,
     tags: [SITE_SETTINGS_TAG],

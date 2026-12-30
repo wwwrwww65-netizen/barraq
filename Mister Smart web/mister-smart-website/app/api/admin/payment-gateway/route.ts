@@ -10,7 +10,7 @@ import {
 import {
   fetchTamqinPayment,
   getPaymentGatewayRuntime,
-  loadAuthoritativePricingSar,
+  loadAuthoritativePricingUsd,
   maskSecretPreview,
   syncAndFinalizeTamqinPayment,
 } from "@/lib/tamqin";
@@ -23,9 +23,9 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [runtime, pricingSar, transactions] = await Promise.all([
+  const [runtime, pricingUsd, transactions] = await Promise.all([
     getPaymentGatewayRuntime(),
-    loadAuthoritativePricingSar(),
+    loadAuthoritativePricingUsd(),
     prisma.paymentTransaction
       .findMany({
         orderBy: { createdAt: "desc" },
@@ -44,7 +44,7 @@ export async function GET() {
 
   return NextResponse.json({
     config: safeConfig,
-    pricingSar,
+    pricingUsd,
     effectiveMode: runtime.effectiveMode,
     hasSecretKey: Boolean(runtime.apiKey),
     apiKeyPreview: maskSecretPreview(runtime.apiKey),
@@ -69,7 +69,6 @@ export async function GET() {
       status: t.status,
       amountUsd: (t.amountMinor / 100).toFixed(2),
       currency: t.currency,
-      sarAmount: Number(t.sarAmount),
       planId: t.planId,
       planName: t.planName,
       customerName: t.customerName,
@@ -168,7 +167,7 @@ export async function PUT(req: NextRequest) {
         action: "PAYMENT_GATEWAY_UPDATED",
         entityType: "Setting",
         entityId: SETTING_KEY,
-        details: `${updated.provider} (${updated.mode}) enabled=${updated.enabled} rate=${updated.usdSarRate} by ${session.fullName}`,
+        details: `${updated.provider} (${updated.mode}) enabled=${updated.enabled} currency=USD by ${session.fullName}`,
       },
     });
 

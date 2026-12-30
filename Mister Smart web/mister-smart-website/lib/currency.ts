@@ -1,66 +1,7 @@
-export type CurrencyCode =
-  | "SAR"
-  | "USD"
-  | "AED"
-  | "KWD"
-  | "QAR"
-  | "BHD"
-  | "OMR"
-  | "EGP"
-  | "YER"
-  | "EUR";
+export type CurrencyCode = "USD";
 
-export interface CurrencyInfo {
-  code: CurrencyCode;
-  symbolAr: string;
-  symbolEn: string;
-  nameAr: string;
-  nameEn: string;
-  rateFromSar: number; // 1 SAR = rateFromSar in this currency
-}
-
-export const CURRENCIES: Record<CurrencyCode, CurrencyInfo> = {
-  SAR: { code: "SAR", symbolAr: "ر.س", symbolEn: "SAR", nameAr: "ريال سعودي", nameEn: "Saudi Riyal", rateFromSar: 1 },
-  USD: { code: "USD", symbolAr: "$", symbolEn: "USD", nameAr: "دولار أمريكي", nameEn: "US Dollar", rateFromSar: 0.2667 },
-  AED: { code: "AED", symbolAr: "د.إ", symbolEn: "AED", nameAr: "درهم إماراتي", nameEn: "UAE Dirham", rateFromSar: 0.979 },
-  KWD: { code: "KWD", symbolAr: "د.ك", symbolEn: "KWD", nameAr: "دينار كويتي", nameEn: "Kuwaiti Dinar", rateFromSar: 0.082 },
-  QAR: { code: "QAR", symbolAr: "ر.ق", symbolEn: "QAR", nameAr: "ريال قطري", nameEn: "Qatari Riyal", rateFromSar: 0.971 },
-  BHD: { code: "BHD", symbolAr: "د.ب", symbolEn: "BHD", nameAr: "دينار بحريني", nameEn: "Bahraini Dinar", rateFromSar: 0.1005 },
-  OMR: { code: "OMR", symbolAr: "ر.ع", symbolEn: "OMR", nameAr: "ريال عماني", nameEn: "Omani Rial", rateFromSar: 0.1027 },
-  EGP: { code: "EGP", symbolAr: "ج.م", symbolEn: "EGP", nameAr: "جنيه مصري", nameEn: "Egyptian Pound", rateFromSar: 13.0 },
-  YER: { code: "YER", symbolAr: "ر.ي", symbolEn: "YER", nameAr: "ريال يمني", nameEn: "Yemeni Rial", rateFromSar: 142.0 },
-  EUR: { code: "EUR", symbolAr: "€", symbolEn: "EUR", nameAr: "يورو", nameEn: "Euro", rateFromSar: 0.246 },
-};
-
-export const CURRENCY_LIST = Object.values(CURRENCIES);
-
-export function detectCurrencyByTimezone(): CurrencyCode {
-  try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    if (tz.includes("Riyadh")) return "SAR";
-    if (tz.includes("Dubai")) return "AED";
-    if (tz.includes("Kuwait")) return "KWD";
-    if (tz.includes("Qatar")) return "QAR";
-    if (tz.includes("Bahrain")) return "BHD";
-    if (tz.includes("Muscat")) return "OMR";
-    if (tz.includes("Cairo")) return "EGP";
-    if (tz.includes("Aden")) return "YER";
-    if (tz.startsWith("Europe/")) return "EUR";
-    if (tz.startsWith("America/")) return "USD";
-  } catch {
-    // ignore
-  }
-  return "SAR";
-}
-
-export function convertFromSar(sarAmount: number, currency: CurrencyCode): string {
-  const info = CURRENCIES[currency] || CURRENCIES.SAR;
-  const converted = sarAmount * info.rateFromSar;
-  if (currency === "KWD" || currency === "BHD" || currency === "OMR") {
-    return converted.toFixed(2);
-  }
-  return Math.round(converted).toLocaleString("en-US");
-}
+export const SITE_CURRENCY: CurrencyCode = "USD";
+export const CURRENCY_SYMBOL = "$";
 
 export interface EditablePricing {
   monthly: number;
@@ -70,31 +11,50 @@ export interface EditablePricing {
   annualMaintenance: number;
 }
 
-export const DEFAULT_PRICING_SAR: EditablePricing = {
-  monthly: 100,
-  yearly: 700,
-  lifetimeLocal: 800,
-  lifetimeCloud: 1000,
-  annualMaintenance: 100,
+/**
+ * Setting key stored in SQLite `Setting` table for USD-native plan prices.
+ * Deliberately separated from legacy `pricing_plans_sar` so historical SAR numbers
+ * are never accidentally interpreted as USD amounts.
+ */
+export const PRICING_SETTING_KEY = "pricing_plans_usd";
+
+export const DEFAULT_PRICING_USD: EditablePricing = {
+  monthly: 30,
+  yearly: 220,
+  lifetimeLocal: 550,
+  lifetimeCloud: 550,
+  annualMaintenance: 30,
 };
 
-export const DEFAULT_USD_SAR_RATE = 3.75;
+/**
+ * Formats a USD amount cleanly for display (e.g., 30 -> "30", 550 -> "550", 29.5 -> "29.50").
+ */
+export function formatUsd(amount: number): string {
+  const safe = Number.isFinite(amount) && amount >= 0 ? amount : 0;
+  if (Math.abs(safe - Math.round(safe)) < 1e-6) {
+    return Math.round(safe).toLocaleString("en-US");
+  }
+  return safe.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 /**
- * Converts a SAR amount to US Dollar minor units (cents) using the official peg rate.
- * Example: 100 SAR / 3.75 = $26.67 -> 2667 cents.
+ * Converts a USD amount to US Dollar minor units (cents) for payment gateways.
+ * Example: $30 -> { amountMinor: 3000, usdAmount: 30, usdFormatted: "30.00" }.
  */
-export function sarToUsdMinor(
-  sarAmount: number,
-  sarPerUsd = DEFAULT_USD_SAR_RATE
-): { amountMinor: number; usdAmount: number; usdFormatted: string } {
-  const safeRate = Number.isFinite(sarPerUsd) && sarPerUsd > 0 ? sarPerUsd : DEFAULT_USD_SAR_RATE;
-  const safeSar = Number.isFinite(sarAmount) && sarAmount > 0 ? sarAmount : 0;
-  const amountMinor = Math.round((safeSar / safeRate) * 100);
-  const usdAmount = Number((amountMinor / 100).toFixed(2));
+export function usdToMinor(usdAmount: number): {
+  amountMinor: number;
+  usdAmount: number;
+  usdFormatted: string;
+} {
+  const safeUsd = Number.isFinite(usdAmount) && usdAmount > 0 ? usdAmount : 0;
+  const amountMinor = Math.round(safeUsd * 100);
+  const normalized = Number((amountMinor / 100).toFixed(2));
   return {
     amountMinor,
-    usdAmount,
-    usdFormatted: usdAmount.toFixed(2),
+    usdAmount: normalized,
+    usdFormatted: normalized.toFixed(2),
   };
 }

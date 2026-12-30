@@ -24,7 +24,6 @@ interface PaymentReceipt {
   status: string;
   amountUsd: string;
   currency: string;
-  sarAmount: number;
   planId: string;
   planName: string;
   actionType: string;
@@ -202,8 +201,7 @@ export default function CheckoutSuccessPage() {
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500 dark:text-slate-400">{isAr ? "المبلغ المدفوع:" : "Paid Amount:"}</span>
                 <span className="font-extrabold text-emerald-700 dark:text-emerald-400" dir="ltr">
-                  ${receipt.amountUsd} {receipt.currency}{" "}
-                  {receipt.sarAmount > 0 ? `(${receipt.sarAmount} SAR)` : ""}
+                  ${receipt.amountUsd} {receipt.currency}
                 </span>
               </div>
               <div className="flex justify-between gap-2">
