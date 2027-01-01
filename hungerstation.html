@@ -525,7 +525,7 @@
                     <p>متابعة الطلبات، المدفوعات، والسندات</p>
                     <div class="acc-header-btn-group" style="display:flex; gap:10px; margin-top:15px;">
                         <button class="btn btn-primary" style="font-size:13px;" onclick="exportHSPDF()"><i class="ph ph-file-pdf"></i> تصدير (PDF)</button>
-                        <button class="btn btn-outline" style="font-size:13px" onclick="window.print()"><i class="ph ph-printer"></i> طباعة</button>
+                        <button class="btn btn-outline" style="font-size:13px" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('delivery_orders') : window.print()"><i class="ph ph-printer"></i> طباعة</button>
                     </div>
                 </div>
 
@@ -774,6 +774,7 @@
     <script src="node_modules/html2canvas/dist/html2canvas.min.js"></script>
     <script src="db-helper.js"></script>
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="script.js"></script>
     <script src="hungerstation.js"></script>
 </body>

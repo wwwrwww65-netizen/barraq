@@ -403,16 +403,158 @@ function probePeerWaReady(ip, done) {
   }).on('error', () => done(false));
 }
 
+// ── Cached embedded Cairo Arabic/Latin fonts for pixel-perfect offline print & PDF exports ──
+let cachedCairoSharedFontCss = null;
+function getEmbeddedCairoPdfFontCss() {
+  if (cachedCairoSharedFontCss !== null) return cachedCairoSharedFontCss;
+  const weights = [400, 600, 700, 800];
+  const subsets = [
+    {
+      key: 'arabic',
+      range: 'U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC',
+    },
+    {
+      key: 'latin',
+      range: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD',
+    },
+  ];
+  const fontsDir = path.join(__dirname, 'node_modules', '@fontsource', 'cairo', 'files');
+  const rules = [];
+  for (const weight of weights) {
+    for (const subset of subsets) {
+      const fontFile = path.join(fontsDir, `cairo-${subset.key}-${weight}-normal.woff2`);
+      try {
+        if (fs.existsSync(fontFile)) {
+          const b64 = fs.readFileSync(fontFile).toString('base64');
+          rules.push(
+            `@font-face{font-family:'Cairo';font-style:normal;font-weight:${weight};font-display:block;src:url('data:font/woff2;base64,${b64}') format('woff2');unicode-range:${subset.range};}`
+          );
+        }
+      } catch (fontErr) {
+        console.warn('[Print/PDF] Could not embed font file:', fontFile, fontErr.message);
+      }
+    }
+  }
+  cachedCairoSharedFontCss = rules.join('\n');
+  return cachedCairoSharedFontCss;
+}
+
+function injectEmbeddedCairoFonts(html) {
+  const raw = html && String(html).length > 0
+    ? String(html)
+    : '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body></body></html>';
+  if (/id=["']embedded-cairo-fonts["']/i.test(raw)) return raw;
+  const fontCss = getEmbeddedCairoPdfFontCss();
+  if (!fontCss) return raw;
+  const fontStyleTag = `<style id="embedded-cairo-fonts">${fontCss}</style>`;
+  if (/<\/head>/i.test(raw)) {
+    return raw.replace(/<\/head>/i, `${fontStyleTag}\n</head>`);
+  }
+  return `${fontStyleTag}\n${raw}`;
+}
+
+function resolvePrintPaperProfile(options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const rawSize = String(opts.paperSize || '80mm').trim();
+  const norm = rawSize.toLowerCase();
+  const isLandscape = opts.orientation === 'landscape' || opts.landscape === true;
+  const copies = Math.max(1, Math.min(20, parseInt(opts.copies, 10) || 1));
+  const silent = opts.silent !== false;
+
+  if (norm === '58mm') {
+    return {
+      paperSize: '58mm',
+      isThermal: true,
+      isLandscape: false,
+      copies,
+      silent,
+      winWidth: 260,
+      winHeight: 980,
+      explicitPageSize: { width: 58000, height: 800000 },
+      electronPageSize: null,
+      usePrinterDefaultOnly: false,
+    };
+  }
+  if (norm === 'a4') {
+    return {
+      paperSize: 'A4',
+      isThermal: false,
+      isLandscape,
+      copies,
+      silent,
+      winWidth: isLandscape ? 1123 : 794,
+      winHeight: isLandscape ? 794 : 1123,
+      explicitPageSize: 'A4',
+      electronPageSize: 'A4',
+      usePrinterDefaultOnly: false,
+    };
+  }
+  if (norm === 'a5') {
+    return {
+      paperSize: 'A5',
+      isThermal: false,
+      isLandscape,
+      copies,
+      silent,
+      winWidth: isLandscape ? 794 : 559,
+      winHeight: isLandscape ? 559 : 794,
+      explicitPageSize: 'A5',
+      electronPageSize: 'A5',
+      usePrinterDefaultOnly: false,
+    };
+  }
+  if (norm === 'letter') {
+    return {
+      paperSize: 'Letter',
+      isThermal: false,
+      isLandscape,
+      copies,
+      silent,
+      winWidth: isLandscape ? 1056 : 816,
+      winHeight: isLandscape ? 816 : 1056,
+      explicitPageSize: 'Letter',
+      electronPageSize: 'Letter',
+      usePrinterDefaultOnly: false,
+    };
+  }
+  if (norm === 'printer-default' || norm === 'default') {
+    return {
+      paperSize: 'printer-default',
+      isThermal: false,
+      isLandscape,
+      copies,
+      silent,
+      winWidth: isLandscape ? 1123 : 794,
+      winHeight: isLandscape ? 794 : 1123,
+      explicitPageSize: null,
+      electronPageSize: 'A4',
+      usePrinterDefaultOnly: true,
+    };
+  }
+  return {
+    paperSize: '80mm',
+    isThermal: true,
+    isLandscape: false,
+    copies,
+    silent,
+    winWidth: 420,
+    winHeight: 980,
+    explicitPageSize: { width: 80000, height: 800000 },
+    electronPageSize: null,
+    usePrinterDefaultOnly: false,
+  };
+}
+
 /**
- * طباعة HTML صامتة — print-to-device / print-receipt
- * ويندوز + اسم طابعة: أولاً حجم الورق من تعريف الطابعة (usePrinterDefaultPageSize)، وإن فشلت المهمة يُعاد بـ 80mm صريح.
+ * طباعة HTML — print-to-device / print-receipt
+ * يدعم جميع مقاسات الورق (80mm / 58mm / A4 / A5 / Letter / افتراضي الطابعة) والطباعة الصامتة أو عبر مربع الحوار.
  * نافذة الطباعة تُعرض داخل الشاشة الرئيسية (Chromium قد يُرسم إيصالاً فارغاً إن كانت النافذة خارج الإحداثيات/بدون تركيز).
- * تعيين MISTER_CASHER_PRINT_EXPLICIT_FIRST=1 لعكس الترتيب (80mm ثم تعريف الطابعة).
  */
-function scheduleSilentPrint(html, printerName) {
+function scheduleSilentPrint(html, printerName, options) {
   return new Promise((resolve) => {
     let printWin = null;
     let settled = false;
+    const profile = resolvePrintPaperProfile(options);
     const tmpFile = path.join(
       app.getPath('temp'),
       `hash-pos-print-${Date.now()}-${Math.random().toString(36).slice(2, 9)}.html`
@@ -436,19 +578,25 @@ function scheduleSilentPrint(html, printerName) {
       resolve(payload);
     };
     try {
-      const body = html && String(html).length > 0
-        ? String(html)
-        : '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body></body></html>';
+      const body = injectEmbeddedCairoFonts(html);
       const htmlLen = body.length;
       fs.writeFileSync(tmpFile, body, 'utf8');
 
       const trimmedPreview = (printerName && String(printerName).trim()) ? String(printerName).trim().slice(0, 160) : '';
-      logPrint('job start', { htmlLen, printerName: trimmedPreview || '(افتراضي النظام)', platform: process.platform });
+      logPrint('job start', {
+        htmlLen,
+        printerName: trimmedPreview || '(افتراضي النظام)',
+        paperSize: profile.paperSize,
+        landscape: profile.isLandscape,
+        copies: profile.copies,
+        silent: profile.silent,
+        platform: process.platform,
+      });
 
       printWin = new BrowserWindow({
         show: false,
-        width: 420,
-        height: 980,
+        width: profile.winWidth,
+        height: profile.winHeight,
         frame: false,
         skipTaskbar: true,
         focusable: true,
@@ -467,12 +615,12 @@ function scheduleSilentPrint(html, printerName) {
 
       printWin.webContents.once('did-fail-load', (_e, code, desc) => {
         logPrint('did-fail-load', code, desc);
-        finish({ success: false, reason: desc || String(code), debug: { htmlLen } });
+        finish({ success: false, reason: desc || String(code), debug: { htmlLen, paperSize: profile.paperSize } });
       });
 
       printWin.loadFile(tmpFile).catch((err) => {
         logPrint('loadFile', err.message);
-        finish({ success: false, error: err.message, debug: { htmlLen } });
+        finish({ success: false, error: err.message, debug: { htmlLen, paperSize: profile.paperSize } });
       });
 
       printWin.webContents.once('did-finish-load', () => {
@@ -484,11 +632,20 @@ function scheduleSilentPrint(html, printerName) {
           try {
             meta = await printWin.webContents.executeJavaScript(`(async () => {
               try { await document.fonts.ready; } catch (e) {}
+              const imgs = Array.from(document.images || []);
+              await Promise.all(imgs.map((img) => {
+                if (img.complete) return Promise.resolve();
+                return new Promise((res) => {
+                  img.addEventListener('load', res, { once: true });
+                  img.addEventListener('error', res, { once: true });
+                  setTimeout(res, 1500);
+                });
+              }));
               document.documentElement.style.background = '#ffffff';
               document.body.style.background = '#ffffff';
               const sh0 = document.body ? document.body.scrollHeight : 0;
               const docH = document.documentElement ? document.documentElement.scrollHeight : 0;
-              if (Math.max(sh0, docH) < 80) {
+              if (${profile.isThermal ? 'true' : 'false'} && Math.max(sh0, docH) < 80) {
                 document.body.style.minHeight = '120mm';
               }
               window.scrollTo(0, 0);
@@ -510,35 +667,39 @@ function scheduleSilentPrint(html, printerName) {
           } catch (err) {
             logPrint('خطأ قياس التخطيط', err && err.message);
           }
-          // capturePage() تم حذفه — كان يستهلك ذاكرة كبيرة في كل طباعة دون فائدة حقيقية
-          await new Promise((r) => setTimeout(r, 200));
+          await new Promise((r) => setTimeout(r, 180));
           if (!printWin || settled) return;
 
           if (isSimulateThermalPrint()) {
             try {
               const simDir = path.join(app.getPath('userData'), 'print-simulations');
               fs.mkdirSync(simDir, { recursive: true });
-              const outPath = path.join(simDir, `thermal-sim-${Date.now()}.pdf`);
-              const pdfBuf = await printWin.webContents.printToPDF({
+              const outPath = path.join(simDir, `print-sim-${profile.paperSize.toLowerCase()}-${Date.now()}.pdf`);
+              const simPdfOpts = {
                 printBackground: true,
-                preferCSSPageSize: true,
+                landscape: profile.isLandscape,
+                preferCSSPageSize: profile.isThermal,
                 margins: { marginType: 'none' },
                 scale: 1,
-              });
+              };
+              if (!profile.isThermal && profile.electronPageSize) {
+                simPdfOpts.pageSize = profile.electronPageSize;
+              }
+              const pdfBuf = await printWin.webContents.printToPDF(simPdfOpts);
               fs.writeFileSync(outPath, pdfBuf);
               logPrint('محاكاة PDF', outPath, 'bytes=', pdfBuf.length);
               if (shouldOpenSimulatedPrintPdf()) {
                 const openErr = await shell.openPath(outPath);
                 if (openErr) logPrint('فتح PDF', openErr);
               }
-              finish({ success: true, simulated: true, path: outPath, debug: { ...meta, htmlLen } });
+              finish({ success: true, simulated: true, path: outPath, debug: { ...meta, htmlLen, paperSize: profile.paperSize } });
             } catch (simErr) {
               logPrint('خطأ محاكاة PDF', simErr);
               finish({
                 success: false,
                 simulated: true,
                 error: simErr && simErr.message ? simErr.message : String(simErr),
-                debug: { ...meta, htmlLen },
+                debug: { ...meta, htmlLen, paperSize: profile.paperSize },
               });
             }
             return;
@@ -550,21 +711,19 @@ function scheduleSilentPrint(html, printerName) {
               : '';
 
           const basePrint = {
-            silent: true,
+            silent: profile.silent,
             printBackground: true,
             color: true,
             margin: { marginType: 'none' },
             scaleFactor: 100,
-            landscape: false,
+            landscape: profile.isLandscape,
             pagesPerSheet: 1,
             collate: false,
-            copies: 1,
+            copies: profile.copies,
             pageRanges: [],
             header: '',
             footer: '',
           };
-
-          const explicit80 = { width: 80000, height: 800000 };
 
           const runPrint = (opts, label) =>
             new Promise((res) => {
@@ -574,8 +733,12 @@ function scheduleSilentPrint(html, printerName) {
               }
               logPrint('webContents.print', label, {
                 deviceName: opts.deviceName || '(default)',
+                paperSize: profile.paperSize,
                 usePrinterDefaultPageSize: !!opts.usePrinterDefaultPageSize,
-                pageSizeMicrons: opts.pageSize || null,
+                pageSizeOpt: opts.pageSize || null,
+                landscape: !!opts.landscape,
+                copies: opts.copies || 1,
+                silent: !!opts.silent,
               });
               printWin.webContents.print(opts, (success, failureReason) => {
                 logPrint('نتيجة الطباعة', label, { success, failureReason: failureReason || '' });
@@ -586,18 +749,70 @@ function scheduleSilentPrint(html, printerName) {
           const debugBase = {
             platform: process.platform,
             htmlLen,
+            paperSize: profile.paperSize,
+            landscape: profile.isLandscape,
+            copies: profile.copies,
             deviceName: trimmedDevice || '(default)',
             ...meta,
           };
 
-          const explicitFirst = process.env.HASH_POS_PRINT_EXPLICIT_FIRST === '1';
+          // Non-silent interactive OS print dialog
+          if (!profile.silent) {
+            const dlgOpts = { ...basePrint, silent: false };
+            if (trimmedDevice) dlgOpts.deviceName = trimmedDevice;
+            if (profile.explicitPageSize && !profile.usePrinterDefaultOnly) {
+              dlgOpts.pageSize = profile.explicitPageSize;
+            }
+            const r = await runPrint(dlgOpts, `dialog:${profile.paperSize}`);
+            finish({
+              success: r.success,
+              reason: r.success ? undefined : r.failureReason,
+              debug: { ...debugBase, strategy: 'interactive-dialog' },
+            });
+            return;
+          }
+
+          // Explicit printer-default mode (respect driver page size)
+          if (profile.usePrinterDefaultOnly) {
+            const o = { ...basePrint, usePrinterDefaultPageSize: true };
+            if (trimmedDevice) o.deviceName = trimmedDevice;
+            const r = await runPrint(o, 'printer-default-only');
+            finish({
+              success: r.success,
+              reason: r.success ? undefined : r.failureReason,
+              debug: { ...debugBase, strategy: 'printer-default-only' },
+            });
+            return;
+          }
+
+          // Sheet paper modes (A4 / A5 / Letter): pass explicit pageSize first, retry with printer default if needed
+          if (!profile.isThermal) {
+            const sheetOpts = { ...basePrint, pageSize: profile.explicitPageSize };
+            if (trimmedDevice) sheetOpts.deviceName = trimmedDevice;
+            let r = await runPrint(sheetOpts, `sheet:${profile.paperSize}`);
+            if (!r.success) {
+              const retryOpts = { ...basePrint, usePrinterDefaultPageSize: true };
+              if (trimmedDevice) retryOpts.deviceName = trimmedDevice;
+              r = await runPrint(retryOpts, `sheet:${profile.paperSize}-default-retry`);
+            }
+            finish({
+              success: r.success,
+              reason: r.success ? undefined : r.failureReason,
+              debug: { ...debugBase, strategy: `sheet-${profile.paperSize}` },
+            });
+            return;
+          }
+
+          // Thermal modes (80mm / 58mm)
+          const explicitThermal = profile.explicitPageSize || { width: 80000, height: 800000 };
+          const explicitFirst = process.env.HASH_POS_PRINT_EXPLICIT_FIRST === '1' || profile.paperSize === '58mm';
 
           if (process.platform === 'win32' && trimmedDevice) {
             let r;
             if (explicitFirst) {
               r = await runPrint(
-                { ...basePrint, deviceName: trimmedDevice, pageSize: explicit80 },
-                'win:80mm-first'
+                { ...basePrint, deviceName: trimmedDevice, pageSize: explicitThermal },
+                `win:${profile.paperSize}-first`
               );
               if (!r.success) {
                 r = await runPrint(
@@ -612,8 +827,8 @@ function scheduleSilentPrint(html, printerName) {
               );
               if (!r.success) {
                 r = await runPrint(
-                  { ...basePrint, deviceName: trimmedDevice, pageSize: explicit80 },
-                  'win:80mm-retry'
+                  { ...basePrint, deviceName: trimmedDevice, pageSize: explicitThermal },
+                  `win:${profile.paperSize}-retry`
                 );
               }
             }
@@ -628,26 +843,27 @@ function scheduleSilentPrint(html, printerName) {
             return;
           }
 
-          const o = { ...basePrint, pageSize: explicit80 };
+          const o = { ...basePrint, pageSize: explicitThermal };
           if (trimmedDevice) o.deviceName = trimmedDevice;
-          const r = await runPrint(o, 'explicit-80mm');
+          const r = await runPrint(o, `explicit-${profile.paperSize}`);
           finish({
             success: r.success,
             reason: r.success ? undefined : r.failureReason,
-            debug: { ...debugBase, strategy: 'explicit-80mm' },
+            debug: { ...debugBase, strategy: `explicit-${profile.paperSize}` },
           });
         })().catch((e) => {
           logPrint('خطأ مسار الطباعة', e);
-          finish({ success: false, error: e.message, debug: { error: e.message } });
+          finish({ success: false, error: e.message, debug: { error: e.message, paperSize: profile.paperSize } });
         });
       });
 
+      const timeoutMs = profile.silent ? 30000 : 120000;
       setTimeout(() => {
         if (!settled) {
-          logPrint('انتهت مهلة 30 ثانية');
+          logPrint(`انتهت مهلة ${Math.round(timeoutMs / 1000)} ثانية`);
           finish({ success: false, reason: 'timeout' });
         }
-      }, 30000);
+      }, timeoutMs);
     } catch (e) {
       logPrint('خطأ فادح', e);
       cleanupFile();
@@ -1858,41 +2074,7 @@ function setupNetworkSync() {
     }
   });
 
-  // ── Cached embedded Cairo Arabic/Latin fonts for pixel-perfect offline A4 PDF exports ──
-  let cachedCairoPdfFontCss = null;
-  function getEmbeddedCairoPdfFontCss() {
-    if (cachedCairoPdfFontCss !== null) return cachedCairoPdfFontCss;
-    const weights = [400, 600, 700, 800];
-    const subsets = [
-      {
-        key: 'arabic',
-        range: 'U+0600-06FF,U+0750-077F,U+0870-088E,U+0890-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC',
-      },
-      {
-        key: 'latin',
-        range: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD',
-      },
-    ];
-    const fontsDir = path.join(__dirname, 'node_modules', '@fontsource', 'cairo', 'files');
-    const rules = [];
-    for (const weight of weights) {
-      for (const subset of subsets) {
-        const fontFile = path.join(fontsDir, `cairo-${subset.key}-${weight}-normal.woff2`);
-        try {
-          if (fs.existsSync(fontFile)) {
-            const b64 = fs.readFileSync(fontFile).toString('base64');
-            rules.push(
-              `@font-face{font-family:'Cairo';font-style:normal;font-weight:${weight};font-display:block;src:url('data:font/woff2;base64,${b64}') format('woff2');unicode-range:${subset.range};}`
-            );
-          }
-        } catch (fontErr) {
-          console.warn('[PDF] Could not embed font file:', fontFile, fontErr.message);
-        }
-      }
-    }
-    cachedCairoPdfFontCss = rules.join('\n');
-    return cachedCairoPdfFontCss;
-  }
+  // (getEmbeddedCairoPdfFontCss معرّفة على مستوى الوحدة وتُشارك بين الطباعة وتصدير PDF)
 
   function sanitizePdfFilename(rawName) {
     let clean = String(rawName || 'report.pdf')
@@ -2091,12 +2273,40 @@ function setupNetworkSync() {
   });
 
   ipcMain.handle('print-to-device', async (event, data) => {
-    const { html, printerName } = data || {};
-    return scheduleSilentPrint(html, printerName);
+    const {
+      html,
+      printerName,
+      paperSize,
+      orientation,
+      landscape,
+      copies,
+      silent,
+      margins,
+      jobLabel,
+    } = data || {};
+    return scheduleSilentPrint(html, printerName, {
+      paperSize,
+      orientation,
+      landscape,
+      copies,
+      silent,
+      margins,
+      jobLabel,
+    });
   });
 
-  ipcMain.handle('print-receipt', async (event, html) => {
-    return scheduleSilentPrint(typeof html === 'string' ? html : '', '');
+  ipcMain.handle('print-receipt', async (event, payload) => {
+    if (typeof payload === 'string') {
+      return scheduleSilentPrint(payload, '', { paperSize: '80mm' });
+    }
+    const { html, printerName, paperSize, orientation, landscape, copies, silent } = payload || {};
+    return scheduleSilentPrint(typeof html === 'string' ? html : '', printerName || '', {
+      paperSize: paperSize || '80mm',
+      orientation,
+      landscape,
+      copies,
+      silent,
+    });
   });
 
   // notify-db-changed: مُعالج على مستوى الوحدة (broadcastDBChanged) بعد setupNetworkSync
@@ -3420,7 +3630,7 @@ const EXCLUDED_CLOUD_SETTING_KEYS = new Set([
   'hr_expenses', 'day_history', 'shift_history', 'day_closures_migrated_v1',
   // Per-device POS, printer, UI, and security-sensitive keys (NEVER sync locally or to Cloud)
   'pos_suspended_orders', 'pos_order_edit_draft', 'pos_view_mode',
-  'cashier_printer', 'printer_aliases',
+  'cashier_printer', 'printer_aliases', 'print_device_printers',
   'sys_theme', 'mc_sidebar_collapsed', 'mc_perf_override', 'mc_fast_nav',
   'dashboard_kpi_order', '_dashboard_kpi_snap', '_restore_pending',
   'hide_backup_migration_help', 'show_migration_prompt',

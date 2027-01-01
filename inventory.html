@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <script src="page-transition.js"></script>
@@ -207,7 +207,7 @@
                             </div>
                             <button type="button" class="inv-btn-outline" id="btn-inv-filter"><i class="ph ph-funnel"></i> تصفية</button>
                             <button class="inv-btn-outline" onclick="window.exportTableToCSV('inventory_report.csv')"><i class="ph ph-download-simple"></i> تصدير (Excel)</button><button class="btn btn-outline" style="font-size:13px; margin-right:10px; border-color:#e11d48; color:#e11d48;" onclick="window.exportPageToPDF('تقرير_مستر_كاشير.pdf')"><i class="ph ph-file-pdf"></i> تصدير (PDF)</button>
-                            <button class="inv-btn-outline" onclick="window.print()"><i class="ph ph-printer"></i> جرد المخزن (طباعة)</button>
+                            <button class="inv-btn-outline" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('inventory') : window.print()"><i class="ph ph-printer"></i> جرد المخزن (طباعة)</button>
                             <button type="button" class="inv-btn-solid bg-blue" id="btn-add-product"><i class="ph ph-plus"></i> تعريف منتج جديد</button>
                         </div>
                     </div>
@@ -475,6 +475,7 @@
     </div>
 
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="inventory.js"></script>

@@ -1195,10 +1195,10 @@
         </div>
         <table class="kv-table">
           <tbody>
-            <tr>
+            ${Number(totalTax || 0) > 0 ? `<tr>
               <td class="kv-k">إجمالي الضريبة (مشمولة)</td>
               <td class="kv-v">${escapeHtml(curFormat(totalTax))}</td>
-            </tr>
+            </tr>` : ''}
             <tr>
               <td class="kv-k">إجمالي المرتجعات</td>
               <td class="kv-v val-negative">${escapeHtml(curFormat(totalReturns))}</td>

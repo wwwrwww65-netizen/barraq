@@ -31,13 +31,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function getTaxRate() {
         try {
-            const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-            if (s.taxRate !== undefined) {
-                const n = parseFloat(s.taxRate);
-                if (Number.isFinite(n) && n >= 0) return n;
+            if (window.MisterSmartPrint && typeof window.MisterSmartPrint.getEffectiveTaxPercent === 'function') {
+                return window.MisterSmartPrint.getEffectiveTaxPercent();
             }
+            const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
+            const raw = s.taxRate === null || s.taxRate === undefined ? '' : String(s.taxRate).trim();
+            if (raw === '') return 0;
+            const n = parseFloat(raw);
+            if (Number.isFinite(n) && n > 0) return n;
         } catch (_) {}
-        return 15;
+        return 0;
     }
 
     function canSeeAllCashiers() {
@@ -347,7 +350,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <tr><td>إجمالي المصروفات والتكاليف</td><td>${curFmt(f.totalExpenses)}</td><td>تشغيلية (${curFmt(f.opExpenses)}) + رواتب وسلف (${curFmt(f.hrExpenses)}) + مشتريات (${curFmt(f.purchasesTotal)})</td></tr>
                 <tr><td>صافي الربح التشغيلي</td><td style="color:${f.netProfit < 0 ? 'red' : 'green'}; direction:ltr; text-align:right;">${curFmt(f.netProfit)}</td><td>الإيرادات الصافية ناقص إجمالي المصروفات</td></tr>
                 <tr><td>هامش الربح التشغيلي</td><td style="color:${f.profitMargin < 0 ? 'red' : 'green'};">${f.profitMargin}%</td><td>نسبة الربح إلى الإيرادات</td></tr>
-                <tr><td>ضريبة القيمة المضافة المشمولة</td><td>${curFmt(f.taxAmount)}</td><td>مشمولة في صافي المبيعات (${report.taxRate}%)</td></tr>
+                ${Number(report.taxRate) > 0 ? `<tr><td>ضريبة القيمة المضافة المشمولة</td><td>${curFmt(f.taxAmount)}</td><td>مشمولة في صافي المبيعات (${report.taxRate}%)</td></tr>` : ''}
                 <tr><td>عدد الطلبات المكتملة</td><td>${f.ordersCount} طلب</td><td>بعد استبعاد المرتجعات (${f.returnsCount} مرتجع)</td></tr>
                 <tr><td>متوسط قيمة الطلب</td><td>${curFmt(f.avgOrderValue)}</td><td>صافي المبيعات ÷ عدد الطلبات</td></tr>
             `;

@@ -129,8 +129,19 @@ function maybeRunKitchenStockSoundCheck(db) {
 async function sendKitchenHtmlToPrinter(fullHtmlDoc) {
     try {
         const { ipcRenderer } = require('electron');
-        const pName = (typeof localStorage !== 'undefined' && localStorage.getItem('cashier_printer')) || '';
-        const res = await ipcRenderer.invoke('print-to-device', { html: fullHtmlDoc, printerName: pName });
+        const kpCfg = (typeof window !== 'undefined' && window.MisterSmartPrint && typeof window.MisterSmartPrint.resolveReportPrintConfig === 'function')
+            ? window.MisterSmartPrint.resolveReportPrintConfig('kitchen_production')
+            : null;
+        const pName = kpCfg ? kpCfg.printerName : ((typeof localStorage !== 'undefined' && localStorage.getItem('cashier_printer')) || '');
+        const res = await ipcRenderer.invoke('print-to-device', {
+            html: fullHtmlDoc,
+            printerName: pName,
+            paperSize: kpCfg ? kpCfg.paperSize : '80mm',
+            orientation: kpCfg ? kpCfg.orientation : 'portrait',
+            copies: kpCfg ? kpCfg.copies : 1,
+            silent: kpCfg ? kpCfg.printMode !== 'dialog' : true,
+            jobLabel: 'kitchen-production',
+        });
         if (res && res.success) {
             if (res.debug) console.log('[kitchen.print]', res.debug);
             return;
@@ -1035,6 +1046,39 @@ window.printKitchenReport = function() {
     });
     if (type !== 'all') txs = txs.filter(t => t.type === type);
     const totalQty = txs.reduce((s,t) => s + t.qty, 0);
+    if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+        const periodNames = { all: 'الكل', today: 'اليوم', week: 'آخر 7 أيام', month: 'هذا الشهر' };
+        const typeNames = { all: 'الكل', receive: 'استلام', deliver: 'تسليم' };
+        window.MisterSmartPrint.printReport('kitchen_production', {
+            model: {
+                title: 'تقرير المطبخ والإنتاج',
+                meta: [
+                    { label: 'الفترة', value: periodNames[period] || period },
+                    { label: 'نوع الحركة', value: typeNames[type] || type },
+                ],
+                kpis: [
+                    { label: 'عدد العمليات', value: String(txs.length) },
+                    { label: 'إجمالي الكميات', value: String(totalQty) },
+                ],
+                tables: [{
+                    title: 'حركات الإنتاج والاستلام والتسليم',
+                    headers: ['رقم العملية', 'النوع', 'الصنف', 'الكمية', 'التاريخ', 'المستخدم'],
+                    rows: txs.map((t) => ({
+                        cells: [
+                            `#${t.id}`,
+                            t.type === 'receive' ? 'استلام' : 'تسليم',
+                            t.itemName || '—',
+                            String(t.qty || 0),
+                            new Date(t.date).toLocaleString('ar-SA'),
+                            t.user || '-',
+                        ],
+                    })),
+                }],
+                totals: [{ label: 'إجمالي الكميات', value: String(totalQty), highlight: true }],
+            },
+        });
+        return;
+    }
     const rows = txs.map(t => `
         <tr>
             <td>#${t.id}</td>

@@ -192,7 +192,7 @@
                         <button type="button" id="btn-export-stats-pdf" class="btn btn-outline stats-btn-pdf" onclick="window.exportStatisticsPDF()">
                             <i class="ph ph-file-pdf"></i> تصدير (PDF)
                         </button>
-                        <button type="button" class="btn btn-outline" onclick="window.print()">
+                        <button type="button" class="btn btn-outline" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('statistics') : window.print()">
                             <i class="ph ph-printer"></i> طباعة
                         </button>
                     </div>
@@ -514,6 +514,7 @@
     <!-- Scripts — ORDER MATTERS -->
     <script src="modern-date.js"></script>
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="payment-split.js"></script>

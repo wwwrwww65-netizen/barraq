@@ -425,7 +425,7 @@
                 <button type="button" id="btn-export-closures-list-pdf" onclick="exportFilteredClosuresPDF()" class="btn-header-pdf">
                     <i class="ph-fill ph-file-pdf"></i> تصدير السجل PDF
                 </button>
-                <button type="button" onclick="window.print()" class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary); padding:10px 18px; border-radius:10px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:8px; font-size:14px; background:transparent;">
+                <button type="button" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('day_closures_list') : window.print()" class="btn btn-outline" style="border-color:var(--border-color); color:var(--text-primary); padding:10px 18px; border-radius:10px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:8px; font-size:14px; background:transparent;">
                     <i class="ph ph-printer"></i> طباعة هذه الصفحة
                 </button>
             </div>
@@ -625,6 +625,7 @@
 </div>
 
 <script src="currency-helper.js"></script>
+<script src="print-engine.js"></script>
 <script src="thermal-receipt-updated.js"></script>
 <script src="script.js"></script>
 <script src="db-helper.js"></script>
@@ -1536,6 +1537,56 @@ document.addEventListener('DOMContentLoaded', async () => {
     </div>
 </body>
 </html>`;
+
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            const histTaxEnabled = window.MisterSmartPrint.isTaxEnabled() || Number(c.totalTax || 0) > 0;
+            const delivRows = [];
+            if (c.deliveryBreakdown && typeof c.deliveryBreakdown === 'object') {
+                Object.entries(c.deliveryBreakdown).forEach(([comp, amt]) => {
+                    if (Number(amt) > 0) delivRows.push({ cells: [comp, curPlain(amt)] });
+                });
+            }
+            const adjRows = [];
+            if (histTaxEnabled) adjRows.push({ cells: ['الضريبة', totalTax] });
+            adjRows.push({ cells: ['المرتجعات', totalReturns] });
+            adjRows.push({ cells: ['المصروفات', totalExpenses] });
+            if (Number(c.totalSafeDrops || 0) > 0) adjRows.push({ cells: ['المُرحَّل للخزينة', curPlain(c.totalSafeDrops)] });
+            if (Number(c.totalSafeTopUps || 0) > 0) adjRows.push({ cells: ['تغذية من الخزينة', curPlain(c.totalSafeTopUps)] });
+
+            await window.MisterSmartPrint.printReport('day_closure', {
+                logoBase64,
+                model: {
+                    title: 'تقرير إقفال اليوم الكامل (X-Report)',
+                    subtitle: managerName,
+                    meta: [{ label: 'التاريخ والوقت', value: `${date} - ${datetime}` }],
+                    tables: [
+                        {
+                            title: 'ملخص اليوم الكامل (سجل تاريخي)',
+                            headers: ['البند', 'القيمة'],
+                            rows: [
+                                { cells: ['عدد الطلبات', String(totalOrders)] },
+                                ...delivRows,
+                                { cells: ['إجمالي الكاش', totalCash] },
+                                { cells: ['إجمالي الشبكة', totalNetwork] },
+                                { cells: ['إجمالي الدخل', totalIncome] },
+                            ],
+                        },
+                        {
+                            title: histTaxEnabled ? 'الضريبة والتعديلات' : 'التعديلات والدرج',
+                            headers: ['البند', 'القيمة'],
+                            rows: adjRows,
+                        },
+                    ],
+                    totals: [
+                        { label: 'إجمالي المبيعات', value: totalSales, highlight: true },
+                        { label: 'الإجمالي مع التوصيل', value: totalWithHS },
+                        { label: 'رصيد الدرج', value: drawerTotal, highlight: true },
+                    ],
+                    notes: 'تم إقفال اليوم بالكامل — سجل تاريخي مقفل ومؤرشف',
+                },
+            });
+            return;
+        }
 
         try {
             const cashierPrinter = localStorage.getItem('cashier_printer') || '';

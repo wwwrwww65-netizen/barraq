@@ -189,7 +189,7 @@
                         <span>المجموع الفرعي</span>
                         <span id="cart-subtotal">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
-                    <div class="summary-line">
+                    <div class="summary-line" id="cart-tax-row">
                         <span id="cart-tax-label"><i class="ph ph-receipt"></i> ضريبة ق.م (15%)</span>
                         <span id="cart-tax">0.00 <span class="js-cur-sym">ر.س</span></span>
                     </div>
@@ -297,7 +297,7 @@
             <img src="2222.png" alt="Logo" id="r-store-logo" style="width: 80px; height: 80px; margin: 0 auto; display: block; filter: grayscale(100%); border-radius: 50%;">
             <br>
             <h2 id="r-store-name" style="margin: 0; font-size: 20px; font-weight: 800;">Mister Smart</h2>
-            <p id="r-store-tax" style="margin: 5px 0; font-size: 14px;">الرقم الضريبي: 310000000000003</p>
+            <p id="r-store-tax" style="margin: 5px 0; font-size: 14px; display: none;"></p>
             <p id="r-store-branch" style="margin: 5px 0; font-size: 14px;">شارع المعارض جوار محطة مزايا</p>
             
             <div style="border-bottom: 2px dashed #000; margin: 15px 0;"></div>
@@ -327,15 +327,15 @@
                 <strong id="r-subtotal">0.00 <span class="js-cur-sym">ر.س</span></strong>
             </div>
             <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;">
-                <span>الإجمالي النهائي (شامل الضريبة):</span>
+                <span id="r-total-label">الإجمالي النهائي:</span>
                 <strong id="r-total">0.00</strong>
             </div>
             <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:5px;">
                 <span>الخصم:</span>
                 <span id="r-discount">0.00</span>
             </div>
-            <div style="display:flex; justify-content:space-between; font-size:12px; color:#555;">
-                <span id="r-tax-rate-label">قيمة الضريبة المضافة 15%:</span>
+            <div id="r-tax-row" style="display:none; justify-content:space-between; font-size:12px; color:#555;">
+                <span id="r-tax-rate-label"></span>
                 <span id="r-tax">0.00</span>
             </div>
             <div style="display:flex; justify-content:space-between; font-size:16px; font-weight:bold; margin-top:10px; border-top: 1px solid #000; padding-top: 5px;">
@@ -496,6 +496,7 @@
     <script src="node_modules/html2canvas/dist/html2canvas.min.js"></script>
     <script src="db-helper.js"></script>
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="script.js"></script>
     <script src="promotion-engine.js"></script>
     <script src="thermal-receipt-updated.js"></script>

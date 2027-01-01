@@ -250,7 +250,11 @@
         });
 
         document.getElementById('btn-journal-print')?.addEventListener('click', () => {
-            window.print();
+            if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+                window.MisterSmartPrint.printReport('journal');
+            } else {
+                window.print();
+            }
         });
 
         window.exportJournalFullCSV = async function () {

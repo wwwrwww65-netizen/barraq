@@ -145,7 +145,7 @@
             <div class="header-export-actions no-print">
                 <button type="button" class="btn-report-action excel" onclick="exportCashierReportExcel()"><i class="ph-fill ph-file-xls"></i> تصدير (Excel)</button>
                 <button type="button" class="btn-report-action pdf" onclick="exportCashierReportPdfBtn()"><i class="ph-fill ph-file-pdf"></i> تصدير (PDF)</button>
-                <button type="button" class="btn-report-action" onclick="window.print()"><i class="ph ph-printer"></i> طباعة التقرير</button>
+                <button type="button" class="btn-report-action" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('cashier_report') : window.print()"><i class="ph ph-printer"></i> طباعة التقرير</button>
             </div>
         </div>
 
@@ -252,6 +252,7 @@
 </div>
 
 <script src="currency-helper.js"></script>
+<script src="print-engine.js"></script>
 <script src="script.js"></script>
 <script src="db-helper.js"></script>
 <script src="payment-split.js"></script>

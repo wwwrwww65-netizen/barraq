@@ -545,16 +545,18 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
-        let taxRate = 0.15;
-        const sStr = localStorage.getItem('restaurant_settings');
-        if (sStr) {
+        const taxCfg = window.MisterSmartPrint ? window.MisterSmartPrint.getSystemTaxConfig() : (() => {
             try {
-                const sSet = JSON.parse(sStr);
-                if (sSet.taxRate !== undefined) taxRate = parseFloat(sSet.taxRate) / 100;
-            } catch (_) {}
-        }
+                const sSet = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
+                const raw = sSet.taxRate === null || sSet.taxRate === undefined ? '' : String(sSet.taxRate).trim();
+                const r = raw === '' ? NaN : parseFloat(raw);
+                return { enabled: Number.isFinite(r) && r > 0, ratio: Number.isFinite(r) && r > 0 ? r / 100 : 0, percent: Number.isFinite(r) && r > 0 ? r : 0 };
+            } catch (_) { return { enabled: false, ratio: 0, percent: 0 }; }
+        })();
 
-        const taxAmt = (Number(order.total) || 0) - ((Number(order.total) || 0) / (1 + taxRate));
+        const taxRowEl = document.getElementById('mod-tax-row');
+        const taxAmt = taxCfg.enabled ? ((Number(order.total) || 0) - ((Number(order.total) || 0) / (1 + taxCfg.ratio))) : 0;
+        if (taxRowEl) taxRowEl.style.display = taxCfg.enabled ? '' : 'none';
         document.getElementById('mod-tax').innerText = xf(taxAmt);
         document.getElementById('mod-total').innerText = xf(order.total);
 
@@ -635,22 +637,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!currentModalOrder) return;
 
         try {
-            const thermalReceipt = require('./thermal-receipt-updated.js');
+            const thermalReceipt = window.MisterCasherReceipt;
+            if (!thermalReceipt || typeof thermalReceipt.printCustomerReceipt !== 'function') {
+                throw new Error('وحدة طباعة الفواتير غير محمّلة.');
+            }
             const printCustomerReceipt = thermalReceipt.printCustomerReceipt;
 
             const items = currentModalOrder.items || [];
             const subtotal = items.reduce((sum, item) => sum + ((item.qty || 0) * (item.price || 0)), 0);
-            const discount = currentModalOrder.discount || 0;
+            const discount = Number(currentModalOrder.discount) || 0;
 
-            let taxRate = 0.15;
-            try {
-                const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-                const rate = parseFloat(s.taxRate);
-                taxRate = isNaN(rate) ? 0.15 : rate / 100;
-            } catch (_) {}
-
-            const taxAmount = (subtotal - discount) * taxRate;
-            const total = currentModalOrder.total || (subtotal - discount + taxAmount);
+            const taxCfg = window.MisterSmartPrint ? window.MisterSmartPrint.getSystemTaxConfig() : { enabled: false, ratio: 0, percent: 0 };
+            const total = Number(currentModalOrder.total) || Math.max(0, subtotal - discount);
+            const taxAmount = taxCfg.enabled ? (total - (total / (1 + taxCfg.ratio))) : 0;
 
             const paymentMethod = currentModalOrder.paymentMethod || 'نقدي';
             const paymentLabel = paymentMethod === 'cash' || paymentMethod === 'نقدي' ? 'نقدي (كاش)' :
@@ -661,33 +660,58 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const itemTotal = (item.qty || 0) * (item.price || 0);
                 itemsHtml += `
                     <tr style="border-bottom: 1px dashed #ddd;">
-                        <td style="padding: 2mm 0; text-align: right; max-width: 35mm; word-wrap: break-word;">${item.name || ''}</td>
-                        <td style="padding: 2mm 0; text-align: center; width: 12mm; font-weight: 700;">${item.qty || 0}</td>
-                        <td style="padding: 2mm 0; text-align: left; width: 18mm; font-weight: 600;">${formatCurrency(itemTotal)}</td>
+                        <td class="item-name" style="padding: 2mm 0; text-align: right;">${esc(item.name || '')}</td>
+                        <td class="item-qty" style="padding: 2mm 0; text-align: center; font-weight: 700;">${item.qty || 0}</td>
+                        <td class="item-price" style="padding: 2mm 0; text-align: left; font-weight: 600;">${formatCurrency(itemTotal)}</td>
                     </tr>
                 `;
             });
 
+            const cleanOrderId = window.MisterSmartPrint
+                ? window.MisterSmartPrint.normalizeOrderIdDisplay(currentModalOrder.orderId)
+                : String(currentModalOrder.orderId || '');
+
             const receiptSnap = {
                 orderType: currentModalOrder.type || 'محلي',
                 tableText: currentModalOrder.table ? 'لـ: ' + currentModalOrder.table : '',
-                orderId: '#' + (currentModalOrder.orderId || ''),
+                orderId: cleanOrderId,
                 date: currentModalOrder.date || new Date(currentModalOrder.timestamp || Date.now()).toLocaleString('ar-SA-u-nu-latn'),
+                cashierName: currentModalOrder.cashier || currentModalOrder.emp || '',
                 itemsHtml: itemsHtml,
-                subtotalText: formatCurrency(subtotal),
+                subtotalText: formatCurrency(taxCfg.enabled ? (total - taxAmount + discount) : subtotal),
                 totalText: formatCurrency(total),
                 discountText: discount > 0 ? formatCurrency(discount) : formatCurrency(0),
-                taxLabel: `قيمة الضريبة المضافة ${Math.round(taxRate * 100 * 100) / 100}%:`,
-                taxText: formatCurrency(taxAmount),
+                taxEnabled: taxCfg.enabled,
+                taxLabel: taxCfg.enabled ? `قيمة الضريبة المضافة ${taxCfg.percent}%:` : '',
+                taxText: taxCfg.enabled ? formatCurrency(taxAmount) : '',
                 paymentText: paymentLabel,
                 qrSrc: '',
                 notesText: currentModalOrder.notes || currentModalOrder.orderNotes || ''
             };
 
-            await printCustomerReceipt(receiptSnap);
+            await printCustomerReceipt(receiptSnap, '', { forcePrint: true });
         } catch (e) {
             console.error('❌ Reprint failed:', e);
             alert('حدث خطأ أثناء إعادة الطباعة: ' + e.message);
+        }
+    };
+
+    window.printOrderWaiterSlips = async function () {
+        if (!currentModalOrder || !window.MisterSmartPrint) return;
+        try {
+            const slice = await window.dbReadSlice(['products', 'categories']);
+            const prods = Array.isArray(slice && slice.products) ? slice.products : [];
+            const cats = Array.isArray(slice && slice.categories) ? slice.categories : [];
+            const results = await window.MisterSmartPrint.printWaiterTickets(currentModalOrder, prods, cats, {
+                orderTypeLabel: currentModalOrder.type || 'محلي',
+                tableText: currentModalOrder.table ? 'طاولة: ' + currentModalOrder.table : '',
+            });
+            if (!results || results.length === 0) {
+                alert('طباعة فواتير المباشر متوقفة في الإعدادات أو لا توجد أصناف مشمولة في هذا الطلب.');
+            }
+        } catch (e) {
+            console.error('❌ Waiter slips reprint failed:', e);
+            alert('تعذرت طباعة فواتير المباشر: ' + e.message);
         }
     };
 

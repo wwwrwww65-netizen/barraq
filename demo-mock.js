@@ -330,7 +330,7 @@ window.addEventListener('beforeprint', () => {
                     <div style="display:flex; flex-direction:column; gap:4px;">
                         ${sys.branch ? `<p style="margin:0; font-size:14px; font-weight:600; color:#475569 !important;"><i class="ph ph-map-pin" style="font-size:14px;"></i> ${sys.branch}</p>` : ''}
                         ${sys.phone ? `<p style="margin:0; font-size:14px; font-weight:600; color:#475569 !important;" dir="ltr"><i class="ph ph-phone" style="font-size:14px;"></i> ${sys.phone}</p>` : ''}
-                        ${sys.tax ? `<p style="margin:0; font-size:13px; font-weight:600; color:#64748b !important;">الرقم الضريبي: <span dir="ltr">${sys.tax}</span></p>` : ''}
+                        ${(Number(sys.taxRate) > 0 && sys.tax && sys.tax !== '300123456780003' && sys.tax !== '310000000000003') ? `<p style="margin:0; font-size:13px; font-weight:600; color:#64748b !important;">الرقم الضريبي: <span dir="ltr">${sys.tax}</span></p>` : ''}
                         ${sys.whatsapp ? `<p style="margin:0; font-size:13px; font-weight:600; color:#64748b !important;" dir="ltr"><i class="ph ph-whatsapp-logo" style="font-size:14px;"></i> ${sys.whatsapp}</p>` : ''}
                     </div>
                 </div>
@@ -350,7 +350,7 @@ window.addEventListener('beforeprint', () => {
                     <div style="border:2px solid #cbd5e1 !important; padding:14px 18px; border-radius:10px; display:inline-block; text-align:right; background:#f8fafc !important; box-shadow:0 2px 8px rgba(0,0,0,0.05) !important;">
                         <p style="margin:0 0 8px; font-size:12px; font-weight:700; color:#64748b !important; text-transform:uppercase; letter-spacing:0.5px;">تاريخ ووقت التصدير</p>
                         <p style="margin:0; font-weight:900; font-size:15px; color:#0f172a !important;" dir="ltr">${dateStr}</p>
-                        ${sys.taxRate ? `<p style="margin:6px 0 0 0; font-size:12px; font-weight:600; color:#64748b !important;">نسبة الضريبة: ${sys.taxRate}%</p>` : ''}
+                        ${Number(sys.taxRate) > 0 ? `<p style="margin:6px 0 0 0; font-size:12px; font-weight:600; color:#64748b !important;">نسبة الضريبة: ${Number(sys.taxRate)}%</p>` : ''}
                     </div>
                 </div>
                 

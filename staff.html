@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 
 <head>
@@ -1061,7 +1061,7 @@
                             <button class="hr-btn-solid" id="btn-start-new-cycle"
                                 style="background:rgba(245,158,11,0.2); border:1px solid rgba(245,158,11,0.35); color:#fbbf24;"><i
                                     class="ph ph-arrow-counter-clockwise"></i> بدء شهر جديد (تصفير الكل)</button>
-                            <button class="hr-btn-solid bg-indigo"><i class="ph ph-printer"></i> طباعة المسير</button>
+                            <button type="button" class="hr-btn-solid bg-indigo" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('staff', { title: 'مسير رواتب الموظفين', rootElement: document.getElementById('view-payroll') }) : window.print()"><i class="ph ph-printer"></i> طباعة المسير</button>
                         </div>
                     </div>
                     <div id="payroll-cycle-meta" style="margin-bottom:16px; font-size:13px; color:var(--text-muted);">
@@ -1605,6 +1605,7 @@
     <script src="node_modules/html2canvas/dist/html2canvas.min.js"></script>
     <script src="db-helper.js"></script>
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="wa-notification.js"></script>
     <script src="script.js"></script>
     <script src="staff.js"></script>

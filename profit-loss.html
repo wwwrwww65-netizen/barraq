@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <script src="page-transition.js"></script>
@@ -266,7 +266,7 @@
                     <div class="pl-report-panel">
                         <div class="pl-report-header">
                             <h3><i class="ph ph-receipt"></i> تفصيل قائمة الدخل</h3>
-                            <button class="btn-text" onclick="window.print()"><i class="ph ph-printer"></i> طباعة</button>
+                            <button class="btn-text" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('profit_loss') : window.print()"><i class="ph ph-printer"></i> طباعة</button>
                         </div>
                         <ul class="pl-breakdown-list">
                             <li class="pl-breakdown-item">
@@ -311,6 +311,7 @@
     </div>
 
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="payment-split.js"></script>

@@ -141,7 +141,7 @@
                     <div class="acc-header-btn-group" style="display:flex; gap:10px; margin-top:10px;">
                         <button class="btn btn-primary" style="font-size:13px" onclick="window.exportTableToCSV('expenses.csv')"><i class="ph ph-export"></i> تصدير (Excel)</button>
                         <button class="btn btn-outline" style="font-size:13px; border-color:#e11d48; color:#e11d48;" onclick="exportExpensesPDF()"><i class="ph ph-file-pdf"></i> تصدير (PDF)</button>
-                        <button class="btn btn-outline" style="font-size:13px" onclick="window.print()"><i class="ph ph-printer"></i> طباعة</button>
+                        <button class="btn btn-outline" style="font-size:13px" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('expenses') : window.print()"><i class="ph ph-printer"></i> طباعة</button>
                     </div>
                     <p style="color:var(--text-secondary); font-size:13px; margin-top:8px;">سجل مصروفات التشغيل (إيجارات، رواتب، كهرباء، ونثريات يومية).</p>
                 </div>
@@ -461,6 +461,7 @@
 
     <script src="node_modules/html2canvas/dist/html2canvas.min.js"></script>
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="payment-split.js"></script>

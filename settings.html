@@ -58,6 +58,8 @@
 
                 <a href="#" class="nav-item active settings-tab" data-target="page-info"><i
                         class="ph ph-info"></i><span>المعلومات والبيانات</span></a>
+                <a href="#" class="nav-item settings-tab" data-target="page-printing"><i
+                        class="ph ph-printer"></i><span>تخصيص طباعة الفواتير والتقارير</span></a>
                 <a href="#" class="nav-item settings-tab" data-target="page-whatsapp"><i
                         class="ph ph-whatsapp-logo"></i><span>الربط مع واتساب</span></a>
                 <a href="#" class="nav-item settings-tab" data-target="page-backup"><i
@@ -161,16 +163,16 @@
                                         <label>نسبة ضريبة القيمة المضافة (%)</label>
                                         <div class="input-icon-wrapper" style="position:relative;">
                                             <i class="ph-fill ph-percent" style="color:var(--accent-orange)"></i>
-                                            <input type="number" id="set-tax-rate" class="input-modern" placeholder="15"
-                                                min="0" max="100" step="0.01" value="15" style="padding-left: 55px;">
+                                            <input type="number" id="set-tax-rate" class="input-modern"
+                                                placeholder="اتركه فارغاً لإلغاء الضريبة (مثال: 15)"
+                                                min="0" max="100" step="0.01" style="padding-left: 55px;">
                                             <span
                                                 style="position:absolute; left:16px; top:50%; transform:translateY(-50%); color:var(--accent-orange); font-weight:800; font-size:18px; pointer-events:none;">%</span>
                                         </div>
-                                        <small
-                                            style="color:var(--text-muted); font-size:12px; margin-top:5px; display:block;">
-                                            <i class="ph ph-info"></i> تُطبَّق هذه النسبة تلقائياً على الكاشير وجميع
-                                            الفواتير في النظام
-                                        </small>
+                                        <div id="tax-rate-live-status" class="tax-status-pill tax-off" style="margin-top:8px;">
+                                            <i class="ph-fill ph-info"></i>
+                                            <span>عند ترك الحقل فارغاً أو 0 لن يظهر أي نص أو قيمة للضريبة في الفواتير أبداً.</span>
+                                        </div>
                                     </div>
 
                                     <div class="form-group">
@@ -233,6 +235,329 @@
                                             قانوني)</label>
                                         <input type="text" id="set-currency-label" class="input-modern"
                                             placeholder="مثال: دينار كويتي">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Page 1.5: Print Customization (Invoices & Reports) -->
+                        <div id="page-printing" class="settings-page">
+                            <div class="print-studio-header">
+                                <div class="psh-title-wrap">
+                                    <div class="psh-icon-badge"><i class="ph-fill ph-printer"></i></div>
+                                    <div>
+                                        <h3>تخصيص طباعة الفواتير والتقارير</h3>
+                                        <p>تحكّم كامل بطريقة طباعة فاتورة العميل، وتقسيم فاتورة المباشر حسب أقسام المنيو بنفس رقم الفاتورة والطلب، ومقاس الورق والطابعة لكل تقرير في النظام.</p>
+                                    </div>
+                                </div>
+                                <div class="psh-actions">
+                                    <button type="button" id="btn-refresh-printers" class="btn-print-ghost">
+                                        <i class="ph ph-arrows-clockwise"></i> تحديث الطابعات
+                                    </button>
+                                    <button type="button" id="btn-save-print-only" class="btn-print-accent">
+                                        <i class="ph-fill ph-floppy-disk"></i> حفظ إعدادات الطباعة
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Sub-tabs: Invoices vs Reports -->
+                            <div class="print-subtabs" role="tablist">
+                                <button type="button" class="print-subtab active" data-subtab="print-sub-invoices" role="tab" aria-selected="true">
+                                    <i class="ph-fill ph-receipt"></i>
+                                    <span>أولاً: تخصيص طباعة الفواتير والمباشر</span>
+                                </button>
+                                <button type="button" class="print-subtab" data-subtab="print-sub-reports" role="tab" aria-selected="false">
+                                    <i class="ph-fill ph-files"></i>
+                                    <span>ثانياً: تخصيص طباعة التقارير (جميع الأقسام)</span>
+                                    <span id="pc-reports-custom-count" class="pc-pill-count">0 مخصص</span>
+                                </button>
+                            </div>
+
+                            <!-- SUB-TAB 1: INVOICES & WAITER SPLITS -->
+                            <div id="print-sub-invoices" class="print-subpanel active">
+                                <div class="print-invoices-layout">
+                                    <div class="print-controls-col">
+                                        <!-- Card 1: Customer Invoice -->
+                                        <div class="settings-card pc-card">
+                                            <div class="sc-header pc-card-header">
+                                                <div class="pc-card-title">
+                                                    <i class="ph-fill ph-receipt" style="color:#38bdf8;"></i>
+                                                    <div>
+                                                        <h3>فاتورة العميل (كامل الأصناف)</h3>
+                                                        <span class="pc-card-sub">تُطبع بكامل أصناف الطلب والإجماليات للعميل.</span>
+                                                    </div>
+                                                </div>
+                                                <label class="switch" title="تفعيل الطباعة التلقائية عند الدفع">
+                                                    <input type="checkbox" id="pc-cust-autoprint" checked>
+                                                    <span class="slider round"></span>
+                                                </label>
+                                            </div>
+
+                                            <div class="pc-field-grid">
+                                                <div class="form-group">
+                                                    <label>طابعة فاتورة العميل</label>
+                                                    <select id="pc-cust-printer" class="input-modern pc-select">
+                                                        <option value="">نفس طابعة الكاشير / افتراضي النظام</option>
+                                                    </select>
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>نوع ومقاس الورق</label>
+                                                    <select id="pc-cust-paper" class="input-modern pc-select">
+                                                        <option value="80mm">حراري 80mm (كاشير قياسي)</option>
+                                                        <option value="58mm">حراري 58mm (كاشير صغير)</option>
+                                                        <option value="A4">ورق A4 (فاتورة رسمية)</option>
+                                                        <option value="A5">ورق A5 (نصف صفحة)</option>
+                                                        <option value="printer-default">حسب إعداد الطابعة الافتراضي</option>
+                                                    </select>
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>أسلوب الطباعة</label>
+                                                    <select id="pc-cust-mode" class="input-modern pc-select">
+                                                        <option value="silent">طباعة مباشرة صامتة (فورية)</option>
+                                                        <option value="preview">معاينة قبل الطباعة</option>
+                                                        <option value="dialog">فتح نافذة طباعة الويندوز</option>
+                                                    </select>
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>عدد النسخ</label>
+                                                    <input type="number" id="pc-cust-copies" class="input-modern" min="1" max="10" value="1">
+                                                </div>
+                                            </div>
+
+                                            <div class="pc-toggles-label">العناصر الظاهرة في فاتورة العميل:</div>
+                                            <div class="pc-chip-toggles">
+                                                <label class="pc-chip-toggle"><input type="checkbox" id="pc-cust-logo" checked><span>شعار المطعم</span></label>
+                                                <label class="pc-chip-toggle"><input type="checkbox" id="pc-cust-branch" checked><span>العنوان والفرع</span></label>
+                                                <label class="pc-chip-toggle"><input type="checkbox" id="pc-cust-phone" checked><span>رقم الهاتف</span></label>
+                                                <label class="pc-chip-toggle"><input type="checkbox" id="pc-cust-cashier" checked><span>اسم الكاشير</span></label>
+                                                <label class="pc-chip-toggle"><input type="checkbox" id="pc-cust-notes" checked><span>ملاحظات الطلب</span></label>
+                                                <label class="pc-chip-toggle"><input type="checkbox" id="pc-cust-qr" checked><span>رمز QR (مع الضريبة)</span></label>
+                                                <label class="pc-chip-toggle"><input type="checkbox" id="pc-cust-footer" checked><span>رسالة الترحيب</span></label>
+                                            </div>
+                                        </div>
+
+                                        <!-- Card 2: Waiter / Department Ticket -->
+                                        <div class="settings-card pc-card">
+                                            <div class="sc-header pc-card-header">
+                                                <div class="pc-card-title">
+                                                    <i class="ph-fill ph-split-vertical" style="color:#10b981;"></i>
+                                                    <div>
+                                                        <h3>فاتورة المباشر وتقسيم أقسام المنيو</h3>
+                                                        <span class="pc-card-sub">عند عدم وجود طابعات داخل الأقسام: يُطبع كل قسم في ورقة منفصلة بنفس رقم الفاتورة والطلب.</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div class="pc-waiter-modes" id="pc-waiter-mode-cards">
+                                                <label class="pc-mode-card active" data-mode="split_by_category">
+                                                    <input type="radio" name="pc_waiter_mode" value="split_by_category" checked>
+                                                    <div class="pc-mode-icon"><i class="ph-fill ph-cards"></i></div>
+                                                    <div class="pc-mode-body">
+                                                        <div class="pc-mode-head">
+                                                            <strong>مقسّمة حسب أقسام المنيو</strong>
+                                                            <span class="pc-rec-tag">مُوصى به</span>
+                                                        </div>
+                                                        <p>كل قسم من أقسام المنيو يُطبع في ورقة منفصلة مستقلة بنفس رقم الفاتورة والطلب ليأخذها المباشر لكل قسم لتجهيز الطلب.</p>
+                                                    </div>
+                                                </label>
+
+                                                <label class="pc-mode-card" data-mode="combined">
+                                                    <input type="radio" name="pc_waiter_mode" value="combined">
+                                                    <div class="pc-mode-icon"><i class="ph-fill ph-file-text"></i></div>
+                                                    <div class="pc-mode-body">
+                                                        <div class="pc-mode-head"><strong>ورقة مباشر موحدة (كامل الأصناف)</strong></div>
+                                                        <p>طباعة كامل أصناف الطلب في ورقة واحدة للمباشر/المطبخ مرتبة ومجمّعة تحت عناوين الأقسام.</p>
+                                                    </div>
+                                                </label>
+
+                                                <label class="pc-mode-card" data-mode="category_printers_only">
+                                                    <input type="radio" name="pc_waiter_mode" value="category_printers_only">
+                                                    <div class="pc-mode-icon"><i class="ph-fill ph-network"></i></div>
+                                                    <div class="pc-mode-body">
+                                                        <div class="pc-mode-head"><strong>حسب طابعات الأقسام فقط (KDS)</strong></div>
+                                                        <p>للمطاعم التي تملك طابعة مخصصة داخل كل قسم (تُحدد من شاشة إدارة الأقسام).</p>
+                                                    </div>
+                                                </label>
+
+                                                <label class="pc-mode-card" data-mode="off">
+                                                    <input type="radio" name="pc_waiter_mode" value="off">
+                                                    <div class="pc-mode-icon"><i class="ph-fill ph-prohibit"></i></div>
+                                                    <div class="pc-mode-body">
+                                                        <div class="pc-mode-head"><strong>إيقاف طباعة فاتورة المباشر</strong></div>
+                                                        <p>طباعة فاتورة العميل فقط دون طباعة أوراق إضافية للمباشر أو الأقسام.</p>
+                                                    </div>
+                                                </label>
+                                            </div>
+
+                                            <div id="pc-waiter-options-wrap">
+                                                <div class="pc-info-banner">
+                                                    <i class="ph-fill ph-seal-check"></i>
+                                                    <span><strong>ضمان توحيد الرقم:</strong> جميع الفواتير المقسمة حسب الأقسام تحمل <strong>نفس رقم الفاتورة والطلب</strong> بالضبط (لا يتم توليد أرقام فواتير جديدة) مع شارة توضّح اسم القسم وترتيب الورقة (مثال: ورقة 1 من 3).</span>
+                                                </div>
+
+                                                <div class="pc-field-grid">
+                                                    <div class="form-group">
+                                                        <label>طابعة فواتير المباشر</label>
+                                                        <select id="pc-waiter-printer" class="input-modern pc-select">
+                                                            <option value="">نفس طابعة الكاشير (مُوصى به)</option>
+                                                        </select>
+                                                    </div>
+                                                    <div class="form-group">
+                                                        <label>مقاس ورق فاتورة المباشر</label>
+                                                        <select id="pc-waiter-paper" class="input-modern pc-select">
+                                                            <option value="80mm">حراري 80mm</option>
+                                                            <option value="58mm">حراري 58mm</option>
+                                                            <option value="A4">ورق A4</option>
+                                                            <option value="A5">ورق A5</option>
+                                                            <option value="printer-default">حسب إعداد الطابعة</option>
+                                                        </select>
+                                                    </div>
+                                                    <div class="form-group">
+                                                        <label>عدد النسخ لكل قسم</label>
+                                                        <input type="number" id="pc-waiter-copies" class="input-modern" min="1" max="5" value="1">
+                                                    </div>
+                                                    <div class="form-group" id="pc-waiter-cat-behavior-wrap">
+                                                        <label>توجيه الأقسام المربوطة بطابعة خاصة</label>
+                                                        <select id="pc-waiter-cat-behavior" class="input-modern pc-select">
+                                                            <option value="always_waiter_printer">طباعة كل الأقسام على طابعة المباشر أعلاه</option>
+                                                            <option value="prefer_category_printer">القسم بطابعة خاصة يُطبع فيها، والباقي على طابعة المباشر</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+
+                                                <div class="pc-toggles-label">عناصر فاتورة المباشر:</div>
+                                                <div class="pc-chip-toggles">
+                                                    <label class="pc-chip-toggle"><input type="checkbox" id="pc-waiter-badge" checked><span>ترقيم الأوراق (ورقة 1 من 3)</span></label>
+                                                    <label class="pc-chip-toggle"><input type="checkbox" id="pc-waiter-cashier" checked><span>اسم المباشر / الكاشير</span></label>
+                                                    <label class="pc-chip-toggle"><input type="checkbox" id="pc-waiter-notes" checked><span>ملاحظات الطلب</span></label>
+                                                    <label class="pc-chip-toggle"><input type="checkbox" id="pc-waiter-prices"><span>إظهار الأسعار</span></label>
+                                                    <label class="pc-chip-toggle"><input type="checkbox" id="pc-waiter-logo"><span>إظهار الشعار</span></label>
+                                                </div>
+
+                                                <div class="pc-exclude-cats-box">
+                                                    <div class="pc-toggles-label" style="margin-top:14px;">أقسام المنيو المشمولة في فاتورة المباشر <small style="color:var(--text-muted);font-weight:500;">(ألغِ تحديد أي قسم جاهز لا يحتاج ورقة تجهيز)</small>:</div>
+                                                    <div id="pc-categories-checklist" class="pc-chip-toggles">
+                                                        <span style="font-size:12px;color:var(--text-muted);">جاري تحميل أقسام المنيو...</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Sticky Live Visual Preview Column -->
+                                    <div class="print-preview-col">
+                                        <div class="settings-card pc-preview-card">
+                                            <div class="pc-preview-top">
+                                                <div class="pc-preview-tabs">
+                                                    <button type="button" class="pc-prev-tab active" data-prev="customer">فاتورة العميل</button>
+                                                    <button type="button" class="pc-prev-tab" data-prev="waiter1">مباشر — قسم 1</button>
+                                                    <button type="button" class="pc-prev-tab" data-prev="waiter2">مباشر — قسم 2</button>
+                                                </div>
+                                                <span id="pc-prev-paper-badge" class="pc-paper-badge">80mm</span>
+                                            </div>
+
+                                            <div class="pc-preview-stage">
+                                                <iframe id="pc-live-preview-frame" title="معاينة حية للفاتورة"></iframe>
+                                            </div>
+
+                                            <div class="pc-preview-actions">
+                                                <button type="button" id="btn-test-print-customer" class="btn-print-ghost" style="flex:1;justify-content:center;">
+                                                    <i class="ph ph-printer"></i> تجربة فاتورة العميل
+                                                </button>
+                                                <button type="button" id="btn-test-print-waiter" class="btn-print-ghost" style="flex:1;justify-content:center;">
+                                                    <i class="ph ph-cards"></i> تجربة فاتورة المباشر
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- SUB-TAB 2: REPORTS CUSTOMIZATION -->
+                            <div id="print-sub-reports" class="print-subpanel">
+                                <!-- Global Default Report Print Card -->
+                                <div class="settings-card pc-card" style="margin-bottom:20px;">
+                                    <div class="sc-header pc-card-header">
+                                        <div class="pc-card-title">
+                                            <i class="ph-fill ph-sliders-horizontal" style="color:#8b5cf6;"></i>
+                                            <div>
+                                                <h3>الإعداد العام الافتراضي لطباعة التقارير</h3>
+                                                <span class="pc-card-sub">يُطبَّق تلقائياً على أي تقرير لم تقم بتخصيصه بشكل منفصل أدناه — ويُعيد النظام صياغة التقرير تلقائياً حسب مقاس الورق المختار.</span>
+                                            </div>
+                                        </div>
+                                        <button type="button" id="btn-apply-global-reports" class="btn-print-ghost">
+                                            <i class="ph ph-checks"></i> تعميم على جميع التقارير
+                                        </button>
+                                    </div>
+
+                                    <div class="pc-field-grid pc-field-grid-4">
+                                        <div class="form-group">
+                                            <label>مقاس الورق الافتراضي للتقارير</label>
+                                            <select id="pc-rep-def-paper" class="input-modern pc-select">
+                                                <option value="A4">ورق A4 (مكتبي قياسي)</option>
+                                                <option value="80mm">حراري 80mm (كاشير)</option>
+                                                <option value="58mm">حراري 58mm (صغير)</option>
+                                                <option value="A5">ورق A5 (نصف صفحة)</option>
+                                                <option value="Letter">ورق Letter</option>
+                                                <option value="printer-default">حسب إعداد الطابعة الافتراضي</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group" id="pc-rep-def-orient-wrap">
+                                            <label>اتجاه الورق</label>
+                                            <select id="pc-rep-def-orient" class="input-modern pc-select">
+                                                <option value="portrait">عمودي (Portrait)</option>
+                                                <option value="landscape">أفقي (Landscape)</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>الطابعة الافتراضية للتقارير</label>
+                                            <select id="pc-rep-def-printer" class="input-modern pc-select">
+                                                <option value="">تلقائي ذكي (الكاشير للحراري / افتراضي الويندوز لـ A4)</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label>أسلوب الطباعة</label>
+                                            <select id="pc-rep-def-mode" class="input-modern pc-select">
+                                                <option value="silent">طباعة مباشرة فورية (صامتة)</option>
+                                                <option value="preview">عرض معاينة قبل الطباعة</option>
+                                                <option value="dialog">فتح نافذة طباعة الويندوز</option>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <div class="pc-chip-toggles" style="margin-top:4px;">
+                                        <label class="pc-chip-toggle"><input type="checkbox" id="pc-rep-def-branding" checked><span>تضمين ترويسة وشعار المطعم في التقارير</span></label>
+                                        <label class="pc-chip-toggle"><input type="checkbox" id="pc-rep-def-kpis" checked><span>تضمين ملخص المؤشرات والأرقام الإجمالية</span></label>
+                                    </div>
+                                </div>
+
+                                <!-- Per-Report Customization Matrix -->
+                                <div class="settings-card pc-card">
+                                    <div class="sc-header pc-card-header" style="flex-wrap:wrap;gap:12px;">
+                                        <div class="pc-card-title">
+                                            <i class="ph-fill ph-stack" style="color:#f59e0b;"></i>
+                                            <div>
+                                                <h3>تخصيص مستقل لكل تقرير وقسم في البرنامج</h3>
+                                                <span class="pc-card-sub">خصّص مقاس الورق (80mm / 58mm / A4 / A5) والطابعة لكل قسم على حدة — مثلاً المصروفات على 80mm والميزانية على A4.</span>
+                                            </div>
+                                        </div>
+                                        <div class="pc-reports-search-wrap">
+                                            <i class="ph ph-magnifying-glass"></i>
+                                            <input type="text" id="pc-reports-search" class="input-modern" placeholder="ابحث عن تقرير (مثال: المصروفات، المبيعات...)">
+                                        </div>
+                                    </div>
+
+                                    <div class="pc-report-group-pills" id="pc-report-group-pills">
+                                        <button type="button" class="pc-grp-pill active" data-group="all">كل التقارير</button>
+                                        <button type="button" class="pc-grp-pill" data-group="المبيعات والعمليات">المبيعات والعمليات</button>
+                                        <button type="button" class="pc-grp-pill" data-group="المالية والمحاسبة">المالية والمحاسبة</button>
+                                        <button type="button" class="pc-grp-pill" data-group="التحليلات والإحصائيات">التحليلات والإحصائيات</button>
+                                        <button type="button" class="pc-grp-pill" data-group="المخزون والمشتريات">المخزون والمشتريات</button>
+                                        <button type="button" class="pc-grp-pill" data-group="شؤون الموظفين">شؤون الموظفين</button>
+                                    </div>
+
+                                    <div id="pc-reports-list" class="pc-reports-list">
+                                        <!-- Dynamically populated by settings.js from MisterSmartPrint.REPORT_CATALOG -->
                                     </div>
                                 </div>
                             </div>
@@ -1113,6 +1438,7 @@
 
     <!-- Scripts -->
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="settings.js"></script>

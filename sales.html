@@ -87,7 +87,7 @@
                     <div style="display:flex;gap:10px;flex-wrap:wrap;">
                         <button class="btn btn-primary" style="font-size:13px" onclick="exportSalesExcel()"><i class="ph ph-export"></i> تصدير (Excel)</button>
                         <button class="btn btn-outline" style="font-size:13px; border-color:#e11d48; color:#e11d48;" onclick="exportSalesPDF()"><i class="ph ph-file-pdf"></i> تصدير (PDF)</button>
-                        <button class="btn btn-outline" style="font-size:13px" onclick="window.print()"><i class="ph ph-printer"></i> طباعة التقرير</button>
+                        <button class="btn btn-outline" style="font-size:13px" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('sales') : window.print()"><i class="ph ph-printer"></i> طباعة التقرير</button>
                         <button class="btn btn-outline" style="font-size:13px; border-color:#8b5cf6; color:#8b5cf6;" onclick="openInvoicesFolder()"><i class="ph ph-folder-open"></i> الفواتير</button>
                     </div>
                 </div>
@@ -233,6 +233,8 @@
 
     <!-- Scripts -->
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
+    <script src="thermal-receipt-updated.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="payment-split.js"></script>

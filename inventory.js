@@ -101,10 +101,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function getSystemTaxRate() {
         try {
+            if (window.MisterSmartPrint && typeof window.MisterSmartPrint.getEffectiveTaxPercent === 'function') {
+                return window.MisterSmartPrint.getEffectiveTaxPercent();
+            }
             const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-            const rate = parseFloat(s.taxRate);
-            return isNaN(rate) ? 15 : rate;
-        } catch (e) { return 15; }
+            const raw = s.taxRate === null || s.taxRate === undefined ? '' : String(s.taxRate).trim();
+            if (raw === '') return 0;
+            const rate = parseFloat(raw);
+            return (Number.isFinite(rate) && rate > 0) ? rate : 0;
+        } catch (e) { return 0; }
     }
 
     function renderPendingReceipts() {
@@ -569,11 +574,46 @@ document.addEventListener('DOMContentLoaded', async () => {
             try {
                 const s = JSON.parse(sysSetRaw);
                 storeName = s.name || storeName;
-                storeTax = s.taxNumber || s.tax || '';
+                const rawTax = String(s.taxNumber || s.tax || '').trim();
+                storeTax = (taxPct > 0 && rawTax && rawTax !== '300123456780003' && rawTax !== '310000000000003') ? rawTax : '';
                 storeBranch = s.branch || '';
                 storePhone = s.phone || '';
                 logoBase64 = (s.logo && s.logo.startsWith('data:')) ? s.logo : '';
             } catch (e) { console.error('Error parsing settings in whPrintReceiveNote', e); }
+        }
+
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            let subCalc = 0;
+            const rows = (pur.items || []).map((it, i) => {
+                const unitCost = it.price / (1 + taxPct / 100);
+                const lineTotal = it.qty * unitCost;
+                subCalc += lineTotal;
+                return { cells: [String(i + 1), it.name || '—', String(it.qty || 0), xf(unitCost), xf(lineTotal), '✓'] };
+            });
+            const totals = [{ label: taxPct > 0 ? 'إجمالي قبل الضريبة' : 'المجموع الفرعي', value: xf(subCalc) }];
+            if (taxPct > 0) totals.push({ label: `ضريبة القيمة المضافة (${taxPct}%)`, value: xf(subCalc * taxPct / 100) });
+            totals.push({ label: 'الإجمالي النهائي', value: xf(pur.total), highlight: true });
+            window.MisterSmartPrint.printReport('inventory', {
+                logoBase64,
+                model: {
+                    title: 'سند استلام بضاعة (GRN)',
+                    subtitle: `رقم السند: GRN-${pur.id}`,
+                    meta: [
+                        { label: 'المورد', value: pur.supName || '—' },
+                        { label: 'المستودع', value: destWhName },
+                        { label: 'تاريخ الاستلام', value: dateStr },
+                    ],
+                    tables: [{
+                        title: 'الأصناف المستلمة بالمستودع',
+                        headers: ['#', 'الصنف', 'الكمية', 'سعر الوحدة', 'الإجمالي', 'الحالة'],
+                        rows,
+                    }],
+                    totals,
+                    notes: 'هذا السند يُثبت استلام البضاعة وإدخالها في المخزون.',
+                    signatures: ['أمين المستودع'],
+                },
+            });
+            return;
         }
 
         let logoHtml = '';
@@ -721,8 +761,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     </table>
 
                     <div class="summary">
-                        <div class="sl"><span>إجمالي قبل الضريبة:</span> <span>${subTotal.toFixed(2)}</span></div>
-                        <div class="sl"><span>ضريبة القيمة المضافة:</span> <span>${(subTotal * taxPct / 100).toFixed(2)}</span></div>
+                        <div class="sl"><span>${taxPct > 0 ? 'إجمالي قبل الضريبة:' : 'المجموع الفرعي:'}</span> <span>${subTotal.toFixed(2)}</span></div>
+                        ${taxPct > 0 ? `<div class="sl"><span>ضريبة القيمة المضافة (${taxPct}%):</span> <span>${(subTotal * taxPct / 100).toFixed(2)}</span></div>` : ''}
                         <div class="sl tot"><span>الإجمالي النهائي:</span> <span>${xf(pur.total)}</span></div>
                     </div>
 
@@ -2071,11 +2111,40 @@ document.addEventListener('DOMContentLoaded', async () => {
             try {
                 const s = JSON.parse(sysSetRaw);
                 storeName = s.name || storeName;
-                storeTax = s.taxNumber || s.tax || '';
+                const invTaxPct = getSystemTaxRate();
+                const rawTax = String(s.taxNumber || s.tax || '').trim();
+                storeTax = (invTaxPct > 0 && rawTax && rawTax !== '300123456780003' && rawTax !== '310000000000003') ? rawTax : '';
                 storeBranch = s.branch || '';
                 storePhone = s.phone || '';
                 logoBase64 = (s.logo && s.logo.startsWith('data:')) ? s.logo : '';
             } catch (e) { console.error('Error parsing settings in printInventoryReceipt', e); }
+        }
+
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            const whLabel = item.warehouseId === 'main' ? 'المستودع الرئيسي' : item.warehouseId === 'restaurant' ? 'مخزن المطعم' : 'مخزن المشروبات';
+            const rows = [
+                { cells: ['رقم السند', String(tx.id || '—')] },
+                { cells: ['تاريخ ووقت', dateStr] },
+                { cells: ['المستودع', whLabel] },
+                { cells: ['رقم الصنف', String(item.sku || '—')] },
+                { cells: ['اسم الصنف', String(item.name || '—')] },
+                { cells: ['الكمية', `${qty} ${item.unit || ''}`.trim()] },
+                { cells: ['تكلفة الوحدة', xf(item.cost)] },
+                { cells: ['الإجمالي', xf(tx.total)] },
+            ];
+            if (tx.notes) rows.push({ cells: ['ملاحظات', String(tx.notes)] });
+            rows.push({ cells: ['المشرف المسؤول', 'أمين المستودع'] });
+            window.MisterSmartPrint.printReport('inventory', {
+                logoBase64,
+                model: {
+                    title: typeName,
+                    subtitle: 'إدارة المخازن والمستودعات',
+                    tables: [{ title: 'بيانات الحركة المخزنية', headers: ['البند', 'القيمة'], rows }],
+                    totals: [{ label: 'إجمالي الحركة', value: xf(tx.total), highlight: true }],
+                    signatures: ['توقيع أمين المستودع', 'توقيع المستلم'],
+                },
+            });
+            return;
         }
 
         let logoHtml = '';

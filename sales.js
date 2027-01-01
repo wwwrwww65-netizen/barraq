@@ -867,7 +867,10 @@ function closeOrderDetailsModal() {
 
 async function reprintOrder(orderId) {
     try {
-        const thermalReceipt = require('./thermal-receipt-updated.js');
+        const thermalReceipt = window.MisterCasherReceipt;
+        if (!thermalReceipt || typeof thermalReceipt.printCustomerReceipt !== 'function') {
+            throw new Error('وحدة طباعة الفواتير غير محمّلة.');
+        }
         const printCustomerReceipt = thermalReceipt.printCustomerReceipt;
 
         let order = filteredSalesOrders.find((o) => String(o.orderId) === String(orderId))
@@ -887,17 +890,11 @@ async function reprintOrder(orderId) {
 
         const items = order.items || [];
         const subtotal = items.reduce((sum, item) => sum + ((item.qty || 0) * (item.price || 0)), 0);
-        const discount = order.discount || 0;
+        const discount = Number(order.discount) || 0;
 
-        let taxRate = 0.15;
-        try {
-            const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-            const rate = parseFloat(s.taxRate);
-            taxRate = isNaN(rate) ? 0.15 : rate / 100;
-        } catch (_) {}
-
-        const taxAmount = (subtotal - discount) * taxRate;
-        const total = order.total || (subtotal - discount + taxAmount);
+        const taxCfg = window.MisterSmartPrint ? window.MisterSmartPrint.getSystemTaxConfig() : { enabled: false, ratio: 0, percent: 0 };
+        const total = Number(order.total) || Math.max(0, subtotal - discount);
+        const taxAmount = taxCfg.enabled ? (total - (total / (1 + taxCfg.ratio))) : 0;
 
         const paymentMethod = order.paymentMethod || 'نقدي';
         const paymentLabel = paymentMethod === 'cash' || paymentMethod === 'نقدي' ? 'نقدي (كاش)' :
@@ -908,30 +905,36 @@ async function reprintOrder(orderId) {
             const itemTotal = (item.qty || 0) * (item.price || 0);
             itemsHtml += `
                 <tr style="border-bottom: 1px dashed #ddd;">
-                    <td style="padding: 2mm 0; text-align: right; max-width: 35mm; word-wrap: break-word;">${item.name || ''}</td>
-                    <td style="padding: 2mm 0; text-align: center; width: 12mm; font-weight: 700;">${item.qty || 0}</td>
-                    <td style="padding: 2mm 0; text-align: left; width: 18mm; font-weight: 600;">${formatCurrency(itemTotal)}</td>
+                    <td class="item-name" style="padding: 2mm 0; text-align: right;">${item.name || ''}</td>
+                    <td class="item-qty" style="padding: 2mm 0; text-align: center; font-weight: 700;">${item.qty || 0}</td>
+                    <td class="item-price" style="padding: 2mm 0; text-align: left; font-weight: 600;">${formatCurrency(itemTotal)}</td>
                 </tr>
             `;
         });
 
+        const cleanOrderId = window.MisterSmartPrint
+            ? window.MisterSmartPrint.normalizeOrderIdDisplay(order.orderId)
+            : String(order.orderId || '');
+
         const receiptSnap = {
             orderType: order.type || 'محلي',
             tableText: order.table ? 'لـ: ' + order.table : '',
-            orderId: '#' + (order.orderId || ''),
+            orderId: cleanOrderId,
             date: order.date || new Date(order.timestamp || Date.now()).toLocaleString('ar-SA'),
+            cashierName: order.cashier || order.emp || '',
             itemsHtml: itemsHtml,
-            subtotalText: formatCurrency(subtotal),
+            subtotalText: formatCurrency(taxCfg.enabled ? (total - taxAmount + discount) : subtotal),
             totalText: formatCurrency(total),
             discountText: discount > 0 ? formatCurrency(discount) : formatCurrency(0),
-            taxLabel: `قيمة الضريبة المضافة ${Math.round(taxRate * 100 * 100) / 100}%:`,
-            taxText: formatCurrency(taxAmount),
+            taxEnabled: taxCfg.enabled,
+            taxLabel: taxCfg.enabled ? `قيمة الضريبة المضافة ${taxCfg.percent}%:` : '',
+            taxText: taxCfg.enabled ? formatCurrency(taxAmount) : '',
             paymentText: paymentLabel,
             qrSrc: '',
             notesText: order.notes || order.orderNotes || ''
         };
 
-        await printCustomerReceipt(receiptSnap);
+        await printCustomerReceipt(receiptSnap, '', { forcePrint: true });
     } catch (e) {
         console.error('❌ Reprint failed:', e);
         alert('حدث خطأ أثناء إعادة الطباعة: ' + e.message);

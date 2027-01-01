@@ -407,13 +407,18 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.getElementById('btn-add-row').addEventListener('click', addRow);
 
-    // Helper: read tax rate from settings
+    // Helper: read tax rate from settings (strictly 0 when empty/disabled)
     function getSystemTaxRate() {
         try {
+            if (window.MisterSmartPrint && typeof window.MisterSmartPrint.getEffectiveTaxPercent === 'function') {
+                return window.MisterSmartPrint.getEffectiveTaxPercent();
+            }
             const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-            const rate = parseFloat(s.taxRate);
-            return isNaN(rate) ? 15 : rate;
-        } catch(e) { return 15; }
+            const raw = s.taxRate === null || s.taxRate === undefined ? '' : String(s.taxRate).trim();
+            if (raw === '') return 0;
+            const rate = parseFloat(raw);
+            return (Number.isFinite(rate) && rate > 0) ? rate : 0;
+        } catch (e) { return 0; }
     }
 
     function calculateTotals() {
@@ -1020,11 +1025,46 @@ document.addEventListener('DOMContentLoaded', async () => {
             try {
                 const s = JSON.parse(sysSetRaw);
                 storeName = s.name || storeName;
-                storeTax = s.taxNumber || s.tax || '';
+                const rawTax = String(s.taxNumber || s.tax || '').trim();
+                storeTax = (taxPct > 0 && rawTax && rawTax !== '300123456780003' && rawTax !== '310000000000003') ? rawTax : '';
                 storeBranch = s.branch || '';
                 storePhone = s.phone || '';
                 logoBase64 = (s.logo && s.logo.startsWith('data:')) ? s.logo : '';
             } catch (e) { console.error('Error parsing settings in printReceiveNote', e); }
+        }
+
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            const rows = (pur.items || []).map((it, idx) => {
+                const unitCost = it.price / (1 + taxPct / 100);
+                const lineTotal = it.qty * unitCost;
+                return { cells: [String(idx + 1), it.name || it.sku || '—', String(it.qty || 0), xf(unitCost), xf(lineTotal), '✓'] };
+            });
+            const subSum = (pur.items || []).reduce((acc, it) => acc + (it.qty * (it.price / (1 + taxPct / 100))), 0);
+            const totals = [{ label: taxPct > 0 ? 'إجمالي البضاعة (قبل الضريبة)' : 'إجمالي قيمة البضاعة', value: xf(subSum) }];
+            if (taxPct > 0) totals.push({ label: `ضريبة القيمة المضافة (${taxPct}%)`, value: xf(subSum * taxPct / 100) });
+            totals.push({ label: 'إجمالي الفاتورة الكلي', value: xf(pur.total), highlight: true });
+            window.MisterSmartPrint.printReport('purchases', {
+                logoBase64,
+                model: {
+                    title: 'أمر استلام بضاعة (GRN)',
+                    subtitle: `رقم الأمر: GRN-${pur.id}`,
+                    meta: [
+                        { label: 'المورد', value: pur.supName || '—' },
+                        { label: 'المستودع المستلِم', value: destWhName },
+                        { label: 'مرجع الفاتورة', value: pur.ref || '-' },
+                        { label: 'تاريخ الاستلام', value: dateStr },
+                    ],
+                    tables: [{
+                        title: 'الأصناف المستلمة',
+                        headers: ['#', 'الصنف', 'الكمية', taxPct > 0 ? 'سعر الوحدة (قبل الضريبة)' : 'سعر الوحدة', 'الإجمالي', 'الحالة'],
+                        rows,
+                    }],
+                    totals,
+                    notes: 'هذا السند يُثبت استلام البضاعة المذكورة وإدخالها في المخزون الإلكتروني.',
+                    signatures: ['أمين المستودع', 'مسؤول المشتريات', 'مدير العمليات'],
+                },
+            });
+            return;
         }
 
         let logoHtml = '';
@@ -1132,7 +1172,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             <th>#</th>
                             <th>الصنف</th>
                             <th>الكمية المستلمة</th>
-                            <th>سعر الوحدة (قبل ض.ق.م)</th>
+                            <th>${taxPct > 0 ? 'سعر الوحدة (قبل ض.ق.م)' : 'سعر الوحدة'}</th>
                             <th>الإجمالي</th>
                             <th>تم الإدخال</th>
                         </tr>
@@ -1142,8 +1182,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 <div class="summary">
                     <div class="summary-box">
-                        <div class="sum-line"><span>إجمالي قيمة البضاعة (قبل الضريبة):</span><span>${subTotal.toFixed(2)} ر.س</span></div>
-                        <div class="sum-line"><span>ضريبة القيمة المضافة (${taxPct}%):</span><span>${(subTotal * taxPct / 100).toFixed(2)} ر.س</span></div>
+                        <div class="sum-line"><span>${taxPct > 0 ? 'إجمالي قيمة البضاعة (قبل الضريبة):' : 'إجمالي قيمة البضاعة:'}</span><span>${xf(subTotal)}</span></div>
+                        ${taxPct > 0 ? `<div class="sum-line"><span>ضريبة القيمة المضافة (${taxPct}%):</span><span>${xf(subTotal * taxPct / 100)}</span></div>` : ''}
                         <div class="sum-line total"><span>إجمالي الفاتورة الكلي:</span><span>${xf(pur.total)}</span></div>
                     </div>
                 </div>
@@ -1201,11 +1241,43 @@ document.addEventListener('DOMContentLoaded', async () => {
             try {
                 const s = JSON.parse(sysSetRaw);
                 storeName = s.name || storeName;
-                storeTax = s.taxNumber || s.tax || '';
+                const rawTax = String(s.taxNumber || s.tax || '').trim();
+                storeTax = (taxPct > 0 && rawTax && rawTax !== '300123456780003' && rawTax !== '310000000000003') ? rawTax : '';
                 storeBranch = s.branch || '';
                 storePhone = s.phone || '';
                 logoBase64 = (s.logo && s.logo.startsWith('data:')) ? s.logo : '';
             } catch (e) { console.error('Error parsing settings in printPurchaseInvoice', e); }
+        }
+
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            const rows = (pur.items || []).map((it) => ({
+                cells: [it.name || it.sku || '—', String(it.qty || 0), xf(it.price || 0), xf((it.qty || 0) * (it.price || 0))],
+            }));
+            const totals = [{ label: taxPct > 0 ? 'الإجمالي قبل الضريبة' : 'المجموع الفرعي', value: xf(sub) }];
+            if (taxPct > 0) totals.push({ label: `ضريبة القيمة المضافة (${taxPct}%)`, value: xf(tax) });
+            totals.push({ label: 'الإجمالي النهائي المستحق', value: xf(pur.total), highlight: true });
+            window.MisterSmartPrint.printReport('purchases', {
+                logoBase64,
+                model: {
+                    title: 'فاتورة مشتريات / توريد بضاعة',
+                    subtitle: `رقم الفاتورة: ${pur.id}`,
+                    meta: [
+                        { label: 'الرقم المرجعي', value: pur.ref || '-' },
+                        { label: 'التاريخ', value: pur.date || '-' },
+                        { label: 'المورد', value: pur.supName || '-' },
+                        { label: 'طريقة الدفع', value: methodStr },
+                    ],
+                    tables: [{
+                        title: 'تفاصيل الأصناف الموردة',
+                        headers: ['الصنف', 'الكمية', 'سعر الوحدة', 'الإجمالي'],
+                        rows,
+                    }],
+                    totals,
+                    notes: 'هذا السند يعتبر إثبات توريد معتمد في النظام الإلكتروني.',
+                    signatures: ['توقيع المشتري / مسؤول المخزن', 'توقيع ممثل المورد / المحاسب'],
+                },
+            });
+            return;
         }
 
         let logoHtml = '';
@@ -1273,8 +1345,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 </table>
 
                 <div class="totals" style="margin-right:0; margin-left:auto; text-align:right;">
-                    <div class="tot-line"><span>الإجمالي قبل الضريبة:</span> <span>${xf(sub)}</span></div>
-                    <div class="tot-line"><span>(${taxPct}%) ضريبة القيمة المضافة:</span> <span>${xf(tax)}</span></div>
+                    <div class="tot-line"><span>${taxPct > 0 ? 'الإجمالي قبل الضريبة:' : 'المجموع الفرعي:'}</span> <span>${xf(sub)}</span></div>
+                    ${taxPct > 0 ? `<div class="tot-line"><span>(${taxPct}%) ضريبة القيمة المضافة:</span> <span>${xf(tax)}</span></div>` : ''}
                     <div class="tot-line grand"><span>الإجمالي النهائي المستحق:</span> <span>${xf(pur.total)}</span></div>
                 </div>
 

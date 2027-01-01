@@ -731,7 +731,17 @@ window.openFullProfile = function (id) {
     }
 
     // ── Print Button ──────────────────────────────────────────────────
-    document.getElementById('pro-btn-print').onclick = () => window.print();
+    document.getElementById('pro-btn-print').onclick = () => {
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            window.MisterSmartPrint.printReport('staff', {
+                title: `كشف حساب الموظف — ${emp.name || ''}`,
+                meta: [{ label: 'الموظف', value: emp.name || '' }, { label: 'الوظيفة', value: emp.role || '—' }],
+                rootElement: document.getElementById('view-emp-profile'),
+            });
+        } else {
+            window.print();
+        }
+    };
 
     // ── Delete Button ─────────────────────────────────────────────────
     document.getElementById('pro-btn-delete').onclick = async () => {

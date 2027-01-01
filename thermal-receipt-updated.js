@@ -56,86 +56,179 @@ function isNonZeroMoneyDisplay(s) {
   return !!(m && parseFloat(m[0]) > 0.0001);
 }
 
+function resolveReceiptTaxEnabled(snap, rTax) {
+    if (snap && typeof snap.taxEnabled === 'boolean') return snap.taxEnabled;
+    if (typeof globalThis !== 'undefined' && globalThis.MisterSmartPrint && typeof globalThis.MisterSmartPrint.getSystemTaxConfig === 'function') {
+        const cfg = globalThis.MisterSmartPrint.getSystemTaxConfig();
+        if (cfg.hasExplicitSettings) return cfg.enabled;
+    } else if (typeof localStorage !== 'undefined') {
+        try {
+            const raw = localStorage.getItem('restaurant_settings');
+            if (raw) {
+                const s = JSON.parse(raw);
+                const rawRate = s.taxRate === null || s.taxRate === undefined ? '' : String(s.taxRate).trim();
+                const parsed = rawRate === '' ? NaN : parseFloat(rawRate);
+                return Number.isFinite(parsed) && parsed > 0;
+            }
+        } catch (_) {}
+    }
+    return isNonZeroMoneyDisplay(rTax);
+}
+
 /**
  * @param {object} [receiptSnap] — إن وُجد يُبنى HTML منه (أمثل قبل مسح السلة/بعد IPC طويل). وإلا يُقرأ من عناصر #r-* في الصفحة.
  * @param {string} [cachedLogo] — شعار base64 مُحمَّل مسبقاً — يتجنب قراءة القرص في كل فاتورة
+ * @param {object} [printOverrides] — خيارات اختيارية (forcePrint, paperSize, printerName, printMode)
  */
-async function printCustomerReceipt(receiptSnap, cachedLogo) {
+async function printCustomerReceipt(receiptSnap, cachedLogo, printOverrides) {
     const { ipcRenderer } = require('electron');
-    
-    // Get restaurant settings for logo and info
+    const overrides = printOverrides && typeof printOverrides === 'object' ? printOverrides : {};
+    const printEngine = (typeof window !== 'undefined' && window.MisterSmartPrint) ? window.MisterSmartPrint : null;
+    const printSettings = printEngine ? printEngine.getPrintSettings() : null;
+    const ciCfg = printSettings ? printSettings.customerInvoice : null;
+
+    // إن أوقِفت الطباعة التلقائية لفاتورة العميل (ما لم يكن طلباً يدوياً لإعادة الطباعة)
+    if (ciCfg && ciCfg.autoPrint === false && overrides.forcePrint !== true) {
+        console.log('ℹ️ Customer receipt auto-print is disabled in Print Settings.');
+        return { success: true, skipped: true };
+    }
+
     const sysSet = localStorage.getItem('restaurant_settings');
+    const taxCfg = printEngine ? printEngine.getSystemTaxConfig() : null;
     let restName = 'Mister Smart';
-    let restTax = '310000000000003';
-    let restBranch = 'شارع المعارض جوار محطة مزايا';
+    let restTax = '';
+    let restBranch = '';
     let restPhone = '';
-    // ⚡ استخدم الشعار المُمرَّر مباشرةً إن توفّر — بدون أي قراءة للقرص
+    let restFooter = '';
     let logoBase64 = cachedLogo || '';
-    
+
     if (sysSet) {
         try {
             const s = JSON.parse(sysSet);
             if (s.name && !DEFAULT_RESTAURANT_NAMES.has(s.name.trim())) restName = s.name;
-            if (s.taxNumber || s.tax) {
-                restTax = s.taxNumber || s.tax;
-                console.log('   ✓ Tax number loaded from settings:', restTax);
-            } else {
-                console.warn('   ⚠️ No tax number in settings, using default:', restTax);
+            const rawTaxNum = String(s.taxNumber || s.tax || '').trim();
+            if (rawTaxNum && rawTaxNum !== '300123456780003' && rawTaxNum !== '310000000000003') {
+                restTax = rawTaxNum;
             }
             if (s.branch) restBranch = s.branch;
             if (s.phone) restPhone = s.phone;
-            
-            // Handle logo — فقط إذا لم يُمرَّر شعار مُخزَّن مسبقاً
+            if (s.footer) restFooter = s.footer;
+
             if (!logoBase64) {
                 if (s.logo && s.logo.startsWith('data:')) {
-                    logoBase64 = s.logo; // Already base64
+                    logoBase64 = s.logo;
                 } else if (s.logo) {
-                    // Read image through the secure preload bridge (no direct filesystem access).
                     try {
                         if (window.api && typeof window.api.readLocalImage === 'function') {
                             logoBase64 = await window.api.readLocalImage(s.logo) || '';
                         }
-                    } catch(e) {
+                    } catch (e) {
                         console.error('Logo conversion error:', e);
                     }
                 }
             }
-        } catch(e){}
+        } catch (e) { }
     }
-    
-    // If no logo from settings, read the default image through the secure preload bridge.
+
     if (!logoBase64) {
         try {
             if (window.api && typeof window.api.readLocalImage === 'function') {
                 logoBase64 = await window.api.readLocalImage('2222.png') || '';
             }
-        } catch(e) {
+        } catch (e) {
             console.error('Default logo error:', e);
         }
     }
 
-    console.log('🖨️  Preparing thermal receipt...');
-    console.log('   Logo:', logoBase64 ? '✓ Base64 encoded (' + logoBase64.length + ' bytes)' : '✗ No logo');
-    console.log('   Restaurant:', restName);
-    console.log('   Tax:', restTax);
-
     const footerLine = getReceiptFooterLine(sysSet, restName, null);
+    const paperSize = overrides.paperSize || (ciCfg ? ciCfg.paperSize : '80mm');
+    const orientation = overrides.orientation || (ciCfg ? ciCfg.orientation : 'portrait');
+    const copies = overrides.copies || (ciCfg ? ciCfg.copies : 1);
+    const printMode = overrides.printMode || (ciCfg ? ciCfg.printMode : 'silent');
+    const targetPrinter = overrides.printerName !== undefined
+        ? overrides.printerName
+        : (printEngine ? printEngine.resolveCustomerPrinterName() : (localStorage.getItem('cashier_printer') || ''));
 
-    // Build complete HTML for thermal printer (80mm width)
-    // Following international thermal receipt standards
-    const html = buildThermalReceiptHTML(logoBase64, restName, restTax, restBranch, restPhone, receiptSnap, footerLine);
+    const enrichedSnap = receiptSnap ? {
+        ...receiptSnap,
+        taxEnabled: typeof receiptSnap.taxEnabled === 'boolean'
+            ? receiptSnap.taxEnabled
+            : (taxCfg ? taxCfg.enabled : resolveReceiptTaxEnabled(receiptSnap, receiptSnap.taxText)),
+        footerMessage: receiptSnap.footerMessage || restFooter || undefined,
+    } : null;
+
+    const buildHtmlForPaper = (ps, ori) => {
+        if (printEngine && typeof printEngine.buildCustomerInvoiceHTML === 'function') {
+            const el = (id) => (typeof document !== 'undefined' ? document.getElementById(id) : null);
+            const s = enrichedSnap || {
+                orderType: el('r-type') ? el('r-type').innerText : '',
+                tableText: el('r-table') ? el('r-table').innerText : '',
+                orderId: el('r-order-id') ? el('r-order-id').innerText : '',
+                date: el('r-date') ? el('r-date').innerText : '',
+                itemsHtml: el('r-items') ? el('r-items').innerHTML : '',
+                subtotalText: (el('r-subtotal') ? el('r-subtotal').innerText : (el('cart-subtotal') ? el('cart-subtotal').innerText : '')),
+                totalText: el('r-total') ? el('r-total').innerText : '',
+                discountText: el('r-discount') ? el('r-discount').innerText : '',
+                taxLabel: el('r-tax-rate-label') ? el('r-tax-rate-label').innerText : '',
+                taxText: el('r-tax') ? el('r-tax').innerText : '',
+                paymentText: el('r-payment-method') ? el('r-payment-method').innerText : '',
+                notesText: el('r-order-notes') ? el('r-order-notes').innerText : '',
+                qrSrc: el('r-qr-code') ? el('r-qr-code').src : '',
+                footerMessage: restFooter || undefined,
+                taxEnabled: taxCfg ? taxCfg.enabled : resolveReceiptTaxEnabled(null, el('r-tax') ? el('r-tax').innerText : ''),
+            };
+            const mergedSettings = printSettings
+                ? { ...printSettings, customerInvoice: { ...printSettings.customerInvoice, paperSize: ps, orientation: ori } }
+                : null;
+            return printEngine.buildCustomerInvoiceHTML({
+                ...s,
+                logoBase64,
+                restName,
+                restTax: s.taxEnabled ? restTax : '',
+                restBranch,
+                restPhone,
+                footerLine,
+                paperSize: ps,
+                printSettings: mergedSettings,
+            });
+        }
+        return buildThermalReceiptHTML(logoBase64, restName, restTax, restBranch, restPhone, enrichedSnap, footerLine);
+    };
+
+    const html = buildHtmlForPaper(paperSize, orientation);
+
+    if (printMode === 'preview' && printEngine && typeof printEngine.openPrintPreviewModal === 'function') {
+        return printEngine.openPrintPreviewModal({
+            title: 'فاتورة العميل',
+            html,
+            paperSize,
+            orientation,
+            printerName: targetPrinter,
+            copies,
+            jobLabel: 'customer-invoice',
+            rebuildHtml: buildHtmlForPaper,
+        });
+    }
 
     try {
-        const cashierPrinter = localStorage.getItem('cashier_printer') || '';
-        console.log('📤 Sending to printer:', cashierPrinter || 'Default');
-        
-        const pr = await ipcRenderer.invoke('print-to-device', { html: html, printerName: cashierPrinter });
+        console.log('📤 Sending customer invoice to printer:', targetPrinter || 'Default', '| paper:', paperSize);
+        const pr = await ipcRenderer.invoke('print-to-device', {
+            html,
+            printerName: targetPrinter,
+            paperSize,
+            orientation,
+            copies,
+            silent: printMode !== 'dialog',
+            jobLabel: 'customer-invoice',
+        });
         if (pr && pr.debug) console.log('[طباعة — تشخيص]', pr.debug);
         if (!pr || !pr.success) console.warn('[طباعة — تحقق من الطابعة]', pr);
         else console.log('✅ Print job sent successfully');
-    } catch(e) { 
-        console.error('❌ Customer receipt print failed:', e); 
+        return pr;
+    } catch (e) {
+        console.error('❌ Customer receipt print failed:', e);
         alert('حدث خطأ في الطباعة: ' + e.message);
+        return { success: false, error: e.message };
     }
 }
 
@@ -168,11 +261,14 @@ function buildThermalReceiptHTML(logoBase64, restName, restTax, restBranch, rest
         const qrEl = el('r-qr-code');
         qrSrc = qrEl ? qrEl.src : '';
     }
-    
+
+    const taxEnabled = resolveReceiptTaxEnabled(snap, rTax);
+    const showTaxNumber = taxEnabled && Boolean(restTax && String(restTax).trim());
+
     let taxFreeSubtotalText = rSubtotal || rTotal;
     try {
         const _calcTotal = parseFloat(String(rTotal).replace(/[^\d.-]/g, '')) || 0;
-        const _calcTax = parseFloat(String(rTax).replace(/[^\d.-]/g, '')) || 0;
+        const _calcTax = taxEnabled ? (parseFloat(String(rTax).replace(/[^\d.-]/g, '')) || 0) : 0;
         const _calcDis = parseFloat(String(rDiscount).replace(/[^\d.-]/g, '')) || 0;
         const rawSub = _calcTotal - _calcTax + _calcDis;
         if (rawSub >= 0) {
@@ -180,7 +276,7 @@ function buildThermalReceiptHTML(logoBase64, restName, restTax, restBranch, rest
             const curSym = curMatch ? curMatch.join('').trim() : '';
             taxFreeSubtotalText = rawSub.toFixed(2) + (curSym ? ' ' + curSym : '');
         }
-    } catch(e) {}
+    } catch (e) {}
 
     return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -483,8 +579,8 @@ function buildThermalReceiptHTML(logoBase64, restName, restTax, restBranch, rest
         ${logoBase64 ? `<img src="${logoBase64}" alt="Logo" class="store-logo">` : ''}
         
         <div class="store-name">${restName}</div>
-        <div class="tax-number">الرقم الضريبي: ${restTax}</div>
-        <div class="store-info">${restBranch}</div>
+        ${showTaxNumber ? `<div class="tax-number">الرقم الضريبي: ${restTax}</div>` : ''}
+        ${restBranch ? `<div class="store-info">${restBranch}</div>` : ''}
         ${restPhone ? `<div class="store-info">هاتف: ${restPhone}</div>` : ''}
         
         <div class="divider"></div>
@@ -527,12 +623,13 @@ function buildThermalReceiptHTML(logoBase64, restName, restTax, restBranch, rest
                 }
                 return '';
             })()}
+            ${taxEnabled ? `
             <div class="total-row">
                 <span class="total-label">${rTaxLabel}</span>
                 <span class="total-value">${rTax}</span>
-            </div>
+            </div>` : ''}
             <div class="total-row grand-total">
-                <span class="total-label">الإجمالي النهائي (شامل الضريبة):</span>
+                <span class="total-label">${taxEnabled ? 'الإجمالي النهائي (شامل الضريبة):' : 'الإجمالي النهائي:'}</span>
                 <span class="total-value">${rTotal}</span>
             </div>
         </div>
@@ -543,16 +640,10 @@ function buildThermalReceiptHTML(logoBase64, restName, restTax, restBranch, rest
             ${rPay}
         </div>
         
+        ${(taxEnabled && qrSrc && qrSrc.length > 100) ? `
         <div class="qr-container">
-            ${(() => {
-                if (qrSrc && qrSrc.length > 100) {
-                    console.log('✅ Thermal receipt: QR Code found, length:', qrSrc.length);
-                    return `<img id="thermal-qr" src="${qrSrc}" class="qr-code" alt="QR">`;
-                }
-                console.warn('⚠️ Thermal receipt: QR Code not found or empty, src length:', qrSrc ? qrSrc.length : 0);
-                return '<div style="color:red; font-size:10px; margin:3mm 0;">QR Code غير متوفر</div>';
-            })()}
-        </div>
+            <img id="thermal-qr" src="${qrSrc}" class="qr-code" alt="QR">
+        </div>` : ''}
         
         <div class="footer-message">
             شكراً لزيارتكم!<br>

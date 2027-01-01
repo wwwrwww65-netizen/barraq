@@ -461,7 +461,7 @@ try {
         'hr_expenses', 'day_history', 'shift_history', 'day_closures_migrated_v1',
         // Per-device POS, printer, UI, and sensitive keys (NEVER broadcast locally or to Cloud!)
         'pos_suspended_orders', 'pos_order_edit_draft', 'pos_view_mode',
-        'cashier_printer', 'printer_aliases',
+        'cashier_printer', 'printer_aliases', 'print_device_printers',
         'sys_theme', 'mc_sidebar_collapsed', 'mc_perf_override', 'mc_fast_nav',
         'dashboard_kpi_order', '_dashboard_kpi_snap', '_restore_pending',
         'hide_backup_migration_help', 'show_migration_prompt',
@@ -1424,7 +1424,22 @@ window.syncGlobalSettings = function() {
             if (dayName) dayName.innerText = displayName;
 
             const rTax = document.getElementById('r-store-tax');
-            if (rTax && data.tax) rTax.innerText = 'الرقم الضريبي: ' + data.tax;
+            const rawRate = data.taxRate === null || data.taxRate === undefined ? '' : String(data.taxRate).trim();
+            const parsedRate = rawRate === '' ? NaN : parseFloat(rawRate);
+            const taxEnabled = Number.isFinite(parsedRate) && parsedRate > 0;
+            const taxRatePct = taxEnabled ? Math.round(parsedRate * 100) / 100 : 0;
+            const cleanTaxNum = String(data.taxNumber || data.tax || '').trim();
+            const hasRealTaxNum = Boolean(cleanTaxNum && cleanTaxNum !== '300123456780003' && cleanTaxNum !== '310000000000003');
+
+            if (rTax) {
+                if (taxEnabled && hasRealTaxNum) {
+                    rTax.innerText = 'الرقم الضريبي: ' + cleanTaxNum;
+                    rTax.style.display = '';
+                } else {
+                    rTax.innerText = '';
+                    rTax.style.display = 'none';
+                }
+            }
 
             const rBranch = document.getElementById('r-store-branch');
             if (rBranch && data.branch) rBranch.innerText = data.branch;
@@ -1432,17 +1447,22 @@ window.syncGlobalSettings = function() {
             const rFooter = document.getElementById('r-store-footer');
             if (rFooter && data.footer) rFooter.innerText = data.footer;
 
-            // 3. تحديث نسبة الضريبة
-            if (data.taxRate !== undefined) {
-                const taxRatePct = Math.round(parseFloat(data.taxRate) * 100) / 100;
-                const cartTaxLabel = document.getElementById('cart-tax-label');
-                if (cartTaxLabel) {
-                    cartTaxLabel.innerHTML = `<i class="ph ph-receipt"></i> ضريبة ق.م (${taxRatePct}%)`;
-                }
-                const rTaxRateLabel = document.getElementById('r-tax-rate-label');
-                if (rTaxRateLabel) {
-                    rTaxRateLabel.innerText = `قيمة الضريبة المضافة ${taxRatePct}%:`;
-                }
+            // 3. تحديث نسبة الضريبة (تُخفى كلياً إذا كانت 0 أو فارغة)
+            const cartTaxLabel = document.getElementById('cart-tax-label');
+            const cartTaxRow = document.getElementById('cart-tax-row') || (cartTaxLabel ? cartTaxLabel.closest('.summary-line') : null);
+            if (cartTaxRow) cartTaxRow.style.display = taxEnabled ? '' : 'none';
+            if (cartTaxLabel) {
+                cartTaxLabel.innerHTML = taxEnabled ? `<i class="ph ph-receipt"></i> ضريبة ق.م (${taxRatePct}%)` : '';
+            }
+            const rTaxRateLabel = document.getElementById('r-tax-rate-label');
+            const rTaxRow = document.getElementById('r-tax-row') || (rTaxRateLabel ? rTaxRateLabel.parentElement : null);
+            if (rTaxRow) rTaxRow.style.display = taxEnabled ? 'flex' : 'none';
+            if (rTaxRateLabel) {
+                rTaxRateLabel.innerText = taxEnabled ? `قيمة الضريبة المضافة ${taxRatePct}%:` : '';
+            }
+            const rTotalLabel = document.getElementById('r-total-label');
+            if (rTotalLabel) {
+                rTotalLabel.innerText = taxEnabled ? 'الإجمالي النهائي (شامل الضريبة):' : 'الإجمالي النهائي:';
             }
         } catch(e) {
             console.error('Settings parse error', e);

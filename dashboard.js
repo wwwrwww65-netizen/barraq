@@ -622,11 +622,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         const lastZReport = parseInt(localStorage.getItem('last_z_report_time')) || 0;
         const shiftCashFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
 
-        // نسبة الضريبة
-        let taxRate = 15;
+        // نسبة الضريبة (0 عند الفراغ أو الإيقاف)
+        let taxRate = 0;
         try {
-            const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-            if (s.taxRate !== undefined) taxRate = parseFloat(s.taxRate);
+            if (window.MisterSmartPrint && typeof window.MisterSmartPrint.getEffectiveTaxPercent === 'function') {
+                taxRate = window.MisterSmartPrint.getEffectiveTaxPercent();
+            } else {
+                const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
+                const raw = s.taxRate === null || s.taxRate === undefined ? '' : String(s.taxRate).trim();
+                const parsed = raw === '' ? NaN : parseFloat(raw);
+                if (Number.isFinite(parsed) && parsed > 0) taxRate = parsed;
+            }
         } catch (_) {}
         const TAX_RATE = taxRate / 100;
 
@@ -1222,10 +1228,16 @@ document.addEventListener('DOMContentLoaded', async () => {
                     : await window.dbReadArchive();
 
             const currentFloat = parseFloat(localStorage.getItem('shift_cash_float')) || 0;
-            let shiftTaxRate = 15;
+            let shiftTaxRate = 0;
             try {
-                const sObj = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-                if (sObj.taxRate !== undefined) shiftTaxRate = parseFloat(sObj.taxRate);
+                if (window.MisterSmartPrint && typeof window.MisterSmartPrint.getEffectiveTaxPercent === 'function') {
+                    shiftTaxRate = window.MisterSmartPrint.getEffectiveTaxPercent();
+                } else {
+                    const sObj = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
+                    const raw = sObj.taxRate === null || sObj.taxRate === undefined ? '' : String(sObj.taxRate).trim();
+                    const parsed = raw === '' ? NaN : parseFloat(raw);
+                    if (Number.isFinite(parsed) && parsed > 0) shiftTaxRate = parsed;
+                }
             } catch (_) {}
             const sm = DC.computeShiftDrawerMetrics({
                 shiftCashFloat: currentFloat,
@@ -1463,9 +1475,18 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch(e){}
         }
 
-        // Get tax rate
-        let taxRate = 15;
-        if (sysSet) { try { const s = JSON.parse(sysSet); if (s.taxRate !== undefined) taxRate = parseFloat(s.taxRate); } catch(e){} }
+        // Get tax rate (0 when empty/disabled)
+        let taxRate = 0;
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.getEffectiveTaxPercent === 'function') {
+            taxRate = window.MisterSmartPrint.getEffectiveTaxPercent();
+        } else if (sysSet) {
+            try {
+                const s = JSON.parse(sysSet);
+                const raw = s.taxRate === null || s.taxRate === undefined ? '' : String(s.taxRate).trim();
+                const parsed = raw === '' ? NaN : parseFloat(raw);
+                if (Number.isFinite(parsed) && parsed > 0) taxRate = parsed;
+            } catch (e) {}
+        }
         const TAX_RATE = taxRate / 100;
 
         // جلب كامل الطلبات والحركات المحاسبية لليوم لضمان مطابقة 100% مع بطاقة درج الكاشير
@@ -2473,6 +2494,60 @@ document.addEventListener('DOMContentLoaded', async () => {
 </body>
 </html>`;
 
+        const dayTaxEnabled = window.MisterSmartPrint ? window.MisterSmartPrint.isTaxEnabled() : true;
+        const showDayTaxRow = dayTaxEnabled || (window.MisterSmartPrint ? window.MisterSmartPrint.isNonZeroMoneyDisplay(totalTax) : true);
+
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            const deliveryRowsModel = [];
+            const dayDelivBox = document.getElementById('day-delivery-breakdown-container');
+            if (dayDelivBox && dayDelivBox.children.length > 0) {
+                for (const child of dayDelivBox.children) {
+                    const spans = child.querySelectorAll('span');
+                    if (spans.length >= 2) deliveryRowsModel.push({ cells: [spans[0].innerText, spans[1].innerText] });
+                }
+            }
+            const adjRows = [];
+            if (showDayTaxRow) adjRows.push({ cells: ['الضريبة', totalTax] });
+            adjRows.push({ cells: ['المرتجعات', totalReturns] });
+            adjRows.push({ cells: ['المصروفات', totalExpenses] });
+            if (dayDropRowVisible) adjRows.push({ cells: ['المُرحَّل للخزينة', totalSafeDropsPrint] });
+            if (dayTopRowVisible) adjRows.push({ cells: ['تغذية من الخزينة', totalSafeTopUpsPrint] });
+
+            await window.MisterSmartPrint.printReport('day_closure', {
+                logoBase64,
+                model: {
+                    title: 'تقرير إقفال اليوم الكامل (Z-Report)',
+                    subtitle: managerName,
+                    meta: [{ label: 'التاريخ والوقت', value: `${date} - ${datetime}` }],
+                    tables: [
+                        {
+                            title: 'ملخص اليوم الكامل',
+                            headers: ['البند', 'القيمة'],
+                            rows: [
+                                { cells: ['عدد الطلبات', String(totalOrders)] },
+                                ...deliveryRowsModel,
+                                { cells: ['إجمالي الكاش', totalCash] },
+                                { cells: ['إجمالي الشبكة', totalNetwork] },
+                                { cells: ['إجمالي الدخل', totalIncome] },
+                            ],
+                        },
+                        {
+                            title: showDayTaxRow ? 'الضريبة والتعديلات' : 'التعديلات والدرج',
+                            headers: ['البند', 'القيمة'],
+                            rows: adjRows,
+                        },
+                    ],
+                    totals: [
+                        { label: 'إجمالي المبيعات', value: totalSales, highlight: true },
+                        { label: totalWithHSLabel, value: totalWithHS },
+                        { label: 'رصيد الدرج', value: drawerTotal, highlight: true },
+                    ],
+                    notes: 'تم إقفال اليوم بالكامل — شكراً لجهود فريق العمل!',
+                },
+            });
+            return;
+        }
+
         try {
             const cashierPrinter = localStorage.getItem('cashier_printer') || '';
             console.log('📤 Sending to printer:', cashierPrinter || 'Default');
@@ -2844,6 +2919,67 @@ ${deliveryPrintRows}
     </div>
 </body>
 </html>`;
+
+        const shiftTaxEnabled = window.MisterSmartPrint ? window.MisterSmartPrint.isTaxEnabled() : true;
+        const showShiftTaxRow = shiftTaxEnabled || (window.MisterSmartPrint ? window.MisterSmartPrint.isNonZeroMoneyDisplay(tax) : true);
+
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            const delivRows = [];
+            if (shiftDeliveryContainer && shiftDeliveryContainer.children.length > 0) {
+                for (const child of shiftDeliveryContainer.children) {
+                    const spans = child.querySelectorAll('span');
+                    if (spans.length >= 2) delivRows.push({ cells: [spans[0].innerText, spans[1].innerText] });
+                }
+            }
+            const shiftTables = [
+                {
+                    title: 'مبيعات الوردية',
+                    headers: ['البند', 'القيمة'],
+                    rows: [
+                        { cells: ['الرصيد الافتتاحي', floatCash] },
+                        { cells: ['إجمالي الكاش', cashSales] },
+                        { cells: ['إجمالي الشبكة', networkSales] },
+                        ...delivRows,
+                        { cells: ['إجمالي الدخل', totalIncome] },
+                    ],
+                },
+            ];
+            if (showShiftTaxRow) {
+                shiftTables.push({
+                    title: 'الضريبة',
+                    headers: ['البند', 'القيمة'],
+                    rows: [{ cells: ['الضريبة', tax] }],
+                });
+            }
+            const adjShiftRows = [
+                { cells: ['المرتجعات', returns] },
+                { cells: ['المصروفات', expenses] },
+            ];
+            if (shiftDropVisible) adjShiftRows.push({ cells: ['المُرحَّل للخزينة', shiftDropsTxt] });
+            if (shiftTopVisible) adjShiftRows.push({ cells: ['تغذية من الخزينة', shiftTopUpsTxt] });
+            adjShiftRows.push({ cells: ['رصيد الدرج', drawer] });
+            shiftTables.push({
+                title: 'التعديلات والدرج',
+                headers: ['البند', 'القيمة'],
+                rows: adjShiftRows,
+            });
+
+            await window.MisterSmartPrint.printReport('shift_report', {
+                logoBase64,
+                model: {
+                    title: 'تقرير إغلاق الوردية (Z-Report)',
+                    subtitle: cashierName,
+                    meta: [{ label: 'التاريخ والوقت', value: datetime }],
+                    tables: shiftTables,
+                    totals: [
+                        { label: 'إجمالي المبيعات', value: grandTotal, highlight: true },
+                        { label: 'رصيد الدرج', value: drawer, highlight: true },
+                    ],
+                    notes: 'تم إغلاق الوردية — شكراً لجهودكم!',
+                },
+            });
+            return;
+        }
 
         try {
             const cashierPrinter = localStorage.getItem('cashier_printer') || '';

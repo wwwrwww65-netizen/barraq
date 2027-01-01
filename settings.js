@@ -413,14 +413,40 @@ document.addEventListener('DOMContentLoaded', () => {
         wrapAutoDropKeep.style.display = chkAutoDropKeepEnabled.checked ? 'block' : 'none';
     }
 
+    // --- Live VAT Rate Status Indicator ---
+    const taxStatusEl = document.getElementById('tax-rate-live-status');
+    function updateTaxRateLiveStatus() {
+        if (!taxStatusEl || !inputTaxRate) return;
+        const raw = String(inputTaxRate.value || '').trim();
+        const parsed = raw === '' ? NaN : parseFloat(raw);
+        if (Number.isFinite(parsed) && parsed > 0) {
+            const cleanPct = Math.round(parsed * 100) / 100;
+            taxStatusEl.className = 'tax-status-pill tax-on';
+            taxStatusEl.innerHTML = `<i class="ph-fill ph-receipt"></i><span>الضريبة مفعّلة بنسبة <strong>${cleanPct}%</strong> — ستُطبَّق وتظهر تلقائياً في الكاشير والفواتير.</span>`;
+        } else {
+            taxStatusEl.className = 'tax-status-pill tax-off';
+            taxStatusEl.innerHTML = `<i class="ph-fill ph-eye-slash"></i><span>الضريبة غير مفعّلة — لن يظهر أي نص أو قيمة للضريبة (ولا 0%) في الفواتير أبداً.</span>`;
+        }
+    }
+    if (inputTaxRate) {
+        inputTaxRate.addEventListener('input', () => {
+            updateTaxRateLiveStatus();
+            if (typeof window._refreshPrintStudioPreview === 'function') window._refreshPrintStudioPreview();
+        });
+    }
+
     // --- LocalStorage Integration: Load Existing ---
     const saved = localStorage.getItem('restaurant_settings');
     if (saved) {
         const d = JSON.parse(saved);
         if (d.name) inputName.value = d.name;
         if (d.branch) inputBranch.value = d.branch;
-        if (d.tax) inputTax.value = d.tax;
-        if (d.taxRate !== undefined && d.taxRate !== '') inputTaxRate.value = d.taxRate;
+        if (d.tax && d.tax !== '300123456780003' && d.tax !== '310000000000003') inputTax.value = d.tax;
+        if (d.taxRate !== undefined && d.taxRate !== null && String(d.taxRate).trim() !== '' && Number(d.taxRate) > 0) {
+            inputTaxRate.value = d.taxRate;
+        } else if (inputTaxRate) {
+            inputTaxRate.value = '';
+        }
         if (d.phone) inputPhone.value = d.phone;
         if (d.whatsapp) inputWhatsapp.value = d.whatsapp;
         if (d.footer) inputFooter.value = d.footer;
@@ -439,6 +465,7 @@ document.addEventListener('DOMContentLoaded', () => {
             inputAutoDropKeepAmount.value = d.autoDropKeepFloat;
         }
     }
+    updateTaxRateLiveStatus();
     toggleCurrencyCustom();
     toggleAutoDropKeepWrap();
     if (selCurrencyPreset) selCurrencyPreset.addEventListener('change', toggleCurrencyCustom);
@@ -515,7 +542,11 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.innerHTML = '<i class="ph-fill ph-spinner-gap ph-spin"></i> جاري حفظ السحابة...';
         btn.style.pointerEvents = 'none';
 
-        const taxRateVal = parseFloat(inputTaxRate.value);
+        const rawTaxRateStr = String(inputTaxRate ? inputTaxRate.value : '').trim();
+        const taxRateVal = rawTaxRateStr === '' ? NaN : parseFloat(rawTaxRateStr);
+        const cleanTaxRate = (Number.isFinite(taxRateVal) && taxRateVal > 0)
+            ? Math.round(taxRateVal * 100) / 100
+            : 0;
         let prev = {};
         try {
             const pr = localStorage.getItem('restaurant_settings');
@@ -525,12 +556,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const keepFloatClean = Number.isFinite(keepFloatRaw) && keepFloatRaw > 0
             ? Math.round(keepFloatRaw * 100) / 100
             : 0;
+        const cleanTaxNumber = String(inputTax ? inputTax.value : '').trim();
         const data = {
             ...prev,
             name: inputName.value || 'Mister Smart',
             branch: inputBranch.value,
-            tax: inputTax.value || '300123456780003',
-            taxRate: isNaN(taxRateVal) ? 15 : taxRateVal,
+            tax: cleanTaxNumber,
+            taxRate: cleanTaxRate,
             phone: inputPhone.value,
             whatsapp: inputWhatsapp.value,
             footer: inputFooter.value,
@@ -553,9 +585,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (setCashierPrinter) {
             localStorage.setItem('cashier_printer', setCashierPrinter.value);
         }
+        if (typeof window._savePrintStudioSettings === 'function') {
+            window._savePrintStudioSettings({ silent: true });
+        }
+        updateTaxRateLiveStatus();
 
         setTimeout(() => {
-            alert('تم تطبيق إعدادات الهوية بنجاح على النظام الكلي (الكاشير والمطبخ والفواتير)!');
+            alert('تم تطبيق إعدادات الهوية والطباعة بنجاح على النظام الكلي (الكاشير والمطبخ والفواتير والتقارير)!');
             btn.innerHTML = originalText;
             btn.style.pointerEvents = 'auto';
 
@@ -564,7 +600,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.syncGlobalSettings();
             }
 
-        }, 1000);
+        }, 600);
     });
 
     // Reset settings
@@ -2058,8 +2094,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     const d = JSON.parse(raw);
                     if (inputName && d.name !== undefined) inputName.value = d.name;
                     if (inputBranch && d.branch !== undefined) inputBranch.value = d.branch;
-                    if (inputTax && d.tax !== undefined) inputTax.value = d.tax;
-                    if (inputTaxRate && d.taxRate !== undefined && d.taxRate !== '') inputTaxRate.value = d.taxRate;
+                    if (inputTax && d.tax !== undefined) {
+                        inputTax.value = (d.tax === '300123456780003' || d.tax === '310000000000003') ? '' : d.tax;
+                    }
+                    if (inputTaxRate && d.taxRate !== undefined) {
+                        inputTaxRate.value = (d.taxRate !== null && String(d.taxRate).trim() !== '' && Number(d.taxRate) > 0) ? d.taxRate : '';
+                        updateTaxRateLiveStatus();
+                    }
                     if (inputPhone && d.phone !== undefined) inputPhone.value = d.phone;
                     if (inputWhatsapp && d.whatsapp !== undefined) inputWhatsapp.value = d.whatsapp;
                     if (inputFooter && d.footer !== undefined) inputFooter.value = d.footer;
@@ -2094,6 +2135,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (inputWaSafe && w.safeTransfers !== undefined) inputWaSafe.checked = w.safeTransfers;
                 }
             } catch (_) { }
+        }
+        if (!keys || keys.includes('print_settings')) {
+            if (typeof window._reloadPrintStudioFromStorage === 'function') {
+                window._reloadPrintStudioFromStorage();
+            }
         }
     }
     window.addEventListener('mc-settings-updated', applySyncedSettingsToForm);
@@ -2697,6 +2743,792 @@ document.addEventListener('DOMContentLoaded', () => {
             };
             reader.readAsText(file, 'UTF-8');
         });
+    })();
+
+    // =========================================================================
+    // تخصيص طباعة الفواتير والتقارير (2027 Print Studio Controller)
+    // =========================================================================
+    (function initPrintCustomizationStudio() {
+        const PE = window.MisterSmartPrint;
+        const pageEl = document.getElementById('page-printing');
+        if (!PE || !pageEl) return;
+
+        let installedPrinters = [];
+        let menuCategories = [];
+        let workingSettings = PE.getPrintSettings();
+        let workingPrinters = PE.getDevicePrinters();
+        let activePreviewTab = 'customer';
+        let activeReportGroup = 'all';
+        let reportSearchQuery = '';
+
+        // Cache DOM controls — Invoices
+        const elCustAutoPrint = document.getElementById('pc-cust-autoprint');
+        const elCustPrinter = document.getElementById('pc-cust-printer');
+        const elCustPaper = document.getElementById('pc-cust-paper');
+        const elCustMode = document.getElementById('pc-cust-mode');
+        const elCustCopies = document.getElementById('pc-cust-copies');
+        const elCustLogo = document.getElementById('pc-cust-logo');
+        const elCustBranch = document.getElementById('pc-cust-branch');
+        const elCustPhone = document.getElementById('pc-cust-phone');
+        const elCustCashier = document.getElementById('pc-cust-cashier');
+        const elCustNotes = document.getElementById('pc-cust-notes');
+        const elCustQr = document.getElementById('pc-cust-qr');
+        const elCustFooter = document.getElementById('pc-cust-footer');
+
+        // Cache DOM controls — Waiter Tickets
+        const modeCardsWrap = document.getElementById('pc-waiter-mode-cards');
+        const waiterOptionsWrap = document.getElementById('pc-waiter-options-wrap');
+        const elWaiterPrinter = document.getElementById('pc-waiter-printer');
+        const elWaiterPaper = document.getElementById('pc-waiter-paper');
+        const elWaiterCopies = document.getElementById('pc-waiter-copies');
+        const elWaiterCatBehaviorWrap = document.getElementById('pc-waiter-cat-behavior-wrap');
+        const elWaiterCatBehavior = document.getElementById('pc-waiter-cat-behavior');
+        const elWaiterBadge = document.getElementById('pc-waiter-badge');
+        const elWaiterCashier = document.getElementById('pc-waiter-cashier');
+        const elWaiterNotes = document.getElementById('pc-waiter-notes');
+        const elWaiterPrices = document.getElementById('pc-waiter-prices');
+        const elWaiterLogo = document.getElementById('pc-waiter-logo');
+        const elCategoriesHost = document.getElementById('pc-categories-checklist');
+
+        // Preview controls
+        const previewFrame = document.getElementById('pc-live-preview-frame');
+        const previewPaperBadge = document.getElementById('pc-prev-paper-badge');
+        const previewTabs = pageEl.querySelectorAll('.pc-prev-tab');
+
+        // Reports controls
+        const elRepDefPaper = document.getElementById('pc-rep-def-paper');
+        const elRepDefOrientWrap = document.getElementById('pc-rep-def-orient-wrap');
+        const elRepDefOrient = document.getElementById('pc-rep-def-orient');
+        const elRepDefPrinter = document.getElementById('pc-rep-def-printer');
+        const elRepDefMode = document.getElementById('pc-rep-def-mode');
+        const elRepDefBranding = document.getElementById('pc-rep-def-branding');
+        const elRepDefKpis = document.getElementById('pc-rep-def-kpis');
+        const elReportsList = document.getElementById('pc-reports-list');
+        const elReportsSearch = document.getElementById('pc-reports-search');
+        const elReportsCountBadge = document.getElementById('pc-reports-custom-count');
+
+        // Sub-tabs switching
+        const subtabs = pageEl.querySelectorAll('.print-subtab');
+        const subpanels = pageEl.querySelectorAll('.print-subpanel');
+        subtabs.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const target = btn.getAttribute('data-subtab');
+                subtabs.forEach((b) => {
+                    b.classList.toggle('active', b === btn);
+                    b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+                });
+                subpanels.forEach((p) => p.classList.toggle('active', p.id === target));
+            });
+        });
+
+        function showStudioToast(text, isError) {
+            const toast = document.createElement('div');
+            toast.style.cssText = `position:fixed;bottom:24px;left:24px;z-index:9999999;padding:12px 20px;border-radius:12px;font-family:'Cairo',sans-serif;font-weight:700;font-size:13.5px;color:#fff;box-shadow:0 12px 30px rgba(0,0,0,0.35);background:${isError ? '#dc2626' : '#059669'};`;
+            toast.textContent = text;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.35s';
+                setTimeout(() => toast.remove(), 380);
+            }, 3000);
+        }
+
+        function buildPrinterOptionsHtml(selectedValue, defaultLabel) {
+            let aliases = {};
+            try { aliases = JSON.parse(localStorage.getItem('printer_aliases') || '{}') || {}; } catch (_) {}
+            const list = Array.isArray(installedPrinters) ? installedPrinters : [];
+            let html = `<option value="">${PE.escapeHtml(defaultLabel)}</option>`;
+            let foundSelected = !selectedValue;
+            list.forEach((p) => {
+                const pName = String(p.name || '');
+                if (!pName) return;
+                const alias = aliases[pName] ? `${aliases[pName]} (${pName})` : pName;
+                const sel = pName === selectedValue ? 'selected' : '';
+                if (sel) foundSelected = true;
+                html += `<option value="${PE.escapeHtml(pName)}" ${sel}>${PE.escapeHtml(alias)}</option>`;
+            });
+            if (!foundSelected && selectedValue) {
+                html += `<option value="${PE.escapeHtml(selectedValue)}" selected>${PE.escapeHtml(selectedValue)} (غير متصلة حالياً)</option>`;
+            }
+            return html;
+        }
+
+        function syncPrinterSelects() {
+            const fallbackCashier = localStorage.getItem('cashier_printer') || '';
+            const custVal = workingPrinters.customerPrinter || fallbackCashier;
+            if (elCustPrinter) {
+                elCustPrinter.innerHTML = buildPrinterOptionsHtml(custVal, 'افتراضي الويندوز (Default)');
+            }
+            if (elWaiterPrinter) {
+                elWaiterPrinter.innerHTML = buildPrinterOptionsHtml(workingPrinters.waiterPrinter, 'نفس طابعة الكاشير / العميل (مُوصى به)');
+            }
+            if (elRepDefPrinter) {
+                elRepDefPrinter.innerHTML = buildPrinterOptionsHtml(workingPrinters.defaultReportPrinter, 'تلقائي ذكي (طابعة الكاشير للحراري / افتراضي الويندوز لـ A4)');
+            }
+        }
+
+        async function loadSystemPrinters() {
+            try {
+                const { ipcRenderer } = require('electron');
+                const list = await ipcRenderer.invoke('get-printers');
+                installedPrinters = Array.isArray(list) ? list : [];
+            } catch (_) {
+                installedPrinters = [];
+            }
+            syncPrinterSelects();
+            renderReportsList();
+        }
+
+        async function loadMenuCategories() {
+            try {
+                const { ipcRenderer } = require('electron');
+                const dbCats = await ipcRenderer.invoke('db-get-categories');
+                if (Array.isArray(dbCats) && dbCats.length > 0) {
+                    menuCategories = dbCats;
+                }
+            } catch (_) {}
+            if (menuCategories.length === 0) {
+                try {
+                    const lsCats = JSON.parse(localStorage.getItem('pos_categories') || '[]');
+                    if (Array.isArray(lsCats)) menuCategories = lsCats;
+                } catch (_) {}
+            }
+            renderCategoriesChecklist();
+        }
+
+        function renderCategoriesChecklist() {
+            if (!elCategoriesHost) return;
+            if (!menuCategories || menuCategories.length === 0) {
+                elCategoriesHost.innerHTML = '<span style="font-size:12px;color:var(--text-muted);">لا توجد أقسام مضافة في المنيو بعد — عند إضافة أقسام ستظهر هنا تلقائياً.</span>';
+                return;
+            }
+            const excludedSet = new Set(workingSettings.waiterTicket.excludedCategoryIds || []);
+            const sorted = [...menuCategories].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+            elCategoriesHost.innerHTML = sorted.map((c) => {
+                const id = String(c.id || '');
+                const checked = !excludedSet.has(id) ? 'checked' : '';
+                const name = PE.escapeHtml(c.nameAr || c.nameEn || id);
+                return `<label class="pc-chip-toggle"><input type="checkbox" class="pc-cat-include-cb" data-cat-id="${PE.escapeHtml(id)}" ${checked}><span>${name}</span></label>`;
+            }).join('');
+
+            elCategoriesHost.querySelectorAll('.pc-cat-include-cb').forEach((cb) => {
+                cb.addEventListener('change', () => {
+                    const nextExcluded = [];
+                    elCategoriesHost.querySelectorAll('.pc-cat-include-cb').forEach((item) => {
+                        if (!item.checked) nextExcluded.push(item.getAttribute('data-cat-id'));
+                    });
+                    workingSettings.waiterTicket.excludedCategoryIds = nextExcluded;
+                });
+            });
+        }
+
+        function hydrateFormFromState() {
+            const ci = workingSettings.customerInvoice;
+            const wt = workingSettings.waiterTicket;
+            const rp = workingSettings.reports;
+
+            if (elCustAutoPrint) elCustAutoPrint.checked = ci.autoPrint !== false;
+            if (elCustPaper) elCustPaper.value = ci.paperSize;
+            if (elCustMode) elCustMode.value = ci.printMode;
+            if (elCustCopies) elCustCopies.value = String(ci.copies || 1);
+            if (elCustLogo) elCustLogo.checked = ci.showLogo !== false;
+            if (elCustBranch) elCustBranch.checked = ci.showBranch !== false;
+            if (elCustPhone) elCustPhone.checked = ci.showPhone !== false;
+            if (elCustCashier) elCustCashier.checked = ci.showCashier !== false;
+            if (elCustNotes) elCustNotes.checked = ci.showNotes !== false;
+            if (elCustQr) elCustQr.checked = ci.showQr !== false;
+            if (elCustFooter) elCustFooter.checked = ci.showFooter !== false;
+
+            // Waiter mode cards
+            if (modeCardsWrap) {
+                modeCardsWrap.querySelectorAll('.pc-mode-card').forEach((card) => {
+                    const mode = card.getAttribute('data-mode');
+                    const isActive = mode === wt.mode;
+                    card.classList.toggle('active', isActive);
+                    const radio = card.querySelector('input[type="radio"]');
+                    if (radio) radio.checked = isActive;
+                });
+            }
+            if (waiterOptionsWrap) waiterOptionsWrap.style.display = wt.mode === 'off' ? 'none' : 'block';
+            if (elWaiterCatBehaviorWrap) elWaiterCatBehaviorWrap.style.display = wt.mode === 'split_by_category' ? 'block' : 'none';
+            if (elWaiterPaper) elWaiterPaper.value = wt.paperSize;
+            if (elWaiterCopies) elWaiterCopies.value = String(wt.copies || 1);
+            if (elWaiterCatBehavior) elWaiterCatBehavior.value = wt.categoryPrinterBehavior;
+            if (elWaiterBadge) elWaiterBadge.checked = wt.showSectionBadge !== false;
+            if (elWaiterCashier) elWaiterCashier.checked = wt.showCashier !== false;
+            if (elWaiterNotes) elWaiterNotes.checked = wt.showOrderNotes !== false;
+            if (elWaiterPrices) elWaiterPrices.checked = wt.showPrices === true;
+            if (elWaiterLogo) elWaiterLogo.checked = wt.showLogo === true;
+
+            // Reports defaults
+            if (elRepDefPaper) elRepDefPaper.value = rp.defaultPaperSize;
+            if (elRepDefOrient) elRepDefOrient.value = rp.defaultOrientation;
+            if (elRepDefOrientWrap) elRepDefOrientWrap.style.display = PE.isThermalPaperSize(rp.defaultPaperSize) ? 'none' : 'block';
+            if (elRepDefMode) elRepDefMode.value = rp.defaultPrintMode;
+            if (elRepDefBranding) elRepDefBranding.checked = rp.showHeaderBranding !== false;
+            if (elRepDefKpis) elRepDefKpis.checked = rp.showSummaryKpis !== false;
+
+            syncPrinterSelects();
+            updateCustomReportsCountBadge();
+            refreshLivePreview();
+        }
+
+        function collectStateFromForm() {
+            const selectedModeRadio = modeCardsWrap ? modeCardsWrap.querySelector('input[name="pc_waiter_mode"]:checked') : null;
+            workingSettings.customerInvoice = {
+                ...workingSettings.customerInvoice,
+                autoPrint: elCustAutoPrint ? elCustAutoPrint.checked : true,
+                paperSize: elCustPaper ? elCustPaper.value : '80mm',
+                printMode: elCustMode ? elCustMode.value : 'silent',
+                copies: Math.max(1, Math.min(10, parseInt(elCustCopies ? elCustCopies.value : '1', 10) || 1)),
+                showLogo: elCustLogo ? elCustLogo.checked : true,
+                showBranch: elCustBranch ? elCustBranch.checked : true,
+                showPhone: elCustPhone ? elCustPhone.checked : true,
+                showCashier: elCustCashier ? elCustCashier.checked : true,
+                showNotes: elCustNotes ? elCustNotes.checked : true,
+                showQr: elCustQr ? elCustQr.checked : true,
+                showFooter: elCustFooter ? elCustFooter.checked : true,
+            };
+
+            workingSettings.waiterTicket = {
+                ...workingSettings.waiterTicket,
+                mode: selectedModeRadio ? selectedModeRadio.value : 'split_by_category',
+                paperSize: elWaiterPaper ? elWaiterPaper.value : '80mm',
+                copies: Math.max(1, Math.min(5, parseInt(elWaiterCopies ? elWaiterCopies.value : '1', 10) || 1)),
+                categoryPrinterBehavior: elWaiterCatBehavior ? elWaiterCatBehavior.value : 'always_waiter_printer',
+                showSectionBadge: elWaiterBadge ? elWaiterBadge.checked : true,
+                showCashier: elWaiterCashier ? elWaiterCashier.checked : true,
+                showOrderNotes: elWaiterNotes ? elWaiterNotes.checked : true,
+                showPrices: elWaiterPrices ? elWaiterPrices.checked : false,
+                showLogo: elWaiterLogo ? elWaiterLogo.checked : false,
+            };
+
+            workingSettings.reports = {
+                ...workingSettings.reports,
+                defaultPaperSize: elRepDefPaper ? elRepDefPaper.value : 'A4',
+                defaultOrientation: elRepDefOrient ? elRepDefOrient.value : 'portrait',
+                defaultPrintMode: elRepDefMode ? elRepDefMode.value : 'silent',
+                showHeaderBranding: elRepDefBranding ? elRepDefBranding.checked : true,
+                showSummaryKpis: elRepDefKpis ? elRepDefKpis.checked : true,
+            };
+
+            if (elCustPrinter) workingPrinters.customerPrinter = elCustPrinter.value || '';
+            if (elWaiterPrinter) workingPrinters.waiterPrinter = elWaiterPrinter.value || '';
+            if (elRepDefPrinter) workingPrinters.defaultReportPrinter = elRepDefPrinter.value || '';
+        }
+
+        function getLiveDraftTaxRate() {
+            const raw = String(inputTaxRate ? inputTaxRate.value : '').trim();
+            const parsed = raw === '' ? NaN : parseFloat(raw);
+            return (Number.isFinite(parsed) && parsed > 0) ? Math.round(parsed * 100) / 100 : 0;
+        }
+
+        function buildSampleCustomerHtml() {
+            collectStateFromForm();
+            const taxPct = getLiveDraftTaxRate();
+            const taxEnabled = taxPct > 0;
+            const total = 115;
+            const taxVal = taxEnabled ? (total - total / (1 + taxPct / 100)) : 0;
+            const fmt = (n) => (window.MisterCasherCurrency ? window.MisterCasherCurrency.format(n) : Number(n).toFixed(2) + ' ر.س');
+            const itemsHtml = `
+                <tr><td class="item-name">مشاوي مشكل عائلي</td><td class="item-qty">1</td><td class="item-price">${fmt(75)}</td></tr>
+                <tr><td class="item-name">كباب لحم بلدي</td><td class="item-qty">1</td><td class="item-price">${fmt(25)}</td></tr>
+                <tr><td class="item-name">عصير برتقال طازج</td><td class="item-qty">2</td><td class="item-price">${fmt(15)}</td></tr>
+            `;
+            return PE.buildCustomerInvoiceHTML({
+                restName: (inputName && inputName.value.trim()) || 'مطعم ومقهى مستر سمارت',
+                restBranch: (inputBranch && inputBranch.value.trim()) || 'الفرع الرئيسي — شارع الملك فهد',
+                restPhone: (inputPhone && inputPhone.value.trim()) || '0500000000',
+                restTax: taxEnabled ? ((inputTax && inputTax.value.trim()) || '') : '',
+                logoBase64: base64Logo || '',
+                orderType: 'طلب محلي (عوائل)',
+                tableText: 'طاولة: A2',
+                orderId: '#INV-00105',
+                date: new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+                cashierName: 'أحمد محمد',
+                notesText: 'بدون بصل — عصير بدون ثلج',
+                itemsHtml,
+                subtotalText: fmt(total - taxVal),
+                discountText: fmt(0),
+                taxEnabled,
+                taxLabel: `قيمة الضريبة المضافة (${taxPct}%):`,
+                taxText: fmt(taxVal),
+                totalText: fmt(total),
+                paymentText: 'كاش',
+                footerMessage: (inputFooter && inputFooter.value.trim()) || 'شكراً لزيارتكم! بالهناء والشفاء',
+                printSettings: workingSettings,
+            });
+        }
+
+        function buildSampleWaiterHtml(slipNum) {
+            collectStateFromForm();
+            const wt = workingSettings.waiterTicket;
+            const restName = (inputName && inputName.value.trim()) || 'مطعم ومقهى مستر سمارت';
+            const dateText = new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            const sec1 = {
+                categoryName: 'قسم المشويات',
+                items: [
+                    { name: 'مشاوي مشكل عائلي', qty: 1, price: 75 },
+                    { name: 'كباب لحم بلدي', qty: 1, price: 25 },
+                ],
+            };
+            const sec2 = {
+                categoryName: 'قسم العصائر والمشروبات',
+                items: [
+                    { name: 'عصير برتقال طازج', qty: 2, price: 7.5 },
+                ],
+            };
+            const isCombined = wt.mode === 'combined';
+            return PE.buildWaiterTicketHTML({
+                restName,
+                logoBase64: base64Logo || '',
+                showLogo: wt.showLogo,
+                showPrices: wt.showPrices,
+                showCashier: wt.showCashier,
+                showSectionBadge: wt.showSectionBadge,
+                showOrderNotes: wt.showOrderNotes,
+                paperSize: wt.paperSize,
+                orderId: '#INV-00105',
+                orderType: 'محلي (عوائل)',
+                tableText: 'طاولة: A2',
+                cashierName: 'أحمد محمد',
+                date: dateText,
+                orderNotes: 'بدون بصل — عصير بدون ثلج',
+                isSplit: !isCombined,
+                categoryName: slipNum === 2 ? sec2.categoryName : sec1.categoryName,
+                sections: isCombined ? [sec1, sec2] : [slipNum === 2 ? sec2 : sec1],
+                slipIndex: isCombined ? 1 : slipNum,
+                totalSlips: isCombined ? 1 : 2,
+            });
+        }
+
+        function refreshLivePreview() {
+            if (!previewFrame) return;
+            collectStateFromForm();
+            let html = '';
+            let activePaper = '80mm';
+            if (activePreviewTab === 'customer') {
+                html = buildSampleCustomerHtml();
+                activePaper = workingSettings.customerInvoice.paperSize;
+            } else if (activePreviewTab === 'waiter1') {
+                html = buildSampleWaiterHtml(1);
+                activePaper = workingSettings.waiterTicket.paperSize;
+            } else {
+                html = buildSampleWaiterHtml(2);
+                activePaper = workingSettings.waiterTicket.paperSize;
+            }
+            if (previewPaperBadge) previewPaperBadge.textContent = activePaper;
+            const frameWidth = activePaper === '58mm' ? '235px' : (activePaper === '80mm' ? '315px' : '100%');
+            previewFrame.style.width = frameWidth;
+            previewFrame.srcdoc = html;
+        }
+        window._refreshPrintStudioPreview = refreshLivePreview;
+
+        function buildSampleReportModel(catalogItem) {
+            const fmt = (n) => (window.MisterCasherCurrency ? window.MisterCasherCurrency.format(n) : Number(n).toFixed(2) + ' ر.س');
+            if (catalogItem.key === 'expenses') {
+                return {
+                    title: 'تقرير وسجل المصروفات العامة',
+                    subtitle: 'معاينة نموذجية لصياغة تقرير المصروفات',
+                    meta: [{ label: 'الفترة', value: 'اليوم' }, { label: 'طريقة الدفع', value: 'كل طرق الدفع' }],
+                    kpis: [
+                        { label: 'إجمالي المصروفات', value: fmt(685) },
+                        { label: 'من الصندوق / الخزينة', value: fmt(485) },
+                        { label: 'حساب خارجي', value: fmt(200) },
+                    ],
+                    tables: [{
+                        title: 'سندات الصرف المسجلة',
+                        headers: ['رقم السند', 'التاريخ', 'التصنيف', 'البيان', 'المبلغ', 'طريقة الدفع'],
+                        rows: [
+                            { cells: ['EXP-104', '2027-01-01', 'مواد غذائية', 'شراء خضار طازجة للمطبخ', fmt(260), 'كاش (الدرج)'] },
+                            { cells: ['EXP-105', '2027-01-01', 'مواد تغليف', 'أكياس وعلب سفري', fmt(225), 'الخزينة الرئيسية'] },
+                            { cells: ['EXP-106', '2027-01-01', 'صيانة', 'صيانة ثلاجة العصائر', fmt(200), 'حساب خارجي'] },
+                        ],
+                        footerRows: [['إجمالي السندات: 3 سندات', `الإجمالي الكلي: ${fmt(685)}`]],
+                    }],
+                    totals: [{ label: 'إجمالي المصروفات للفترة', value: fmt(685), highlight: true }],
+                };
+            }
+            return {
+                title: catalogItem.title,
+                subtitle: 'معاينة نموذجية حسب مقاس الورق المختار',
+                meta: [{ label: 'الفترة', value: 'اليوم' }],
+                kpis: [
+                    { label: 'عدد العمليات', value: '24' },
+                    { label: 'الإجمالي', value: fmt(3420) },
+                ],
+                tables: [{
+                    title: catalogItem.title,
+                    headers: ['المرجع', 'التاريخ', 'البيان', 'الحالة', 'المبلغ'],
+                    rows: [
+                        { cells: ['#001', '2027-01-01', 'عملية نموذجية أولى', 'مكتمل', fmt(1250)] },
+                        { cells: ['#002', '2027-01-01', 'عملية نموذجية ثانية', 'مكتمل', fmt(2170)] },
+                    ],
+                    footerRows: [['إجمالي السجلات: 2', `الإجمالي: ${fmt(3420)}`]],
+                }],
+            };
+        }
+
+        function updateCustomReportsCountBadge() {
+            if (!elReportsCountBadge) return;
+            const overrides = workingSettings.reports.overrides || {};
+            const count = Object.values(overrides).filter((o) => o && o.inheritDefault === false).length;
+            elReportsCountBadge.textContent = count > 0 ? `${count} مخصص` : 'الكل تلقائي';
+        }
+
+        function renderReportsList() {
+            if (!elReportsList) return;
+            const q = reportSearchQuery.trim().toLowerCase();
+            const items = PE.REPORT_CATALOG.filter((item) => {
+                if (activeReportGroup !== 'all' && item.group !== activeReportGroup) return false;
+                if (q && !(item.title.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q) || item.group.toLowerCase().includes(q))) {
+                    return false;
+                }
+                return true;
+            });
+
+            if (items.length === 0) {
+                elReportsList.innerHTML = '<div style="text-align:center;padding:28px;color:var(--text-muted);font-weight:700;">لا توجد تقارير مطابقة لبحثك.</div>';
+                return;
+            }
+
+            elReportsList.innerHTML = items.map((item) => {
+                const ov = workingSettings.reports.overrides && workingSettings.reports.overrides[item.key];
+                const isCustom = Boolean(ov && ov.inheritDefault === false);
+                const effPaper = isCustom ? ov.paperSize : (ov ? workingSettings.reports.defaultPaperSize : (item.defaultPaperSize === '80mm' ? '80mm' : workingSettings.reports.defaultPaperSize));
+                const paperSelectVal = isCustom ? ov.paperSize : '__inherit__';
+                const orientVal = isCustom ? (ov.orientation || 'portrait') : workingSettings.reports.defaultOrientation;
+                const modeVal = isCustom ? (ov.printMode || 'silent') : '__inherit__';
+                const printerVal = (workingPrinters.reportPrinters && workingPrinters.reportPrinters[item.key]) || '';
+                const isTherm = PE.isThermalPaperSize(effPaper);
+                const badgeTxt = isCustom ? `مخصّص (${effPaper})` : `افتراضي (${effPaper})`;
+
+                return `
+                    <div class="pc-report-row ${isCustom ? 'is-custom' : ''}" data-report-key="${PE.escapeHtml(item.key)}">
+                        <div class="pc-rep-row-top">
+                            <div class="pc-rep-meta">
+                                <div class="pc-rep-icon"><i class="ph-fill ${PE.escapeHtml(item.icon)}"></i></div>
+                                <div>
+                                    <h4>
+                                        <span>${PE.escapeHtml(item.title)}</span>
+                                        <span class="pc-rep-badge ${isCustom ? 'custom' : ''}">${PE.escapeHtml(badgeTxt)}</span>
+                                    </h4>
+                                    <p>${PE.escapeHtml(item.desc)}</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="pc-rep-controls">
+                            <div class="pc-rep-field">
+                                <label>نوع / مقاس الورق</label>
+                                <select class="input-modern pc-select pc-rep-paper-sel">
+                                    <option value="__inherit__" ${paperSelectVal === '__inherit__' ? 'selected' : ''}>حسب الإعداد العام (${PE.escapeHtml(effPaper)})</option>
+                                    ${PE.PAPER_SIZES.map((ps) => `<option value="${ps.value}" ${paperSelectVal === ps.value ? 'selected' : ''}>${PE.escapeHtml(ps.label)}</option>`).join('')}
+                                </select>
+                            </div>
+                            <div class="pc-rep-field">
+                                <label>الاتجاه</label>
+                                <select class="input-modern pc-select pc-rep-orient-sel" ${isTherm ? 'disabled' : ''}>
+                                    <option value="portrait" ${orientVal === 'portrait' ? 'selected' : ''}>عمودي</option>
+                                    <option value="landscape" ${orientVal === 'landscape' ? 'selected' : ''}>أفقي</option>
+                                </select>
+                            </div>
+                            <div class="pc-rep-field">
+                                <label>الطابعة المخصصة</label>
+                                <select class="input-modern pc-select pc-rep-printer-sel">
+                                    ${buildPrinterOptionsHtml(printerVal, 'تلقائي حسب الورق المختار')}
+                                </select>
+                            </div>
+                            <div class="pc-rep-field">
+                                <label>أسلوب الطباعة</label>
+                                <select class="input-modern pc-select pc-rep-mode-sel">
+                                    <option value="__inherit__" ${modeVal === '__inherit__' ? 'selected' : ''}>حسب الإعداد العام</option>
+                                    <option value="silent" ${modeVal === 'silent' ? 'selected' : ''}>مباشرة صامتة</option>
+                                    <option value="preview" ${modeVal === 'preview' ? 'selected' : ''}>معاينة أولاً</option>
+                                    <option value="dialog" ${modeVal === 'dialog' ? 'selected' : ''}>نافذة الويندوز</option>
+                                </select>
+                            </div>
+                            <div class="pc-rep-row-btns">
+                                <button type="button" class="pc-mini-btn pc-rep-preview-btn" title="معاينة التقرير بهذا المقاس">
+                                    <i class="ph ph-eye"></i> معاينة
+                                </button>
+                                <button type="button" class="pc-mini-btn pc-rep-test-btn" title="طباعة تجربة على الطابعة المختارة">
+                                    <i class="ph ph-printer"></i> تجربة
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Wire row events
+            elReportsList.querySelectorAll('.pc-report-row').forEach((row) => {
+                const key = row.getAttribute('data-report-key');
+                const catalogItem = PE.REPORT_CATALOG.find((c) => c.key === key);
+                const selPaper = row.querySelector('.pc-rep-paper-sel');
+                const selOrient = row.querySelector('.pc-rep-orient-sel');
+                const selPrinter = row.querySelector('.pc-rep-printer-sel');
+                const selMode = row.querySelector('.pc-rep-mode-sel');
+                const btnPrev = row.querySelector('.pc-rep-preview-btn');
+                const btnTest = row.querySelector('.pc-rep-test-btn');
+
+                const updateRowOverride = () => {
+                    if (!workingSettings.reports.overrides) workingSettings.reports.overrides = {};
+                    const pVal = selPaper.value;
+                    const mVal = selMode.value;
+                    const oVal = selOrient.value;
+                    const isCustom = pVal !== '__inherit__' || mVal !== '__inherit__';
+                    if (isCustom) {
+                        workingSettings.reports.overrides[key] = {
+                            inheritDefault: false,
+                            paperSize: pVal !== '__inherit__' ? pVal : workingSettings.reports.defaultPaperSize,
+                            orientation: oVal || 'portrait',
+                            copies: 1,
+                            printMode: mVal !== '__inherit__' ? mVal : workingSettings.reports.defaultPrintMode,
+                        };
+                    } else {
+                        workingSettings.reports.overrides[key] = {
+                            inheritDefault: true,
+                            paperSize: workingSettings.reports.defaultPaperSize,
+                            orientation: workingSettings.reports.defaultOrientation,
+                            copies: 1,
+                            printMode: workingSettings.reports.defaultPrintMode,
+                        };
+                    }
+                    workingPrinters.reportPrinters = workingPrinters.reportPrinters || {};
+                    if (selPrinter.value) workingPrinters.reportPrinters[key] = selPrinter.value;
+                    else delete workingPrinters.reportPrinters[key];
+                    updateCustomReportsCountBadge();
+                    renderReportsList();
+                };
+
+                selPaper.addEventListener('change', updateRowOverride);
+                selOrient.addEventListener('change', updateRowOverride);
+                selMode.addEventListener('change', updateRowOverride);
+                selPrinter.addEventListener('change', () => {
+                    workingPrinters.reportPrinters = workingPrinters.reportPrinters || {};
+                    if (selPrinter.value) workingPrinters.reportPrinters[key] = selPrinter.value;
+                    else delete workingPrinters.reportPrinters[key];
+                });
+
+                btnPrev.addEventListener('click', () => {
+                    saveStudioSettings({ silent: true });
+                    const effCfg = PE.resolveReportPrintConfig(key);
+                    const sampleModel = buildSampleReportModel(catalogItem);
+                    const buildFor = (ps, ori) => PE.buildAdaptiveReportHTML(sampleModel, {
+                        ...effCfg, paperSize: ps, orientation: ori, logoBase64: base64Logo || '',
+                    });
+                    PE.openPrintPreviewModal({
+                        title: `معاينة: ${catalogItem.title}`,
+                        html: buildFor(effCfg.paperSize, effCfg.orientation),
+                        paperSize: effCfg.paperSize,
+                        orientation: effCfg.orientation,
+                        printerName: effCfg.printerName,
+                        copies: 1,
+                        jobLabel: `test-report:${key}`,
+                        rebuildHtml: buildFor,
+                    });
+                });
+
+                btnTest.addEventListener('click', async () => {
+                    saveStudioSettings({ silent: true });
+                    const effCfg = PE.resolveReportPrintConfig(key);
+                    const sampleModel = buildSampleReportModel(catalogItem);
+                    const html = PE.buildAdaptiveReportHTML(sampleModel, { ...effCfg, logoBase64: base64Logo || '' });
+                    const res = await PE.sendToElectronPrint({
+                        html,
+                        printerName: effCfg.printerName,
+                        paperSize: effCfg.paperSize,
+                        orientation: effCfg.orientation,
+                        copies: 1,
+                        silent: effCfg.printMode !== 'dialog',
+                        jobLabel: `test-report:${key}`,
+                    });
+                    if (res && res.success) showStudioToast(`تم إرسال طباعة تجريبية لـ "${catalogItem.title}" (${effCfg.paperSize}) ✓`, false);
+                    else showStudioToast('تعذرت الطباعة التجريبية: ' + ((res && (res.error || res.reason)) || 'تحقق من الطابعة'), true);
+                });
+            });
+        }
+
+        function saveStudioSettings(opts) {
+            collectStateFromForm();
+            workingSettings = PE.savePrintSettings(workingSettings);
+            workingPrinters = PE.saveDevicePrinters(workingPrinters);
+            if (setCashierPrinter && workingPrinters.customerPrinter) {
+                setCashierPrinter.value = workingPrinters.customerPrinter;
+            }
+            if (!opts || !opts.silent) {
+                showStudioToast('تم حفظ وتطبيق إعدادات تخصيص الطباعة على جميع الفواتير والتقارير ✓', false);
+            }
+        }
+        window._savePrintStudioSettings = saveStudioSettings;
+
+        // Bind events
+        previewTabs.forEach((tab) => {
+            tab.addEventListener('click', () => {
+                activePreviewTab = tab.getAttribute('data-prev') || 'customer';
+                previewTabs.forEach((t) => t.classList.toggle('active', t === tab));
+                refreshLivePreview();
+            });
+        });
+
+        if (modeCardsWrap) {
+            modeCardsWrap.querySelectorAll('.pc-mode-card').forEach((card) => {
+                card.addEventListener('click', () => {
+                    const mode = card.getAttribute('data-mode');
+                    workingSettings.waiterTicket.mode = mode;
+                    modeCardsWrap.querySelectorAll('.pc-mode-card').forEach((c) => {
+                        const active = c === card;
+                        c.classList.toggle('active', active);
+                        const r = c.querySelector('input[type="radio"]');
+                        if (r) r.checked = active;
+                    });
+                    if (waiterOptionsWrap) waiterOptionsWrap.style.display = mode === 'off' ? 'none' : 'block';
+                    if (elWaiterCatBehaviorWrap) elWaiterCatBehaviorWrap.style.display = mode === 'split_by_category' ? 'block' : 'none';
+                    refreshLivePreview();
+                });
+            });
+        }
+
+        [
+            elCustAutoPrint, elCustPrinter, elCustPaper, elCustMode, elCustCopies,
+            elCustLogo, elCustBranch, elCustPhone, elCustCashier, elCustNotes, elCustQr, elCustFooter,
+            elWaiterPrinter, elWaiterPaper, elWaiterCopies, elWaiterCatBehavior,
+            elWaiterBadge, elWaiterCashier, elWaiterNotes, elWaiterPrices, elWaiterLogo,
+        ].filter(Boolean).forEach((el) => {
+            el.addEventListener('change', refreshLivePreview);
+        });
+
+        [elRepDefPaper, elRepDefOrient, elRepDefPrinter, elRepDefMode, elRepDefBranding, elRepDefKpis]
+            .filter(Boolean)
+            .forEach((el) => {
+                el.addEventListener('change', () => {
+                    collectStateFromForm();
+                    if (elRepDefOrientWrap && elRepDefPaper) {
+                        elRepDefOrientWrap.style.display = PE.isThermalPaperSize(elRepDefPaper.value) ? 'none' : 'block';
+                    }
+                    renderReportsList();
+                });
+            });
+
+        const btnApplyGlobalReports = document.getElementById('btn-apply-global-reports');
+        if (btnApplyGlobalReports) {
+            btnApplyGlobalReports.addEventListener('click', () => {
+                collectStateFromForm();
+                const overrides = {};
+                PE.REPORT_CATALOG.forEach((c) => {
+                    overrides[c.key] = {
+                        inheritDefault: true,
+                        paperSize: workingSettings.reports.defaultPaperSize,
+                        orientation: workingSettings.reports.defaultOrientation,
+                        copies: workingSettings.reports.defaultCopies || 1,
+                        printMode: workingSettings.reports.defaultPrintMode,
+                    };
+                });
+                workingSettings.reports.overrides = overrides;
+                workingPrinters.reportPrinters = {};
+                updateCustomReportsCountBadge();
+                renderReportsList();
+                saveStudioSettings({ silent: true });
+                showStudioToast(`تم تعميم مقاس (${workingSettings.reports.defaultPaperSize}) على جميع التقارير ✓`, false);
+            });
+        }
+
+        const groupPills = pageEl.querySelectorAll('.pc-grp-pill');
+        groupPills.forEach((pill) => {
+            pill.addEventListener('click', () => {
+                activeReportGroup = pill.getAttribute('data-group') || 'all';
+                groupPills.forEach((p) => p.classList.toggle('active', p === pill));
+                renderReportsList();
+            });
+        });
+
+        if (elReportsSearch) {
+            elReportsSearch.addEventListener('input', () => {
+                reportSearchQuery = elReportsSearch.value || '';
+                renderReportsList();
+            });
+        }
+
+        document.getElementById('btn-refresh-printers')?.addEventListener('click', async () => {
+            await loadSystemPrinters();
+            showStudioToast(`تم تحديث قائمة الطابعات (${installedPrinters.length} طابعة متاحة) ✓`, false);
+        });
+
+        document.getElementById('btn-save-print-only')?.addEventListener('click', () => {
+            saveStudioSettings({ silent: false });
+        });
+
+        document.getElementById('btn-test-print-customer')?.addEventListener('click', async () => {
+            saveStudioSettings({ silent: true });
+            const html = buildSampleCustomerHtml();
+            const res = await PE.sendToElectronPrint({
+                html,
+                printerName: PE.resolveCustomerPrinterName(),
+                paperSize: workingSettings.customerInvoice.paperSize,
+                orientation: workingSettings.customerInvoice.orientation,
+                copies: 1,
+                silent: workingSettings.customerInvoice.printMode !== 'dialog',
+                jobLabel: 'test-customer-invoice',
+            });
+            if (res && res.success) showStudioToast('تمت طباعة فاتورة العميل التجريبية بنجاح ✓', false);
+            else showStudioToast('تعذرت الطباعة التجريبية: ' + ((res && (res.error || res.reason)) || 'تحقق من الطابعة'), true);
+        });
+
+        document.getElementById('btn-test-print-waiter')?.addEventListener('click', async () => {
+            saveStudioSettings({ silent: true });
+            const wt = workingSettings.waiterTicket;
+            if (wt.mode === 'off') {
+                showStudioToast('طباعة فاتورة المباشر متوقفة حالياً — اختر نمط طباعة أولاً.', true);
+                return;
+            }
+            const printerName = PE.resolveWaiterPrinterName();
+            const slips = wt.mode === 'combined' ? [buildSampleWaiterHtml(1)] : [buildSampleWaiterHtml(1), buildSampleWaiterHtml(2)];
+            let okCount = 0;
+            for (const slipHtml of slips) {
+                const res = await PE.sendToElectronPrint({
+                    html: slipHtml,
+                    printerName,
+                    paperSize: wt.paperSize,
+                    orientation: 'portrait',
+                    copies: 1,
+                    silent: true,
+                    jobLabel: 'test-waiter-slip',
+                });
+                if (res && res.success) okCount++;
+            }
+            if (okCount === slips.length) {
+                showStudioToast(`تمت طباعة ${okCount} ورقة مباشر تجريبية بنفس رقم الطلب (#INV-00105) ✓`, false);
+            } else {
+                showStudioToast('تعذرت طباعة فاتورة المباشر التجريبية — تحقق من الطابعة.', true);
+            }
+        });
+
+        // Sync bidirectional cashier printer selector between page-info & page-printing
+        if (setCashierPrinter) {
+            setCashierPrinter.addEventListener('change', () => {
+                workingPrinters.customerPrinter = setCashierPrinter.value || '';
+                if (elCustPrinter) elCustPrinter.value = workingPrinters.customerPrinter;
+            });
+        }
+        if (elCustPrinter) {
+            elCustPrinter.addEventListener('change', () => {
+                workingPrinters.customerPrinter = elCustPrinter.value || '';
+                if (setCashierPrinter) setCashierPrinter.value = workingPrinters.customerPrinter;
+            });
+        }
+
+        window._reloadPrintStudioFromStorage = () => {
+            workingSettings = PE.getPrintSettings();
+            workingPrinters = PE.getDevicePrinters();
+            hydrateFormFromState();
+            renderCategoriesChecklist();
+            renderReportsList();
+        };
+
+        // Initial hydration
+        hydrateFormFromState();
+        loadSystemPrinters();
+        loadMenuCategories();
     })();
 
 });

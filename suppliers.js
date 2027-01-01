@@ -503,7 +503,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             `;
         }
 
-        // 3. Print
+        // 3. Print via unified adaptive print engine (respects Settings paper size & printer)
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printReport === 'function') {
+            window.MisterSmartPrint.printReport('suppliers', {
+                title: `كشف حساب مورد — ${sup.name}`,
+                meta: [
+                    { label: 'اسم المورد', value: sup.name },
+                    { label: 'رقم الهاتف', value: sup.phone || 'غير مسجل' },
+                ],
+                totals: [{ label: 'الرصيد المتبقي (المديونية الحالية)', value: xf(sup.balance || 0), highlight: true }],
+                rootElement: document.getElementById('supplier-profile-view'),
+            });
+            return;
+        }
         document.body.classList.add('print-mode-supplier');
         
         // Ensure printing works smoothly by giving UI time to update

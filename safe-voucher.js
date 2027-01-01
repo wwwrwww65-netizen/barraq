@@ -271,6 +271,43 @@ body { width:100%; max-width:80mm; margin:0 auto; background:#fff; color:#000; d
 </body>
 </html>`;
 
+            if (typeof window !== 'undefined' && window.MisterSmartPrint && typeof window.MisterSmartPrint.resolveReportPrintConfig === 'function') {
+                const svCfg = window.MisterSmartPrint.resolveReportPrintConfig('safe_voucher');
+                if (!svCfg.isThermal) {
+                    const dataRows = [
+                        { cells: ['نوع الحركة', meta.shortLabel] },
+                        { cells: ['رقم السند', String(record.id || '—')] },
+                        { cells: ['المبلغ', `${fmtCur(record.amount)} (${words})`] },
+                        { cells: ['المسلّم', record.handedBy || record.createdBy || '—'] },
+                        { cells: ['المستلم', record.receivedBy || 'الإدارة / الخزينة'] },
+                    ];
+                    if (record.note) dataRows.push({ cells: ['البيان', record.note] });
+                    return await window.MisterSmartPrint.printReport('safe_voucher', {
+                        logoBase64: branding.logoBase64 || '',
+                        model: {
+                            title: meta.voucherTitle,
+                            meta: [{ label: 'التاريخ والوقت', value: dateTimeStr }],
+                            tables: [{ title: 'بيانات التسليم والاستلام', headers: ['البند', 'التفاصيل'], rows: dataRows }],
+                            totals: [{ label: 'المبلغ المعتمد', value: fmtCur(record.amount), highlight: true }],
+                            signatures: [`توقيع المسلّم (${record.handedBy || ''})`, `توقيع المستلم (${record.receivedBy || ''})`],
+                        },
+                    });
+                }
+                const res = await ipcRenderer.invoke('print-to-device', {
+                    html,
+                    printerName: svCfg.printerName,
+                    paperSize: svCfg.paperSize,
+                    orientation: svCfg.orientation,
+                    copies: svCfg.copies,
+                    silent: svCfg.printMode !== 'dialog',
+                    jobLabel: 'safe-voucher',
+                });
+                if (!res || !res.success) {
+                    console.warn('[SafeVoucher] Thermal print result:', res);
+                }
+                return res || { success: true };
+            }
+
             const cashierPrinter = localStorage.getItem('cashier_printer') || '';
             const res = await ipcRenderer.invoke('print-to-device', { html, printerName: cashierPrinter });
             if (!res || !res.success) {

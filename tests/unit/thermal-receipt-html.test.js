@@ -105,4 +105,28 @@ describe('buildThermalReceiptHTML', () => {
     expect(html).toContain('ماء');
     expect(html).toContain('data:image/png;base64,');
   });
+
+  it('يُخفي سطر الضريبة وعبارة شامل الضريبة والرقم الضريبي تماماً عند تعطيل الضريبة (taxEnabled=false أو 0)', () => {
+    delete global.document;
+    const { buildThermalReceiptHTML } = require('../../thermal-receipt-updated.js');
+    const html = buildThermalReceiptHTML('', 'مطعم بدون ضريبة', '310000000000003', 'الفرع الرئيسي', '0500000000', {
+      orderType: 'محلي',
+      orderId: '#INV-00010',
+      date: '2027-01-01',
+      itemsHtml: '<tr><td>برجر</td><td>1</td><td>25.00 ر.س</td></tr>',
+      subtotalText: '25.00 ر.س',
+      totalText: '25.00 ر.س',
+      discountText: '0.00 ر.س',
+      taxEnabled: false,
+      taxLabel: 'قيمة الضريبة المضافة 0%:',
+      taxText: '0.00 ر.س',
+      paymentText: 'كاش',
+      qrSrc: '',
+    });
+    expect(html).not.toContain('قيمة الضريبة المضافة');
+    expect(html).not.toContain('شامل الضريبة');
+    expect(html).not.toContain('الرقم الضريبي');
+    expect(html).not.toContain('QR Code غير متوفر');
+    expect(html).toContain('الإجمالي النهائي:');
+  });
 });

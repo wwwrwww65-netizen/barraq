@@ -81,7 +81,7 @@
                 </div>
                 <div class="header-actions">
                     <button class="btn btn-primary" onclick="window.exportTableToCSV('financial_report.csv')"><i class="ph ph-export"></i> تصدير (Excel)</button><button class="btn btn-outline" style="font-size:13px; margin-right:10px; border-color:#e11d48; color:#e11d48;" onclick="window.exportPageToPDF('تقرير_مستر_كاشير.pdf')"><i class="ph ph-file-pdf"></i> تصدير (PDF)</button>
-                    <button class="btn btn-primary" onclick="window.print()"><i class="ph ph-printer"></i> طباعة التقرير / PDF</button>
+                    <button class="btn btn-primary" onclick="window.MisterSmartPrint ? MisterSmartPrint.printReport('acc_reports') : window.print()"><i class="ph ph-printer"></i> طباعة التقرير / PDF</button>
                 </div>
             </header>
 
@@ -263,6 +263,7 @@
     </div>
 
     <script src="currency-helper.js"></script>
+    <script src="print-engine.js"></script>
     <script src="script.js"></script>
     <script src="db-helper.js"></script>
     <script src="payment-split.js"></script>

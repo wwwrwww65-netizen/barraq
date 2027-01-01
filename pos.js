@@ -24,22 +24,39 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    // ── Dynamic Tax Rate (from restaurant_settings) ─────────────────────────
+    // ── Dynamic Tax Rate (from restaurant_settings — strictly 0/hidden when empty or 0) ──
     function getTaxRate() {
         try {
+            if (window.MisterSmartPrint && typeof window.MisterSmartPrint.getEffectiveTaxRate === 'function') {
+                return window.MisterSmartPrint.getEffectiveTaxRate();
+            }
             const s = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-            const rate = parseFloat(s.taxRate);
-            return isNaN(rate) ? 0.15 : rate / 100;
-        } catch (e) { return 0.15; }
+            const raw = s.taxRate === null || s.taxRate === undefined ? '' : String(s.taxRate).trim();
+            if (raw === '') return 0;
+            const rate = parseFloat(raw);
+            return (Number.isFinite(rate) && rate > 0) ? rate / 100 : 0;
+        } catch (e) { return 0; }
     }
 
-    // Update the tax label in the cart UI to reflect current rate
+    // Update the tax label and visibility in the cart UI & receipt template
     function updateTaxLabel() {
+        const rate = getTaxRate();
+        const taxEnabled = rate > 0;
+        const pct = Math.round(rate * 100 * 100) / 100;
         const taxLabelEl = document.getElementById('cart-tax-label');
+        const taxRowEl = document.getElementById('cart-tax-row') || (taxLabelEl ? taxLabelEl.closest('.summary-line') : null);
+        if (taxRowEl) taxRowEl.style.display = taxEnabled ? '' : 'none';
         if (taxLabelEl) {
-            const pct = Math.round(getTaxRate() * 100 * 100) / 100;
-            taxLabelEl.innerHTML = `<i class="ph ph-receipt"></i> ضريبة ق.م (${pct}%)`;
+            taxLabelEl.innerHTML = taxEnabled ? `<i class="ph ph-receipt"></i> ضريبة ق.م (${pct}%)` : '';
         }
+        const rTaxRateLabel = document.getElementById('r-tax-rate-label');
+        const rTaxRow = document.getElementById('r-tax-row') || (rTaxRateLabel ? rTaxRateLabel.parentElement : null);
+        if (rTaxRow) rTaxRow.style.display = taxEnabled ? 'flex' : 'none';
+        if (rTaxRateLabel) rTaxRateLabel.innerText = taxEnabled ? `قيمة الضريبة المضافة ${pct}%:` : '';
+        const rTotalLabel = document.getElementById('r-total-label');
+        if (rTotalLabel) rTotalLabel.innerText = taxEnabled ? 'الإجمالي النهائي (شامل الضريبة):' : 'الإجمالي النهائي:';
+        const rStoreTax = document.getElementById('r-store-tax');
+        if (rStoreTax && !taxEnabled) rStoreTax.style.display = 'none';
     }
 
     updateTaxLabel();
@@ -135,30 +152,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     const formatCurrency = (amount) =>
         window.MisterCasherCurrency ? MisterCasherCurrency.format(amount) : Number(amount).toFixed(2) + ' ر.س';
 
-    // ⚡ تحميل الشعار مرة واحدة فقط عند تشغيل الصفحة — يتجنب قراءة القرص في كل فاتورة
+    // ⚡ تحميل الشعار مرة واحدة فقط عند تشغيل الصفحة عبر الجسر الآمن — يتجنب قراءة القرص في كل فاتورة
     let _cachedLogoBase64 = '';
-    (function _preloadLogo() {
+    (async function _preloadLogo() {
         try {
-            const _fs = require('fs');
-            const _path = require('path');
+            if (window.MisterSmartPrint && typeof window.MisterSmartPrint.resolveLogoBase64 === 'function') {
+                _cachedLogoBase64 = await window.MisterSmartPrint.resolveLogoBase64(null, '') || '';
+                return;
+            }
             const ss = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
             if (ss.logo && ss.logo.startsWith('data:')) {
                 _cachedLogoBase64 = ss.logo;
-            } else if (ss.logo) {
-                const lp = _path.join(__dirname, ss.logo);
-                if (_fs.existsSync(lp)) {
-                    const buf = _fs.readFileSync(lp);
-                    const ext = _path.extname(ss.logo).toLowerCase();
-                    const mime = ext === '.png' ? 'image/png' : (ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png');
-                    _cachedLogoBase64 = `data:${mime};base64,${buf.toString('base64')}`;
-                }
-            }
-            if (!_cachedLogoBase64) {
-                const def = _path.join(__dirname, '2222.png');
-                if (_fs.existsSync(def)) {
-                    const buf = _fs.readFileSync(def);
-                    _cachedLogoBase64 = `data:image/png;base64,${buf.toString('base64')}`;
-                }
+            } else if (window.api && typeof window.api.readLocalImage === 'function') {
+                if (ss.logo) _cachedLogoBase64 = await window.api.readLocalImage(ss.logo) || '';
+                if (!_cachedLogoBase64) _cachedLogoBase64 = await window.api.readLocalImage('2222.png') || '';
             }
         } catch (e) { console.warn('[POS] Logo preload failed:', e.message); }
     })();
@@ -426,6 +433,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         const id = productCard.dataset.id;
         const name = productCard.dataset.name;
         const sourceProduct = prodData.find(p => String(p.id) === String(id));
+        const categoryId = (sourceProduct && sourceProduct.categoryId) || productCard.dataset.category || '';
+        const sourceCat = categoryId ? catData.find(c => String(c.id) === String(categoryId)) : null;
+        const categoryName = (sourceCat && (sourceCat.nameAr || sourceCat.nameEn)) || '';
         const pricing = sourceProduct && window.PromotionEngine ? PromotionEngine.calculate(sourceProduct, posPromotions, new Date()) : null;
         const price = pricing ? pricing.price : parseFloat(productCard.dataset.price);
         const originalPrice = pricing ? pricing.originalPrice : parseFloat(productCard.dataset.originalPrice || productCard.dataset.price);
@@ -441,8 +451,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             existingItem.originalPrice = originalPrice;
             existingItem.promotionId = promotionId;
             existingItem.promotionName = promotionName;
+            if (categoryId) existingItem.categoryId = categoryId;
+            if (categoryName) existingItem.categoryName = categoryName;
         } else {
-            cart.push({ id, name, price, originalPrice, promotionId, promotionName, imgSrc, qty: 1 });
+            cart.push({ id, name, price, originalPrice, promotionId, promotionName, imgSrc, qty: 1, categoryId, categoryName });
         }
         renderCart();
     }
@@ -1047,6 +1059,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 timestamp: (isEditingOrder && editDraftMeta && editDraftMeta.timestamp) ? editDraftMeta.timestamp : now.getTime(),
                 type: currentOrderType,
                 orderType: currentOrderType,
+                section: currentOrderType === 'محلي' ? (currentSection || '') : '',
+                table: (typeof getSelectedTableLabel === 'function') ? getSelectedTableLabel() : '',
                 paymentMethod: selectedPay,
                 subtotal: invoiceSubtotal,
                 discount: invoiceTotalDiscount,
@@ -1157,24 +1171,30 @@ document.addEventListener('DOMContentLoaded', async () => {
                 console.error('Fatora Sync Error:', e);
             }
 
+            const activeTaxRate = getTaxRate();
             const thermalReceiptSnap = {
                 orderType: document.getElementById('r-type').innerText,
                 tableText: document.getElementById('r-table') ? document.getElementById('r-table').innerText : '',
-                orderId: document.getElementById('r-order-id').innerText,
+                orderId: orderData.orderId || document.getElementById('r-order-id').innerText,
                 date: document.getElementById('r-date').innerText,
+                cashierName: orderData.cashier || '',
                 itemsHtml: document.getElementById('r-items').innerHTML,
                 subtotalText: (document.getElementById('r-subtotal') && document.getElementById('r-subtotal').innerText) || document.getElementById('cart-subtotal').innerText,
                 totalText: document.getElementById('r-total').innerText,
                 discountText: document.getElementById('r-discount').innerText,
-                taxLabel: document.getElementById('r-tax-rate-label').innerText,
-                taxText: document.getElementById('r-tax').innerText,
+                taxEnabled: activeTaxRate > 0,
+                taxLabel: activeTaxRate > 0 ? document.getElementById('r-tax-rate-label').innerText : '',
+                taxText: activeTaxRate > 0 ? document.getElementById('r-tax').innerText : '',
                 paymentText: document.getElementById('r-payment-method').innerText,
                 notesText: document.getElementById('r-order-notes') ? document.getElementById('r-order-notes').innerText : '',
                 qrSrc: (() => {
+                    if (activeTaxRate <= 0) return '';
                     const q = document.getElementById('r-qr-code');
                     return q && q.src ? q.src : '';
                 })(),
             };
+            const waiterTicketOrderTypeLabel = document.getElementById('k-type') ? document.getElementById('k-type').innerText : (orderData.type || 'محلي');
+            const waiterTicketTableText = document.getElementById('k-table') ? document.getElementById('k-table').innerText : (orderData.table ? 'طاولة: ' + orderData.table : '');
 
             // Reset cart UI before printing
             cart = [];
@@ -1216,14 +1236,22 @@ document.addEventListener('DOMContentLoaded', async () => {
             openCashDrawer();
 
             // 2. Print Customer Receipt Ticket asynchronously so slow/offline printer drivers never freeze the POS UI
-            printCustomerReceipt(thermalReceiptSnap, _cachedLogoBase64).catch(e =>
-                console.error('Customer receipt printing failed', e)
-            );
-
-            // 3. Silent print to category-specific printers (Kitchen) — فير اند فورغت: لا تحتاج انتظار الكاشير
-            printToCategoryPrinters(orderData).catch(e =>
-                console.error('Category printing failed', e)
-            );
+            // 3. Then print Waiter / Category Split Tickets sequentially so thermal cutter separates every sheet cleanly
+            (async () => {
+                try {
+                    await printCustomerReceipt(thermalReceiptSnap, _cachedLogoBase64);
+                } catch (e) {
+                    console.error('Customer receipt printing failed', e);
+                }
+                try {
+                    await printToCategoryPrinters(orderData, {
+                        orderTypeLabel: waiterTicketOrderTypeLabel,
+                        tableText: waiterTicketTableText,
+                    });
+                } catch (e) {
+                    console.error('Waiter/Category printing failed', e);
+                }
+            })();
 
         } catch (e) {
             console.error("Save or Print Failed", e);
@@ -1244,7 +1272,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnPrintReceipt.innerHTML = '<i class="ph ph-spinner ph-spin"></i>';
         await preparePrintTemplates();
         openCashDrawer();
-        await printCustomerReceipt();
+        await printCustomerReceipt(null, _cachedLogoBase64, { forcePrint: true });
         btnPrintReceipt.innerHTML = '<i class="ph ph-printer"></i> طباعة للحفظ';
         btnPrintReceipt.disabled = false;
     });
@@ -1338,14 +1366,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('r-discount').innerText = formatCurrency(promotionDiscountAmount + Math.max(0, Number(discountAmount) || 0));
         document.getElementById('r-tax').innerText = document.getElementById('cart-tax').innerText;
 
-        // Update tax rate label in receipt
+        // Update tax rate label & visibility in receipt (strictly hidden when taxRate <= 0)
+        const activeRate = getTaxRate();
+        const isTaxActive = activeRate > 0;
         const rTaxRateLabel = document.getElementById('r-tax-rate-label');
+        const rTaxRow = document.getElementById('r-tax-row') || (rTaxRateLabel ? rTaxRateLabel.parentElement : null);
+        if (rTaxRow) rTaxRow.style.display = isTaxActive ? 'flex' : 'none';
         if (rTaxRateLabel) {
-            const pct = Math.round(getTaxRate() * 100 * 100) / 100;
-            rTaxRateLabel.innerText = `قيمة الضريبة المضافة ${pct}%:`;
+            const pct = Math.round(activeRate * 100 * 100) / 100;
+            rTaxRateLabel.innerText = isTaxActive ? `قيمة الضريبة المضافة ${pct}%:` : '';
+        }
+        const rTotalLabel = document.getElementById('r-total-label');
+        if (rTotalLabel) {
+            rTotalLabel.innerText = isTaxActive ? 'الإجمالي النهائي (شامل الضريبة):' : 'الإجمالي النهائي:';
         }
 
-        // --- ZATCA Phase 1 QR Code Generation ---
+        // --- ZATCA Phase 1 QR Code Generation (only when VAT is enabled) ---
+        const qrImgEl = document.getElementById('r-qr-code');
+        if (!isTaxActive) {
+            if (qrImgEl) qrImgEl.src = '';
+            return;
+        }
         function getQRBase64(sellerName, vatReg, timestamp, total, vat) {
             function tlv(tag, val) {
                 const buf = Buffer.from(String(val), 'utf8');
@@ -1450,284 +1491,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, 4000);
     }
 
-    async function printToCategoryPrinters(order) {
-        const { ipcRenderer } = require('electron');
-        let printerMap = {};
-
-        order.items.forEach(itm => {
-            const prod = prodData.find(p => String(p.id) === String(itm.id));
-            if (!prod) return;
-            const cat = catData.find(c => String(c.id) === String(prod.categoryId));
-            if (!cat || !Array.isArray(cat.printers) || cat.printers.length === 0) return;
-
-            cat.printers.forEach(pName => {
-                if (!printerMap[pName]) printerMap[pName] = [];
-                // Prevent duplicate item in same printer
-                if (!printerMap[pName].find(i => String(i.id) === String(itm.id))) {
-                    printerMap[pName].push(itm);
-                }
+    async function printToCategoryPrinters(order, ticketOpts) {
+        const opts = ticketOpts && typeof ticketOpts === 'object' ? ticketOpts : {};
+        if (window.MisterSmartPrint && typeof window.MisterSmartPrint.printWaiterTickets === 'function') {
+            return await window.MisterSmartPrint.printWaiterTickets(order, prodData, catData, {
+                orderTypeLabel: opts.orderTypeLabel || (document.getElementById('k-type') ? document.getElementById('k-type').innerText : (order.type || 'محلي')),
+                tableText: opts.tableText !== undefined
+                    ? opts.tableText
+                    : (document.getElementById('k-table') ? document.getElementById('k-table').innerText : (order.table ? 'طاولة: ' + order.table : '')),
+                logoBase64: _cachedLogoBase64 || '',
             });
-        });
-
-        // ── Restaurant name and logo for kitchen tickets (no fs/path: renderer is sandboxed) ──
-        let kitchenRestName = 'Mister Smart';
-        const kitchenLogoBase64 = _cachedLogoBase64 || '';
-        try {
-            const ss = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-            if (ss.name && ss.name !== 'Mister Casher' && ss.name !== 'مطابخ ومحائذ Mister Casher') kitchenRestName = ss.name;
-        } catch (e) { }
-
-        for (const [pName, items] of Object.entries(printerMap)) {
-            let itemsHtml = items.map(i => `
-                <tr class="kitchen-item">
-                    <td class="item-name-cell">● ${i.name}</td>
-                    <td class="item-qty-cell">${i.qty}</td>
-                </tr>
-            `).join('');
-
-            let html = `<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <style>
-        /* === Kitchen Ticket CSS — Arabic RTL 80mm — Modern 2024 Standards ===
-           ESC/POS printable area: 72-76mm | Dead zone: ~4mm per side
-           Safe content zone: 70mm = 80mm - 5mm*2
-        */
-        *, *::before, *::after {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
         }
-        
-        @page {
-            size: 80mm auto;
-            margin: 0;
-        }
-        
-        html {
-            -webkit-text-size-adjust: none;
-            text-size-adjust: none;
-            overflow: visible;
-        }
-
-        body {
-            width: 100%;
-            max-width: 80mm;
-            margin: 0 auto;
-            padding: 0;
-            background: #ffffff;
-            color: #000000;
-            direction: rtl;
-            unicode-bidi: embed;
-            font-family: 'Cairo', 'Segoe UI', 'Arial', 'Tahoma', sans-serif;
-            text-align: center;
-            line-height: 1.4;
-            font-size: 10pt;
-            -webkit-font-smoothing: antialiased;
-            overflow: visible;
-            word-break: break-word;
-            overflow-wrap: anywhere;
-        }
-        
-        .kitchen-ticket {
-            width: 100%;
-            padding-top: 3mm;
-            padding-bottom: 3mm;
-            padding-left: 4mm;
-            padding-right: 6mm;
-            margin: 0 auto;
-            box-sizing: border-box;
-        }
-        
-        .kitchen-logo {
-            width: 29mm;
-            height: 29mm;
-            max-width: 29mm;
-            max-height: 29mm;
-            object-fit: contain;
-            display: block;
-            margin-left: auto;
-            margin-right: auto;
-            margin-bottom: 2mm;
-            filter: grayscale(100%);
-            image-rendering: -webkit-optimize-contrast;
-            image-rendering: crisp-edges;
-        }
-        
-        .kitchen-header {
-            text-align: center;
-            border-bottom: 2px solid #000000;
-            margin-bottom: 3mm;
-            padding-bottom: 3mm;
-        }
-        
-        .kitchen-rest-name {
-            font-size: 9.5pt;
-            font-weight: 700;
-            color: #444444;
-            margin-bottom: 1mm;
-        }
-        
-        .kitchen-title {
-            /* عنوان بارز — منطقة أمان */
-            font-size: 17pt;
-            font-weight: 900;
-            margin-top: 2mm;
-            margin-bottom: 2mm;
-            background: #000000;
-            color: #ffffff;
-            padding-top: 2mm;
-            padding-bottom: 2mm;
-            padding-left: 3mm;
-            padding-right: 3mm;
-            display: inline-block;
-            min-width: 50mm;
-            letter-spacing: 0.03em;
-        }
-        
-        .order-id {
-            font-size: 14pt;
-            font-weight: 800;
-            margin-top: 2mm;
-            margin-bottom: 2mm;
-            font-variant-numeric: tabular-nums;
-        }
-        
-        .order-type {
-            font-size: 11pt;
-            font-weight: 700;
-            margin-top: 1.5mm;
-            margin-bottom: 1.5mm;
-        }
-        
-        .order-date {
-            font-size: 8.5pt;
-            color: #555555;
-            margin-top: 1mm;
-        }
-        
-        .items-table {
-            width: 100%;
-            table-layout: fixed;
-            border-collapse: collapse;
-            margin-top: 3mm;
-            margin-bottom: 3mm;
-            border: 1.5px solid #000000;
-            break-inside: avoid;
-        }
-        
-        .items-table thead th {
-            padding-top: 1.5mm;
-            padding-bottom: 1.5mm;
-            padding-left: 1.5mm;
-            padding-right: 1.5mm;
-            background: #eeeeee;
-            font-weight: 800;
-            font-size: 9pt;
-            border: 1px solid #000000;
-        }
-        
-        .items-table thead th:first-child {
-            text-align: start; /* يمين في RTL */
-        }
-        
-        .items-table thead th:last-child {
-            text-align: center;
-            width: 18mm;
-        }
-        
-        .kitchen-item td {
-            border: 1px solid #000000;
-            break-inside: avoid;
-        }
-        
-        .item-name-cell {
-            padding-top: 2mm;
-            padding-bottom: 2mm;
-            padding-left: 2mm;
-            padding-right: 2mm;
-            font-size: 12pt;
-            font-weight: 800;
-            text-align: start; /* يمين في RTL */
-            direction: rtl;
-            overflow-wrap: anywhere;
-            word-break: break-word;
-            vertical-align: middle;
-        }
-        
-        .item-qty-cell {
-            text-align: center;
-            font-size: 20pt; /* كبير وواضح للطاهي */
-            font-weight: 900;
-            padding-top: 2mm;
-            padding-bottom: 2mm;
-            padding-left: 1.5mm;
-            padding-right: 1.5mm;
-            vertical-align: middle;
-            font-variant-numeric: tabular-nums;
-        }
-        
-        .divider {
-            border-top: 2px dashed #000000;
-            margin-top: 3mm;
-            margin-bottom: 3mm;
-        }
-        
-        .footer-message {
-            text-align: center;
-            font-size: 9pt;
-            color: #666666;
-            margin-top: 3mm;
-        }
-    </style>
-</head>
-<body>
-    <div class="kitchen-ticket">
-        <!-- Kitchen Header -->
-        <div class="kitchen-header">
-            ${kitchenLogoBase64 ? `<img src="${kitchenLogoBase64}" alt="Logo" class="kitchen-logo">` : ''}
-            <div class="kitchen-rest-name">${kitchenRestName}</div>
-            <div class="kitchen-title">طلب تجهيز (KDS)</div>
-            <div class="order-id">رقم الطلب: ${order.orderId}</div>
-            <div class="order-type">طريقة التقديم: <strong>${order.type}</strong></div>
-            ${document.getElementById('k-table') && document.getElementById('k-table').innerText ? `<div class="order-type" style="font-weight: 900; font-size: 13pt; margin-top: 2mm;">${document.getElementById('k-table').innerText}</div>` : ''}
-            <div class="order-date">${order.date}</div>
-            ${order.orderNotes ? `<div style="margin-top: 2mm; padding: 2mm; border: 1px dashed #000; font-weight: bold; text-align: center; font-size: 11pt;">ملاحظات الطلب: ${order.orderNotes}</div>` : ''}
-        </div>
-        
-        <!-- Items Table -->
-        <table class="items-table">
-            <thead>
-                <tr>
-                    <th>الصنف</th>
-                    <th>كمية</th>
-                </tr>
-            </thead>
-            <tbody>
-                ${itemsHtml}
-            </tbody>
-        </table>
-        
-        <!-- Footer -->
-        <div class="divider"></div>
-        <div class="footer-message">بالتوفيق</div>
-    </div>
-</body>
-</html>`;
-
-            try {
-                console.log(`🍳 Printing kitchen ticket to: ${pName} (${items.length} items)`);
-                const pr = await ipcRenderer.invoke('print-to-device', { html, printerName: pName });
-                if (pr && pr.debug) console.log('[طباعة مطبخ — تشخيص]', pr.debug);
-                if (!pr || !pr.success) console.warn('[طباعة مطبخ]', pr);
-            } catch (e) {
-                console.error('❌ Silent print failed for', pName, e);
-            }
-        }
+        return [];
     }
 
     // ----------------------------------------------------

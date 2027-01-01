@@ -1622,10 +1622,12 @@
                 document.getElementById('pl-net-profit').innerText = xf(netProfit);
 
                 // Zakat & Taxes calculations
-                let dynamicTaxRate = 0.15;
+                let dynamicTaxRate = 0;
                 try {
                     const sysRaw = JSON.parse(localStorage.getItem('restaurant_settings') || '{}');
-                    if (sysRaw.taxRate !== undefined) dynamicTaxRate = Number(sysRaw.taxRate) / 100;
+                    const rawT = sysRaw.taxRate === null || sysRaw.taxRate === undefined ? '' : String(sysRaw.taxRate).trim();
+                    const parsedT = rawT === '' ? NaN : Number(rawT);
+                    if (Number.isFinite(parsedT) && parsedT > 0) dynamicTaxRate = parsedT / 100;
                 } catch (e) { }
 
                 const taxBase = totalRevNet > 0 ? totalRevNet : 0;
@@ -1634,6 +1636,17 @@
                 const netTaxStatement = taxCollected; // Usually minus tax paid on purchases, but keeping simple
 
                 if (document.getElementById('pl-tax-collected')) {
+                    const taxRow = document.getElementById('pl-tax-collected').closest('tr');
+                    const taxLabelTd = taxRow ? taxRow.querySelector('td:first-child') : null;
+                    if (dynamicTaxRate > 0) {
+                        if (taxRow) taxRow.style.display = '';
+                        if (taxLabelTd) {
+                            const pctDisp = Math.round(dynamicTaxRate * 10000) / 100;
+                            taxLabelTd.innerText = `الضريبة المحصلة من المبيعات (VAT ${pctDisp}%)`;
+                        }
+                    } else if (taxRow) {
+                        taxRow.style.display = 'none';
+                    }
                     document.getElementById('pl-tax-collected').innerText = fmt3(taxCollected);
                     document.getElementById('pl-zakat-est').innerText = fmt3(extZakatAmount);
                     document.getElementById('pl-net-tax').innerText = fmt3(netTaxStatement);
