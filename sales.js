@@ -217,6 +217,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    const itemsSearchInput = document.getElementById('sales-items-search');
+    if (itemsSearchInput) {
+        itemsSearchInput.addEventListener('input', () => {
+            renderSalesItemsReport();
+        });
+    }
+
     const cashierFilter = document.getElementById('sales-cashier-filter');
     if (cashierFilter) {
         cashierFilter.addEventListener('change', () => {
@@ -408,6 +415,7 @@ function renderSalesTable(query = '') {
 
     // Always recalculate KPIs & footer to reflect active cashier + search filter
     updateKPIs(filteredSalesOrders, salesDeliveryCompanies);
+    renderSalesItemsReport();
 
     if (filteredSalesOrders.length === 0) {
         tbody.innerHTML = '';
@@ -1010,4 +1018,521 @@ async function exportSalesPDF() {
         return;
     }
     window.print();
+}
+
+// =========================================================================
+// Item Sales Summary Report (تقرير مبيعات الأصناف / نهاية اليوم)
+// =========================================================================
+
+let salesActiveViewTab = 'orders';
+
+function switchSalesViewTab(tabName) {
+    salesActiveViewTab = tabName === 'items' ? 'items' : 'orders';
+    const ordersSec = document.getElementById('sales-orders-section');
+    const itemsSec = document.getElementById('sales-items-section');
+    const btnOrders = document.getElementById('tab-btn-sales-orders');
+    const btnItems = document.getElementById('tab-btn-sales-items');
+
+    if (ordersSec) ordersSec.style.display = salesActiveViewTab === 'orders' ? '' : 'none';
+    if (itemsSec) itemsSec.style.display = salesActiveViewTab === 'items' ? '' : 'none';
+
+    if (btnOrders) {
+        btnOrders.className = salesActiveViewTab === 'orders' ? 'btn btn-primary' : 'btn btn-outline';
+    }
+    if (btnItems) {
+        btnItems.className = salesActiveViewTab === 'items' ? 'btn btn-primary' : 'btn btn-outline';
+    }
+
+    if (salesActiveViewTab === 'items') {
+        renderSalesItemsReport();
+    }
+}
+
+function formatSalesItemNum(val, forceDecimals = false) {
+    const num = Number(val);
+    const safe = Number.isFinite(num) ? num : 0;
+    const hasFraction = Math.abs(safe - Math.round(safe)) > 0.001;
+    return safe.toLocaleString('en-US', {
+        minimumFractionDigits: forceDecimals || hasFraction ? 2 : 0,
+        maximumFractionDigits: 2,
+    });
+}
+
+function computeSalesItemsReport(orders, itemQuery = '') {
+    const list = Array.isArray(orders) ? orders : [];
+    const map = new Map();
+    const q = String(itemQuery || '').toLowerCase().trim();
+
+    list.forEach((order) => {
+        if (!order || !Array.isArray(order.items)) return;
+        order.items.forEach((item) => {
+            if (!item) return;
+            const rawName = String(item.name || item.title || item.productName || 'صنف غير مسمى').trim();
+            if (!rawName) return;
+
+            const qty = Number(item.qty != null ? item.qty : (item.quantity != null ? item.quantity : 1));
+            if (!Number.isFinite(qty) || qty <= 0) return;
+
+            let unitPrice = Number(item.price != null ? item.price : item.unitPrice);
+            if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+                const lineVal = Number(item.total);
+                unitPrice = Number.isFinite(lineVal) && qty > 0 ? lineVal / qty : 0;
+            }
+            const normalizedPrice = Math.round(unitPrice * 100) / 100;
+            const key = `${rawName.toLowerCase()}__${normalizedPrice.toFixed(2)}`;
+
+            if (!map.has(key)) {
+                map.set(key, {
+                    name: rawName,
+                    price: normalizedPrice,
+                    qty: 0,
+                    total: 0,
+                });
+            }
+            const entry = map.get(key);
+            entry.qty = Math.round((entry.qty + qty) * 1000) / 1000;
+            entry.total = Math.round(entry.qty * entry.price * 100) / 100;
+        });
+    });
+
+    let rows = Array.from(map.values());
+    if (q) {
+        rows = rows.filter((r) => r.name.toLowerCase().includes(q));
+    }
+    rows.sort((a, b) => b.total - a.total || b.qty - a.qty || a.name.localeCompare(b.name, 'ar'));
+
+    const totalQty = Math.round(rows.reduce((s, r) => s + r.qty, 0) * 1000) / 1000;
+    const grandTotal = Math.round(rows.reduce((s, r) => s + r.total, 0) * 100) / 100;
+
+    return {
+        rows,
+        itemsCount: rows.length,
+        totalQty,
+        grandTotal,
+        ordersCount: list.length,
+    };
+}
+
+function renderSalesItemsReport() {
+    const tbody = document.getElementById('sales-items-tbody');
+    const tfoot = document.getElementById('sales-items-tfoot');
+    const tbl = document.getElementById('sales-items-table');
+    const emptyEl = document.getElementById('sales-items-empty');
+    if (!tbody) return;
+
+    const itemQuery = document.getElementById('sales-items-search')?.value || '';
+    const report = computeSalesItemsReport(filteredSalesOrders, itemQuery);
+    const xf = (n) => (window.MisterCasherCurrency ? MisterCasherCurrency.format(n) : formatSalesItemNum(n, true) + ' ر.س');
+
+    const countEl = document.getElementById('sales-items-count');
+    const qtyEl = document.getElementById('sales-items-total-qty');
+    const totalEl = document.getElementById('sales-items-grand-total');
+    const metaEl = document.getElementById('sales-items-meta');
+
+    if (countEl) countEl.textContent = String(report.itemsCount);
+    if (qtyEl) qtyEl.textContent = formatSalesItemNum(report.totalQty, false);
+    if (totalEl) totalEl.textContent = xf(report.grandTotal);
+
+    if (metaEl) {
+        const core = getSalesCore();
+        const period = document.getElementById('sales-period-filter')?.value || 'today';
+        const periodLabel = core ? core.getPeriodLabel(period, getSalesPeriodCustomRange()) : period;
+        const cMeta = getActiveSalesCashierMeta();
+        metaEl.textContent = `${periodLabel} • الكاشير: ${cMeta.name} • عدد الفواتير: ${report.ordersCount}`;
+    }
+
+    if (report.rows.length === 0) {
+        tbody.innerHTML = '';
+        if (tfoot) {
+            tfoot.innerHTML = '';
+            tfoot.style.display = 'none';
+        }
+        if (tbl) tbl.style.display = 'none';
+        if (emptyEl) emptyEl.style.display = 'block';
+        return;
+    }
+
+    if (emptyEl) emptyEl.style.display = 'none';
+    if (tbl) tbl.style.display = 'table';
+
+    const frag = document.createDocumentFragment();
+    report.rows.forEach((row) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td><strong>${salesEsc(row.name)}</strong></td>
+            <td style="text-align:center; font-variant-numeric:tabular-nums;">${formatSalesItemNum(row.price, false)}</td>
+            <td style="text-align:center; font-weight:700; font-variant-numeric:tabular-nums;">${formatSalesItemNum(row.qty, false)}</td>
+            <td style="text-align:left; font-weight:800; color:var(--accent-green); font-variant-numeric:tabular-nums;">${xf(row.total)}</td>
+        `;
+        frag.appendChild(tr);
+    });
+    tbody.innerHTML = '';
+    tbody.appendChild(frag);
+
+    if (tfoot) {
+        tfoot.style.display = 'table-footer-group';
+        tfoot.innerHTML = `
+            <tr style="background:rgba(59,130,246,0.08); font-weight:800;">
+                <td colspan="2" style="text-align:right;">الإجمالي الكلي (${report.itemsCount} صنف)</td>
+                <td style="text-align:center; color:#fbbf24; font-variant-numeric:tabular-nums;">${formatSalesItemNum(report.totalQty, false)}</td>
+                <td style="text-align:left; color:#34d399; font-size:15px; font-variant-numeric:tabular-nums;">${xf(report.grandTotal)}</td>
+            </tr>
+        `;
+    }
+}
+
+function buildSalesItemsPrintHTML(report, opts = {}) {
+    const mp = window.MisterSmartPrint;
+    const esc = mp && typeof mp.escapeHtml === 'function' ? mp.escapeHtml : salesEsc;
+    const paperSize = opts.paperSize || '80mm';
+    const orientation = opts.orientation || 'portrait';
+    const isThermal = mp && typeof mp.isThermalPaperSize === 'function'
+        ? mp.isThermalPaperSize(paperSize)
+        : (paperSize === '80mm' || paperSize === '58mm');
+    const is58 = String(paperSize).toLowerCase() === '58mm';
+
+    const branding = mp && typeof mp.getRestaurantBranding === 'function'
+        ? mp.getRestaurantBranding()
+        : { name: 'Mister Smart', branch: '', phone: '' };
+
+    const restaurantName = branding.name || 'Mister Smart';
+    const dateLabel = opts.dateLabel || new Date().toLocaleDateString('en-GB');
+    const periodLabel = opts.periodLabel || 'اليوم';
+    const cashierName = opts.cashierName || 'جميع الكواشير';
+    const printedAt = new Date().toLocaleString('ar-SA', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+
+    const rowsHtml = report.rows.map((r) => `
+        <tr>
+            <td class="col-name">${esc(r.name)}</td>
+            <td class="col-num">${formatSalesItemNum(r.price, false)}</td>
+            <td class="col-num col-qty">${formatSalesItemNum(r.qty, false)}</td>
+            <td class="col-num col-total">${formatSalesItemNum(r.total, false)}</td>
+        </tr>
+    `).join('');
+
+    const pageCss = isThermal
+        ? `@page { size: ${is58 ? '58mm' : '80mm'} auto; margin: 0; }`
+        : `@page { size: ${paperSize === 'printer-default' ? 'A4' : paperSize} ${orientation}; margin: 12mm; }`;
+
+    const bodyStyle = isThermal
+        ? `
+            body {
+                font-family: 'Cairo', 'Tahoma', 'Arial', sans-serif;
+                width: ${is58 ? '54mm' : '74mm'};
+                margin: 0 auto;
+                padding: ${is58 ? '2mm 1mm' : '3mm 2mm'};
+                color: #000;
+                background: #fff;
+                direction: rtl;
+                font-size: ${is58 ? '10px' : '11.5px'};
+                line-height: 1.35;
+            }
+            .hdr-box {
+                text-align: center;
+                border: 1.5px solid #000;
+                padding: 4px 6px;
+                margin-bottom: 4px;
+            }
+            .hdr-box h1 {
+                margin: 0;
+                font-size: ${is58 ? '13px' : '15px'};
+                font-weight: 800;
+            }
+            .hdr-sub {
+                font-size: ${is58 ? '9px' : '10px'};
+                margin-top: 2px;
+            }
+            .title-bar {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                border: 1.5px solid #000;
+                margin-bottom: 6px;
+                font-weight: 800;
+                font-size: ${is58 ? '10px' : '11.5px'};
+            }
+            .title-bar span {
+                padding: 4px 5px;
+                flex: 1;
+                text-align: center;
+            }
+            .title-bar span:first-child {
+                border-left: 1.5px solid #000;
+            }
+            table.items-tbl {
+                width: 100%;
+                border-collapse: collapse;
+                table-layout: fixed;
+            }
+            table.items-tbl th, table.items-tbl td {
+                border: 1px solid #000;
+                padding: ${is58 ? '3px 2px' : '4px 3px'};
+                word-wrap: break-word;
+                overflow-wrap: break-word;
+            }
+            table.items-tbl th {
+                background: #e5e7eb;
+                font-weight: 800;
+                text-align: center;
+                font-size: ${is58 ? '9.5px' : '11px'};
+            }
+            .col-name { width: 38%; text-align: right; font-weight: 700; }
+            .col-num { width: 20%; text-align: center; font-variant-numeric: tabular-nums; }
+            .col-qty { width: 16%; font-weight: 700; }
+            .col-total { width: 26%; font-weight: 800; }
+            .summary-qty {
+                text-align: center;
+                font-weight: 800;
+                font-size: ${is58 ? '11px' : '12.5px'};
+                padding: 5px 0 3px;
+                font-variant-numeric: tabular-nums;
+            }
+            .summary-box {
+                border: 1.5px solid #000;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                padding: 5px 8px;
+                margin-top: 4px;
+                font-weight: 800;
+                font-size: ${is58 ? '11.5px' : '13px'};
+                background: #f3f4f6;
+            }
+            .meta-foot {
+                margin-top: 6px;
+                padding-top: 4px;
+                border-top: 1px dashed #000;
+                font-size: ${is58 ? '9px' : '10px'};
+                display: flex;
+                justify-content: space-between;
+                flex-wrap: wrap;
+                gap: 4px;
+            }
+        `
+        : `
+            body {
+                font-family: 'Cairo', 'Tahoma', 'Arial', sans-serif;
+                color: #0f172a;
+                background: #fff;
+                direction: rtl;
+                margin: 0;
+                padding: 0;
+                font-size: 13px;
+                line-height: 1.5;
+            }
+            .hdr-box {
+                text-align: center;
+                border: 2px solid #0f172a;
+                border-radius: 10px;
+                padding: 12px 16px;
+                margin-bottom: 12px;
+                background: #f8fafc;
+            }
+            .hdr-box h1 {
+                margin: 0;
+                font-size: 22px;
+                font-weight: 800;
+            }
+            .hdr-sub {
+                font-size: 12.5px;
+                color: #475569;
+                margin-top: 4px;
+            }
+            .title-bar {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                border: 1.5px solid #0f172a;
+                border-radius: 8px;
+                margin-bottom: 14px;
+                font-weight: 800;
+                font-size: 15px;
+                background: #eff6ff;
+            }
+            .title-bar span {
+                padding: 8px 14px;
+                flex: 1;
+                text-align: center;
+            }
+            .title-bar span:first-child {
+                border-left: 1.5px solid #0f172a;
+            }
+            table.items-tbl {
+                width: 100%;
+                border-collapse: collapse;
+            }
+            table.items-tbl thead { display: table-header-group; }
+            table.items-tbl tr { break-inside: avoid; }
+            table.items-tbl th, table.items-tbl td {
+                border: 1px solid #334155;
+                padding: 8px 12px;
+            }
+            table.items-tbl th {
+                background: #e2e8f0;
+                font-weight: 800;
+                text-align: center;
+                font-size: 13.5px;
+            }
+            .col-name { text-align: right; font-weight: 700; }
+            .col-num { text-align: center; font-variant-numeric: tabular-nums; }
+            .col-qty { font-weight: 700; }
+            .col-total { font-weight: 800; }
+            .summary-qty {
+                text-align: center;
+                font-weight: 800;
+                font-size: 15px;
+                padding: 10px 0 6px;
+                font-variant-numeric: tabular-nums;
+            }
+            .summary-box {
+                border: 2px solid #0f172a;
+                border-radius: 8px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                padding: 10px 18px;
+                margin-top: 6px;
+                font-weight: 800;
+                font-size: 16px;
+                background: #f1f5f9;
+            }
+            .meta-foot {
+                margin-top: 14px;
+                padding-top: 8px;
+                border-top: 1px dashed #64748b;
+                font-size: 12px;
+                color: #475569;
+                display: flex;
+                justify-content: space-between;
+            }
+        `;
+
+    return `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>تقرير مبيعات الأصناف</title>
+<style>
+${pageCss}
+* { box-sizing: border-box; }
+${bodyStyle}
+</style>
+</head>
+<body>
+    <div class="hdr-box">
+        <h1>${esc(restaurantName)}</h1>
+        ${branding.branch || branding.phone ? `<div class="hdr-sub">${esc([branding.branch, branding.phone].filter(Boolean).join(' • '))}</div>` : ''}
+    </div>
+
+    <div class="title-bar">
+        <span>تقرير مبيعات نهاية اليوم</span>
+        <span>${esc(dateLabel)}</span>
+    </div>
+
+    <table class="items-tbl">
+        <thead>
+            <tr>
+                <th class="col-name">اسم الصنف</th>
+                <th class="col-num">السعر</th>
+                <th class="col-num col-qty">الكمية</th>
+                <th class="col-num col-total">الإجمالي</th>
+            </tr>
+        </thead>
+        <tbody>
+            ${rowsHtml}
+        </tbody>
+    </table>
+
+    <div class="summary-qty">إجمالي الكميات: ${formatSalesItemNum(report.totalQty, false)}</div>
+
+    <div class="summary-box">
+        <span>إجمالي الكل</span>
+        <span style="font-variant-numeric:tabular-nums;">${formatSalesItemNum(report.grandTotal, true)}</span>
+    </div>
+
+    <div class="meta-foot">
+        <span>الفترة: ${esc(periodLabel)} | الكاشير: ${esc(cashierName)}</span>
+        <span>الفواتير: ${report.ordersCount} | ${esc(printedAt)}</span>
+    </div>
+</body>
+</html>`;
+}
+
+async function printSalesItemsReport(opts = {}) {
+    const itemQuery = document.getElementById('sales-items-search')?.value || '';
+    const report = computeSalesItemsReport(filteredSalesOrders, itemQuery);
+    if (!report.rows.length) {
+        alert('لا توجد أصناف مباعة لطباعتها حالياً.');
+        return;
+    }
+
+    const core = getSalesCore();
+    const period = document.getElementById('sales-period-filter')?.value || 'today';
+    const customRange = getSalesPeriodCustomRange();
+    const periodLabel = core ? core.getPeriodLabel(period, customRange) : period;
+    const cMeta = getActiveSalesCashierMeta();
+    const dateLabel = period === 'custom' && customRange.from
+        ? `${customRange.from}${customRange.to ? ' - ' + customRange.to : ''}`
+        : new Date().toLocaleDateString('en-GB');
+
+    const mp = window.MisterSmartPrint;
+    if (!mp) {
+        window.print();
+        return;
+    }
+
+    const cfg = mp.resolveReportPrintConfig('sales_items_summary');
+    const paperSize = cfg.paperSize || '80mm';
+    const orientation = cfg.orientation || 'portrait';
+    const printerName = cfg.printerName || '';
+    const copies = cfg.copies || 1;
+    const printMode = opts.forcePreview ? 'preview' : (cfg.printMode || 'silent');
+
+    const buildFor = (ps, ori) => buildSalesItemsPrintHTML(report, {
+        paperSize: ps,
+        orientation: ori,
+        dateLabel,
+        periodLabel,
+        cashierName: cMeta.name,
+    });
+
+    const html = buildFor(paperSize, orientation);
+
+    if (printMode === 'preview' && typeof mp.openPrintPreviewModal === 'function') {
+        return mp.openPrintPreviewModal({
+            title: 'تقرير مبيعات الأصناف (نهاية اليوم)',
+            html,
+            paperSize,
+            orientation,
+            printerName,
+            copies,
+            jobLabel: 'report:sales_items_summary',
+            rebuildHtml: buildFor,
+        });
+    }
+
+    const res = await mp.sendToElectronPrint({
+        html,
+        printerName,
+        paperSize,
+        orientation,
+        copies,
+        silent: printMode !== 'dialog',
+        jobLabel: 'report:sales_items_summary',
+    });
+
+    if (res && res.success) {
+        if (typeof window.showToast === 'function') {
+            window.showToast(`تمت طباعة تقرير مبيعات الأصناف (${paperSize}) بنجاح ✓`);
+        }
+    } else {
+        alert('تعذرت الطباعة: ' + ((res && (res.error || res.reason)) || 'تحقق من الطابعة'));
+    }
+    return res;
 }

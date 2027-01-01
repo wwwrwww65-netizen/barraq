@@ -189,8 +189,18 @@
                     </div>
                 </div>
 
+                <!-- View Switcher Tabs -->
+                <div class="sales-view-tabs no-print" style="display:flex; gap:10px; margin-bottom:18px; flex-wrap:wrap;">
+                    <button type="button" id="tab-btn-sales-orders" class="btn btn-primary" onclick="switchSalesViewTab('orders')" style="font-size:13.5px; padding:10px 18px; display:inline-flex; align-items:center; gap:8px;">
+                        <i class="ph ph-receipt"></i> حركة المبيعات والفواتير
+                    </button>
+                    <button type="button" id="tab-btn-sales-items" class="btn btn-outline" onclick="switchSalesViewTab('items')" style="font-size:13.5px; padding:10px 18px; display:inline-flex; align-items:center; gap:8px;">
+                        <i class="ph ph-list-checks"></i> تقرير مبيعات الأصناف (نهاية اليوم)
+                    </button>
+                </div>
+
                 <!-- Order List -->
-                <div class="sales-table-card">
+                <div id="sales-orders-section" class="sales-table-card">
                     <div class="sales-list-header no-print">
                         <h3 style="font-size:16px;">تفاصيل حركة المبيعات</h3>
                         <div class="search-box" style="margin: 0; max-width: 340px;">
@@ -224,6 +234,65 @@
                     <div id="empty-state" class="empty-sales" style="display: none;">
                         <i class="ph ph-ghost"></i>
                         <p>لم يتم تسجيل أي مبيعات بعد. اذهب للكاشير وابدأ البيع!</p>
+                    </div>
+                </div>
+
+                <!-- Item Sales Summary Report Section -->
+                <div id="sales-items-section" class="sales-table-card" style="display:none;">
+                    <div class="sales-list-header no-print" style="flex-wrap:wrap; gap:12px;">
+                        <div>
+                            <h3 style="font-size:16px; margin-bottom:4px;">تقرير مبيعات الأصناف المباعة</h3>
+                            <p id="sales-items-meta" style="font-size:12.5px; color:var(--text-secondary); margin:0;">ملخص الأصناف المباعة والكميات والقيمة حسب الفترة والفلتر المحدد</p>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                            <div class="search-box" style="margin: 0; max-width: 240px;">
+                                <i class="ph ph-magnifying-glass"></i>
+                                <input type="text" id="sales-items-search" placeholder="ابحث باسم الصنف..." class="input-modern" style="background:rgba(0,0,0,0.2)">
+                            </div>
+                            <button type="button" class="btn btn-outline" style="font-size:13px;" onclick="printSalesItemsReport({ forcePreview: true })">
+                                <i class="ph ph-eye"></i> معاينة الطباعة
+                            </button>
+                            <button type="button" class="btn btn-primary" style="font-size:13px;" onclick="printSalesItemsReport()">
+                                <i class="ph ph-printer"></i> طباعة تقرير الأصناف
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="sales-items-summary-strip" class="no-print" style="display:flex; gap:12px; flex-wrap:wrap; padding:0 20px 16px;">
+                        <div style="background:rgba(59,130,246,0.1); border:1px solid rgba(59,130,246,0.25); border-radius:10px; padding:10px 16px; font-size:13px;">
+                            <span style="color:var(--text-secondary);">عدد الأصناف:</span>
+                            <strong id="sales-items-count" style="margin-right:6px; color:#60a5fa;">0</strong>
+                        </div>
+                        <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.25); border-radius:10px; padding:10px 16px; font-size:13px;">
+                            <span style="color:var(--text-secondary);">إجمالي الكميات المباعة:</span>
+                            <strong id="sales-items-total-qty" style="margin-right:6px; color:#fbbf24;">0</strong>
+                        </div>
+                        <div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.25); border-radius:10px; padding:10px 16px; font-size:13px;">
+                            <span style="color:var(--text-secondary);">الإجمالي الكلي:</span>
+                            <strong id="sales-items-grand-total" style="margin-right:6px; color:#34d399;">0.00</strong>
+                        </div>
+                    </div>
+
+                    <div style="overflow-x: auto;">
+                        <table class="sales-table" id="sales-items-table">
+                            <thead>
+                                <tr>
+                                    <th>اسم الصنف</th>
+                                    <th style="text-align:center;">السعر</th>
+                                    <th style="text-align:center;">الكمية</th>
+                                    <th style="text-align:left;">الإجمالي</th>
+                                </tr>
+                            </thead>
+                            <tbody id="sales-items-tbody">
+                                <!-- Data injected by sales.js -->
+                            </tbody>
+                            <tfoot id="sales-items-tfoot" style="display: none;">
+                            </tfoot>
+                        </table>
+                    </div>
+                    <div id="sales-items-empty" class="empty-sales" style="display: none;">
+                        <i class="ph ph-package"></i>
+                        <p>لا توجد أصناف مباعة ضمن الفترة أو الفلتر المحدد.</p>
                     </div>
                 </div>
 

@@ -37,6 +37,7 @@
     const REPORT_CATALOG = [
         // 1. المبيعات والعمليات
         { key: 'sales', title: 'تقرير المبيعات', group: 'المبيعات والعمليات', icon: 'ph-chart-line-up', page: 'sales.html', defaultPaperSize: 'A4', desc: 'قائمة فواتير المبيعات وتفاصيل الكاش والشبكة والتوصيل.' },
+        { key: 'sales_items_summary', title: 'تقرير مبيعات الأصناف (نهاية اليوم)', group: 'المبيعات والعمليات', icon: 'ph-list-checks', page: 'sales.html', defaultPaperSize: '80mm', desc: 'تقرير بعدد الأصناف المباعة وسعرها وإجمالي كل صنف (يدعم الحراري 80mm/58mm و A4).' },
         { key: 'orders', title: 'تقرير سجل الطلبات', group: 'المبيعات والعمليات', icon: 'ph-list-bullets', page: 'orders.html', defaultPaperSize: 'A4', desc: 'كشف الطلبات المكتملة والمسترجعة حسب الفترة والكاشير.' },
         { key: 'cashier_report', title: 'تقرير أداء الكواشير', group: 'المبيعات والعمليات', icon: 'ph-user-focus', page: 'cashier-report.html', defaultPaperSize: 'A4', desc: 'تحليل مبيعات وعمليات كل كاشير خلال الفترة.' },
         { key: 'shift_report', title: 'تقرير إغلاق الوردية (Z-Report)', group: 'المبيعات والعمليات', icon: 'ph-clock-countdown', page: 'index.html', defaultPaperSize: '80mm', desc: 'ملخص الوردية والدرج عند الإغلاق.' },
@@ -682,31 +683,24 @@
             sum + (sec.items || []).reduce((s2, it) => s2 + (Number(it.qty) || 0), 0), 0);
 
         const bodyRowsHtml = sections.map((sec) => {
-            const showGroupHeading = !isSplit && sections.length > 1;
-            const groupHeader = showGroupHeading
-                ? `<tr class="group-row"><td colspan="${showPrices ? 3 : 2}">▸ قسم: ${escapeHtml(sec.categoryName)}</td></tr>`
-                : '';
-            const rows = (sec.items || []).map((it) => `
+            return (sec.items || []).map((it) => `
                 <tr class="ticket-item-row">
                     <td class="item-name-cell">
-                        <div class="item-title">● ${escapeHtml(it.name)}</div>
-                        ${it.notes ? `<div class="item-note">ملاحظة: ${escapeHtml(it.notes)}</div>` : ''}
+                        <div class="item-title">${escapeHtml(it.name)}</div>
                     </td>
                     <td class="item-qty-cell">${escapeHtml(it.qty)}</td>
-                    ${showPrices ? `<td class="item-price-cell">${escapeHtml(formatMoney((Number(it.price) || 0) * (Number(it.qty) || 0)))}</td>` : ''}
                 </tr>
             `).join('');
-            return groupHeader + rows;
         }).join('');
 
         const pageRule = isThermal
             ? `@page { size: ${widthMm}mm auto; margin: 0; }`
             : `@page { size: ${paperSize} portrait; margin: ${paperSize === 'A5' ? '8mm' : '12mm'}; }`;
 
-        const baseFontPt = is58 ? 8.5 : (isThermal ? 10 : (paperSize === 'A5' ? 11 : 12));
-        const itemFontPt = is58 ? 10.5 : (isThermal ? 12.5 : (paperSize === 'A5' ? 13 : 14));
-        const qtyFontPt = is58 ? 15 : (isThermal ? 20 : 18);
-        const padSide = is58 ? '2.5mm' : (isThermal ? '4.5mm' : '0');
+        const baseFontPt = is58 ? 8.5 : (isThermal ? 9.5 : (paperSize === 'A5' ? 10.5 : 11));
+        const itemFontPt = is58 ? 9.5 : (isThermal ? 11 : (paperSize === 'A5' ? 11.5 : 12));
+        const qtyFontPt = is58 ? 11 : (isThermal ? 13 : (paperSize === 'A5' ? 13 : 13.5));
+        const padSide = is58 ? '2mm' : (isThermal ? '3.5mm' : '0');
 
         return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -731,225 +725,98 @@
         unicode-bidi: embed;
         font-family: 'Cairo', 'Segoe UI', 'Tahoma', 'Arial', sans-serif;
         font-size: ${baseFontPt}pt;
-        line-height: 1.4;
+        line-height: 1.3;
         text-align: center;
         word-break: break-word;
         overflow-wrap: anywhere;
     }
     .ticket-wrap {
         width: 100%;
-        padding: ${isThermal ? `3mm ${padSide} 4mm ${is58 ? '2.5mm' : '5.5mm'}` : '4mm 2mm'};
+        padding: ${isThermal ? `2mm ${padSide} 2.5mm ${is58 ? '2mm' : '4mm'}` : '3mm 2mm'};
     }
-    .ticket-logo {
-        width: ${is58 ? '18mm' : '24mm'};
-        height: ${is58 ? '18mm' : '24mm'};
-        object-fit: contain;
-        margin: 0 auto 2mm auto;
-        display: block;
-        filter: grayscale(100%);
-    }
-    .rest-name {
-        font-size: ${is58 ? '9pt' : '10pt'};
-        font-weight: 700;
-        color: #333333;
-        margin-bottom: 1.5mm;
-    }
-    .ticket-badge-row {
+    .order-id-box {
+        border: 1.5px solid #000000;
+        border-radius: 4px;
+        padding: 1.2mm 2mm;
+        margin-bottom: 2mm;
+        background: #f8fafc;
         display: flex;
         justify-content: center;
         align-items: center;
         gap: 2mm;
-        flex-wrap: wrap;
-        margin-bottom: 2mm;
-    }
-    .ticket-kind {
-        font-size: ${is58 ? '8.5pt' : '9.5pt'};
-        font-weight: 800;
-        border: 1.5px solid #000;
-        padding: 0.8mm 2.5mm;
-        border-radius: 3px;
-    }
-    .slip-counter {
-        font-size: ${is58 ? '8.5pt' : '9.5pt'};
-        font-weight: 900;
-        background: #f1f5f9;
-        border: 1.5px solid #000;
-        padding: 0.8mm 2.5mm;
-        border-radius: 3px;
-        font-variant-numeric: tabular-nums;
-    }
-    .dept-banner {
-        background: #000000;
-        color: #ffffff;
-        font-size: ${is58 ? '13pt' : (isThermal ? '16pt' : '18pt')};
-        font-weight: 900;
-        padding: ${is58 ? '2mm 2mm' : '2.5mm 4mm'};
-        margin: 1.5mm 0 2.5mm 0;
-        border-radius: 4px;
-        letter-spacing: 0.01em;
-    }
-    .order-id-box {
-        border: 2px solid #000000;
-        border-radius: 4px;
-        padding: 1.8mm 2.5mm;
-        margin-bottom: 2mm;
-        background: #f8fafc;
     }
     .order-id-label {
-        font-size: ${is58 ? '7.5pt' : '8.5pt'};
+        font-size: ${is58 ? '8pt' : '9pt'};
         font-weight: 700;
-        color: #333333;
+        color: #000000;
     }
     .order-id-num {
-        font-size: ${is58 ? '13pt' : '16pt'};
+        font-size: ${is58 ? '11.5pt' : '13pt'};
         font-weight: 900;
         font-variant-numeric: tabular-nums;
         direction: ltr;
         display: inline-block;
     }
-    .meta-grid {
-        text-align: right;
-        font-size: ${is58 ? '8.5pt' : '9.5pt'};
-        margin: 2mm 0;
-        padding: 1.5mm 0;
-        border-top: 1.5px dashed #000;
-        border-bottom: 1.5px dashed #000;
-    }
-    .meta-line {
-        display: flex;
-        justify-content: space-between;
-        gap: 2mm;
-        padding: 0.5mm 0;
-    }
-    .meta-line strong { font-weight: 800; }
-    .table-highlight {
-        margin: 2mm 0;
-        padding: 1.8mm;
-        border: 2px solid #000;
-        font-size: ${is58 ? '11pt' : '13pt'};
-        font-weight: 900;
-        background: #ffffff;
-    }
-    .notes-box {
-        margin: 2mm 0;
-        padding: 2mm;
-        border: 1.5px dashed #000;
-        background: #f8fafc;
-        font-size: ${is58 ? '9pt' : '10.5pt'};
-        font-weight: 800;
-        text-align: right;
-    }
     .items-table {
         width: 100%;
         border-collapse: collapse;
-        margin: 2.5mm 0;
+        margin: 0;
         border: 1.5px solid #000000;
         table-layout: fixed;
     }
     .items-table thead th {
         background: #eaeaea;
         border: 1px solid #000000;
-        padding: 1.5mm;
-        font-size: ${is58 ? '8pt' : '9.5pt'};
+        padding: 1.2mm 1.5mm;
+        font-size: ${is58 ? '8pt' : '9pt'};
         font-weight: 800;
     }
     .items-table thead th:first-child { text-align: right; }
-    .items-table thead th.qty-col { width: ${is58 ? '14mm' : (isThermal ? '18mm' : '24mm')}; text-align: center; }
-    .items-table thead th.price-col { width: ${is58 ? '17mm' : (isThermal ? '21mm' : '32mm')}; text-align: left; }
-    .group-row td {
-        background: #111111;
-        color: #ffffff;
-        font-weight: 900;
-        font-size: ${is58 ? '9.5pt' : '11pt'};
-        padding: 1.5mm 2mm;
-        text-align: right;
-    }
+    .items-table thead th.qty-col { width: ${is58 ? '12mm' : (isThermal ? '15mm' : '22mm')}; text-align: center; }
     .ticket-item-row td {
         border: 1px solid #000000;
         vertical-align: middle;
     }
     .item-name-cell {
         text-align: right;
-        padding: 2mm 2mm;
+        padding: 1.2mm 1.8mm;
         font-size: ${itemFontPt}pt;
         font-weight: 800;
-    }
-    .item-note {
-        font-size: ${is58 ? '7.5pt' : '8.5pt'};
-        font-weight: 600;
-        color: #333;
-        margin-top: 1mm;
     }
     .item-qty-cell {
         text-align: center;
         font-size: ${qtyFontPt}pt;
         font-weight: 900;
-        padding: 1.5mm;
+        padding: 1.2mm 1mm;
         font-variant-numeric: tabular-nums;
     }
-    .item-price-cell {
-        text-align: left;
-        font-size: ${is58 ? '8pt' : '9pt'};
-        font-weight: 700;
-        padding: 1.5mm;
-        white-space: nowrap;
-        font-variant-numeric: tabular-nums;
-    }
-    .ticket-footer {
-        border-top: 1.5px dashed #000;
-        margin-top: 2.5mm;
-        padding-top: 2mm;
-        font-size: ${is58 ? '7.5pt' : '8.5pt'};
-        font-weight: 700;
-        color: #333;
+    .bottom-spacer {
+        height: ${isThermal ? '5mm' : '4mm'};
+        line-height: ${isThermal ? '5mm' : '4mm'};
+        font-size: 1px;
+        color: #ffffff;
     }
 </style>
 </head>
 <body>
 <div class="ticket-wrap">
-    ${logoBase64 ? `<img src="${logoBase64}" alt="Logo" class="ticket-logo">` : ''}
-    <div class="rest-name">${restName}</div>
-    <div class="ticket-badge-row">
-        <span class="ticket-kind">${isSplit ? 'فاتورة مباشر — تجهيز قسم' : 'فاتورة مباشر — تجهيز الطلب'}</span>
-        ${showSectionBadge ? `<span class="slip-counter">ورقة ${slipIndex} من ${totalSlips}</span>` : ''}
-    </div>
-
-    <div class="dept-banner">${isSplit ? `قسم: ${categoryName}` : 'كامل أقسام الطلب'}</div>
-
     <div class="order-id-box">
-        <div class="order-id-label">رقم الفاتورة / الطلب</div>
-        <div class="order-id-num">${orderIdDisplay}</div>
+        <span class="order-id-label">رقم الفاتورة:</span>
+        <span class="order-id-num">${orderIdDisplay}</span>
     </div>
-
-    ${tableLabel ? `<div class="table-highlight">${tableLabel}</div>` : ''}
-
-    <div class="meta-grid">
-        <div class="meta-line"><span>نوع الطلب:</span><strong>${orderType}</strong></div>
-        ${cashierName ? `<div class="meta-line"><span>المباشر / الكاشير:</span><strong>${cashierName}</strong></div>` : ''}
-        ${dateText ? `<div class="meta-line"><span>الوقت والتاريخ:</span><strong dir="ltr">${dateText}</strong></div>` : ''}
-        <div class="meta-line"><span>إجمالي الكميات بالقسم:</span><strong>${totalQty}</strong></div>
-    </div>
-
-    ${orderNotes ? `<div class="notes-box">ملاحظات الطلب: ${orderNotes}</div>` : ''}
 
     <table class="items-table">
         <thead>
             <tr>
                 <th>الصنف</th>
                 <th class="qty-col">الكمية</th>
-                ${showPrices ? '<th class="price-col">السعر</th>' : ''}
             </tr>
         </thead>
         <tbody>
             ${bodyRowsHtml}
         </tbody>
     </table>
-
-    <div class="ticket-footer">
-        ${isSplit
-            ? `فاتورة قسم (${categoryName}) — تابعة لرقم الفاتورة الموحد ${orderIdDisplay}`
-            : `فاتورة تجهيز الطلب رقم ${orderIdDisplay}`}
-    </div>
+    <div class="bottom-spacer">.</div>
 </div>
 </body>
 </html>`;
