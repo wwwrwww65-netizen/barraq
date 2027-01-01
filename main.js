@@ -6270,16 +6270,26 @@ async function clickSendButtonForImage(win) {
   return await win.webContents.executeJavaScript(`
     (function(){
       // ✅ البحث عن زر الإرسال بالـ selectors الحديثة
+      var svgSendTitle = Array.from(document.querySelectorAll('svg title')).find(function(t) {
+        var txt = (t.textContent || '').trim();
+        return txt === 'ic-send-filled' || txt === 'wds-ic-send-filled';
+      });
       var sendBtn =
-        // الطريقة 1: الوسم الجديد wds-ic-send-filled
-        document.querySelector('[data-icon="wds-ic-send-filled"]')?.closest('div[role="button"]') ||
-        document.querySelector('[data-testid="wds-ic-send-filled"]')?.closest('div[role="button"]') ||
-        // الطريقة 2: الأيقونة القديمة
+        // الطريقة 1: التحديث الجديد (svg title ic-send-filled و aria-label الجديد)
+        svgSendTitle?.closest('div[role="button"], button') ||
+        document.querySelector('div[role="button"][aria-label="إرسال العنصر المحدد"]') ||
+        document.querySelector('div[role="button"][aria-label="Send selected item"]') ||
+        document.querySelector('[aria-label="إرسال العنصر المحدد"]') ||
+        // الطريقة 2: الوسم wds-ic-send-filled / ic-send-filled
+        document.querySelector('[data-icon="ic-send-filled"]')?.closest('div[role="button"], button') ||
+        document.querySelector('[data-icon="wds-ic-send-filled"]')?.closest('div[role="button"], button') ||
+        document.querySelector('[data-testid="wds-ic-send-filled"]')?.closest('div[role="button"], button') ||
+        // الطريقة 3: الأيقونة القديمة
         document.querySelector('span[data-icon="send"]')?.closest('button') ||
         document.querySelector('span[data-icon="send"]')?.closest('div[role="button"]') ||
-        // الطريقة 3: data-testid
+        // الطريقة 4: data-testid
         document.querySelector('[data-testid="send"]') ||
-        // الطريقة 4: aria-label
+        // الطريقة 5: aria-label
         document.querySelector('[aria-label="إرسال"]') ||
         document.querySelector('[aria-label="Send"]');
       
@@ -6303,10 +6313,19 @@ async function clickSendButtonForText(win) {
   return await win.webContents.executeJavaScript(`
     (function(){
       // البحث عن زر الإرسال بالـ selectors الحديثة
-      var icon = 
+      var svgSendTitle = Array.from(document.querySelectorAll('svg title')).find(function(t) {
+        var txt = (t.textContent || '').trim();
+        return txt === 'ic-send-filled' || txt === 'wds-ic-send-filled';
+      });
+      var icon =
+        svgSendTitle ||
+        document.querySelector('[data-icon="ic-send-filled"]') ||
         document.querySelector('[data-icon="wds-ic-send-filled"]') ||
         document.querySelector('[data-testid="wds-ic-send-filled"]') ||
-        document.querySelector('span[data-icon="send"]');
+        document.querySelector('span[data-icon="send"]') ||
+        document.querySelector('div[role="button"][aria-label="إرسال العنصر المحدد"]') ||
+        document.querySelector('[aria-label="إرسال"]') ||
+        document.querySelector('[aria-label="Send"]');
       
       if (icon) {
         var btn = icon.closest('button') || icon.closest('div[role="button"]') || icon.parentElement;
@@ -6869,7 +6888,14 @@ async function handleWaSendMessage(event, data) {
               }).length;
               
               // التحقق من زر الإرسال
-              var sendBtn = document.querySelector('[data-icon="wds-ic-send-filled"]') ||
+              var svgSendTitle = Array.from(document.querySelectorAll('svg title')).find(function(t) {
+                var txt = (t.textContent || '').trim();
+                return txt === 'ic-send-filled' || txt === 'wds-ic-send-filled';
+              });
+              var sendBtn = svgSendTitle?.closest('div[role="button"], button') ||
+                            document.querySelector('div[role="button"][aria-label="إرسال العنصر المحدد"]') ||
+                            document.querySelector('[data-icon="ic-send-filled"]') ||
+                            document.querySelector('[data-icon="wds-ic-send-filled"]') ||
                             document.querySelector('[data-testid="wds-ic-send-filled"]') ||
                             document.querySelector('span[data-icon="send"]') ||
                             document.querySelector('[data-testid="send"]');
@@ -6923,7 +6949,14 @@ async function handleWaSendMessage(event, data) {
             const visualCheck = await waNativeWin.webContents.executeJavaScript(`
               (function() {
                 // التحقق من وجود زر الإرسال الأخضر
-                var sendBtn = document.querySelector('[data-icon="wds-ic-send-filled"]') ||
+                var svgSendTitle = Array.from(document.querySelectorAll('svg title')).find(function(t) {
+                  var txt = (t.textContent || '').trim();
+                  return txt === 'ic-send-filled' || txt === 'wds-ic-send-filled';
+                });
+                var sendBtn = svgSendTitle?.closest('div[role="button"], button') ||
+                              document.querySelector('div[role="button"][aria-label="إرسال العنصر المحدد"]') ||
+                              document.querySelector('[data-icon="ic-send-filled"]') ||
+                              document.querySelector('[data-icon="wds-ic-send-filled"]') ||
                               document.querySelector('[data-testid="wds-ic-send-filled"]') ||
                               document.querySelector('span[data-icon="send"]') ||
                               document.querySelector('[data-testid="send"]');
