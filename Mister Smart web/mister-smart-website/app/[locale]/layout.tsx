@@ -116,7 +116,10 @@ export default async function LocaleLayout({
   const logoUrl = seo.logoUrl || "/brand/logo.png?v=2";
 
   const gaId = seo.enabled && /^G-[A-Z0-9]+$/i.test(seo.googleAnalyticsId) ? seo.googleAnalyticsId : "";
-  const gtmId = seo.enabled && /^GTM-[A-Z0-9]+$/i.test(seo.googleTagManagerId) ? seo.googleTagManagerId : "";
+  const gtmId =
+    seo.enabled && /^GTM-[A-Z0-9]+$/i.test(seo.googleTagManagerId)
+      ? seo.googleTagManagerId
+      : "GTM-MZ8M6Q46";
 
   return (
     <html lang={locale} dir={dir} suppressHydrationWarning>

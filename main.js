@@ -4240,7 +4240,12 @@ ipcMain.handle('db-write-full', async (event, data, opts) => {
   const safeData = (data && typeof data === 'object' && Object.prototype.hasOwnProperty.call(data, 'owner_account'))
     ? (() => { const copy = { ...data }; delete copy.owner_account; return copy; })()
     : data;
-  const success = await executeDatabaseMutation('writeFull', [safeData], () => dbAPI.writeFull(safeData));
+  const writeOpts = (opts && opts.replaceAll === true) ? { replaceAll: true } : undefined;
+  const success = await executeDatabaseMutation(
+    'writeFull',
+    writeOpts ? [safeData, writeOpts] : [safeData],
+    () => dbAPI.writeFull(safeData, writeOpts)
+  );
   const broadcast = !opts || opts.broadcast !== false;
   if (success && broadcast) setImmediate(() => broadcastDBChanged());
   return success;

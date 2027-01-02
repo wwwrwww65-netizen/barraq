@@ -2227,13 +2227,19 @@ document.addEventListener('DOMContentLoaded', () => {
                     alert('تعذر الاتصال بقاعدة البيانات. شغّل التطبيق من البرنامج الرسمي (Electron).');
                     return;
                 }
+                const proceedFactoryBackup = confirm(
+                    '⚠️ تنبيه مهم قبل تصفير النظام بالكامل:\n\n' +
+                    'يُرجى التأكد من أخذ نسخة احتياطية (Backup) لقاعدة البيانات من تبويب «التخزين والنسخ» قبل المتابعة، لأن البيانات المحذوفة لا يمكن التراجع عنها.\n\n' +
+                    'هل احتفظت بنسخة احتياطية وتريد المتابعة بالتصفير الآن؟'
+                );
+                if (!proceedFactoryBackup) return;
                 const prevHtml = btnPwdSubmit.innerHTML;
                 btnPwdSubmit.disabled = true;
                 btnPwdSubmit.innerHTML = '<i class="ph ph-spinner-gap ph-spin"></i> جاري التصفير...';
                 try {
                     const scopeEl = document.querySelector('input[name="factory-reset-scope"]:checked');
                     const scope = scopeEl && scopeEl.value === 'lan' ? 'lan' : 'local';
-                    const writeOpts = { broadcast: false };
+                    const writeOpts = { broadcast: false, replaceAll: true };
 
                     // الاحتفاظ بحساب المدير/المالك الحالي داخل قاعدة البيانات حتى لا يُقفل الدخول بعد التصفير
                     const resetDb = JSON.parse(JSON.stringify(EMPTY_DB));
@@ -2342,6 +2348,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     alert('تعذر الاتصال بقاعدة البيانات. شغّل التطبيق من البرنامج الرسمي (Electron).');
                     return;
                 }
+                const proceedOpsBackup = confirm(
+                    '⚠️ تنبيه مهم قبل تصفير العمليات الحسابية:\n\n' +
+                    'يُرجى التأكد من أخذ نسخة احتياطية (Backup) لقاعدة البيانات من تبويب «التخزين والنسخ» قبل المتابعة، لأن الفواتير والمبيعات والمصروفات والأرصدة التي سيتم تصفيرها لا يمكن التراجع عنها.\n\n' +
+                    'هل احتفظت بنسخة احتياطية وتريد المتابعة بالتصفير الآن؟'
+                );
+                if (!proceedOpsBackup) return;
                 const prevHtml = btnSubmit.innerHTML;
                 btnSubmit.disabled = true;
                 btnSubmit.innerHTML = '<i class="ph ph-spinner-gap ph-spin"></i> جاري التصفير...';
@@ -2349,23 +2361,34 @@ document.addEventListener('DOMContentLoaded', () => {
                     // اقرأ قاعدة البيانات الحالية
                     const currentDb = await window.dbRead();
 
+                    // تصفير أرصدة الصناديق والكاش في شجرة الحسابات وتصفير سلف الموظفين
+                    const resetAccounts = (currentDb.chartOfAccounts || []).map((acc) =>
+                        acc && typeof acc === 'object' ? { ...acc, balance: 0 } : acc
+                    );
+                    const resetEmployees = (currentDb.employees || []).map((emp) =>
+                        emp && typeof emp === 'object' ? { ...emp, loans: 0 } : emp
+                    );
+
                     // احتفظ بالبيانات الثابتة (المنتجات، الأصناف، المخزون، الموردين، الموظفين، إلخ)
                     const preserved = {
                         products: currentDb.products || [],
                         categories: currentDb.categories || [],
                         inventory: currentDb.inventory || [],
                         suppliers: currentDb.suppliers || [],
-                        employees: currentDb.employees || [],
+                        employees: resetEmployees,
                         penaltyRules: currentDb.penaltyRules || [],
-                        chartOfAccounts: currentDb.chartOfAccounts || [],
+                        chartOfAccounts: resetAccounts,
                         customers: currentDb.customers || [],
                         inventoryAlertState: currentDb.inventoryAlertState || {},
                     };
 
-                    // قاعدة بيانات جديدة: احتفظ بالثوابت وصفّر العمليات
+                    // قاعدة بيانات جديدة: احتفظ بالثوابت وصفّر جميع العمليات والأرصدة وإقفالات الأيام
                     const newDb = {
                         ...preserved,
                         orders: [],
+                        day_closures: [],
+                        day_closure_details: {},
+                        kitchenTx: [],
                         purchases: [],
                         returns: [],
                         expenses: [],
@@ -2378,7 +2401,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         systemNotifications: [],
                     };
 
-                    const ok = await window.dbWrite(newDb, { broadcast: false });
+                    const ok = await window.dbWrite(newDb, { broadcast: false, replaceAll: true });
                     if (!ok) {
                         alert('فشل حفظ قاعدة البيانات. لم تُمس البيانات.');
                         return;

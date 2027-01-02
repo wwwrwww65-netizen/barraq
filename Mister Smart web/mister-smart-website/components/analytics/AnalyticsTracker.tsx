@@ -88,6 +88,25 @@ export function trackConversionEvent(
       targetMeta,
     });
 
+    if (eventType === "APP_DOWNLOAD") {
+      const w = window as unknown as { dataLayer?: unknown[]; gtag?: (...args: unknown[]) => void };
+      w.dataLayer = w.dataLayer || [];
+      w.dataLayer.push({
+        event: "system_download",
+        event_category: "download",
+        event_label: targetLabel || "تحميل النظام الآن",
+        download_url: targetMeta || "",
+        page_path: window.location.pathname,
+      });
+      if (typeof w.gtag === "function") {
+        w.gtag("event", "system_download", {
+          event_category: "download",
+          event_label: targetLabel || "تحميل النظام الآن",
+          download_url: targetMeta || "",
+        });
+      }
+    }
+
     if (typeof navigator.sendBeacon === "function") {
       const blob = new Blob([payload], { type: "application/json" });
       navigator.sendBeacon("/api/public/analytics/track", blob);
