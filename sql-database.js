@@ -1009,8 +1009,8 @@ function writeFull(data, options) {
                 for (const table of ['orders', 'products', 'categories', 'inventory', 'day_closures', 'day_closure_details', 'kitchen_tx']) {
                     db.prepare('DELETE FROM ' + table).run();
                 }
-                // Keep promotions when an older peer sends a full snapshot without this newer key.
-                db.prepare("DELETE FROM system_data WHERE key NOT IN ('migration_done', 'promotions')").run();
+                // Keep migration_done, promotions, and owner_account so factory/ops reset never locks out the owner login.
+                db.prepare("DELETE FROM system_data WHERE key NOT IN ('migration_done', 'promotions', 'owner_account')").run();
             }
             if (Array.isArray(data.orders)) {
                 const stmt = db.prepare('INSERT OR REPLACE INTO orders (orderId, timestamp, updatedAt, data) VALUES (?, ?, ?, ?)');

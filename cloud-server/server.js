@@ -2583,7 +2583,7 @@ function route(req, res) {
         const prior = db.prepare('SELECT revision,result_json FROM applied_operations WHERE restaurant_id=? AND operation_id=?').get(device.restaurant_id, data.operationId);
         if (prior) return send(res, 200, { result: JSON.parse(prior.result_json), revision: prior.revision, currentRevision: authoritativeRevision(device.restaurant_id), duplicate: true });
         const current = authoritativeRevision(device.restaurant_id);
-        const autoMergeOperations = new Set(['saveOrder', 'saveProduct', 'saveCategory', 'savePromotion', 'deletePromotion', 'mergeSnapshot', 'updateOrder', 'saveInventoryItem', 'appendDayClosure']);
+        const autoMergeOperations = new Set(['saveOrder', 'saveProduct', 'saveCategory', 'savePromotion', 'deletePromotion', 'mergeSnapshot', 'resetDatabase', 'updateOrder', 'saveInventoryItem', 'appendDayClosure']);
         if (current !== data.baseRevision && !autoMergeOperations.has(data.operation)) return send(res, 409, { error: 'revision_conflict', revision: current });
         const operations = {
           saveOrder: (a) => tenantDbApi.saveOrder(a[0]),
@@ -2596,6 +2596,14 @@ function route(req, res) {
           appendDayClosure: (a) => tenantDbApi.appendDayClosure(a[0], a[1]),
           writeFull: (a) => writeTenantFull(a[0]),
           mergeSnapshot: (a) => mergeTenantSnapshot(a[0], device.restaurant_id, data.operationId),
+          resetDatabase: (a) => {
+            const raw = a[0];
+            let snapshot = raw;
+            if (raw && typeof raw === 'object' && typeof raw.compressed === 'string') {
+              snapshot = JSON.parse(zlib.inflateRawSync(Buffer.from(raw.compressed, 'base64')).toString('utf8'));
+            }
+            return writeTenantFull(snapshot, { replaceAll: true });
+          },
         };
         let execute = operations[data.operation];
         if (!execute) return send(res, 400, { error: 'operation_not_allowed' });

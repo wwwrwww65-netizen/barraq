@@ -2644,7 +2644,8 @@ async function executeDatabaseMutation(operation, args, localWrite) {
     const input = args[0]; const inventory = dbAPI.getInventory();
     before = inventory.find((x) => (input.id && String(x.id) === String(input.id)) || (input.sku && x.sku === input.sku && (x.warehouseId || 'main') === (input.warehouseId || 'main')) || (input.name && x.name === input.name && (x.warehouseId || 'main') === (input.warehouseId || 'main'))) || null;
   }
-  const queuedOperation = operation === 'writeFull' ? 'mergeSnapshot' : operation;
+  const isFullReset = operation === 'writeFull' && writeFullOpts && writeFullOpts.replaceAll === true;
+  const queuedOperation = isFullReset ? 'resetDatabase' : (operation === 'writeFull' ? 'mergeSnapshot' : operation);
   const opId = crypto.randomUUID();
   const originDeviceId = (() => {
     try { return licenseManager.getDeviceId(); } catch (_) { return 'local'; }
@@ -2656,9 +2657,11 @@ async function executeDatabaseMutation(operation, args, localWrite) {
     result = dbAPI.runInTransaction(() => {
       const localResult = localWrite();
       if (localResult === false || (localResult && localResult.success === false)) return localResult;
-      const payload = operation === 'writeFull'
-        ? { compressed: zlib.deflateRawSync(Buffer.from(JSON.stringify({ before, after: readWriteFullState() }))).toString('base64') }
-        : { args, ...(before ? { before } : {}) };
+      const payload = isFullReset
+        ? { args: [{ compressed: zlib.deflateRawSync(Buffer.from(JSON.stringify(readWriteFullState()))).toString('base64') }] }
+        : (operation === 'writeFull'
+          ? { compressed: zlib.deflateRawSync(Buffer.from(JSON.stringify({ before, after: readWriteFullState() }))).toString('base64') }
+          : { args, ...(before ? { before } : {}) });
       if (typeof dbAPI.recordLocalLanOperation === 'function') {
         dbAPI.recordLocalLanOperation(opId, originDeviceId, queuedOperation, payload);
       }

@@ -2407,12 +2407,15 @@ document.addEventListener('DOMContentLoaded', () => {
                         return;
                     }
 
-                    // مسح المفاتيح الحسابية من localStorage دون المساس بالإعدادات
+                    // مسح المفاتيح الحسابية ومفاتيح رصيد الدرج والورديات من localStorage دون المساس بالإعدادات
                     const keysToRemove = [
                         'current_shift', 'shift_history', 'daily_summary',
                         'cashier_session', 'open_orders', 'pending_orders',
                         'last_sale_no', 'last_purchase_no', 'last_expense_no',
                         'last_return_no', 'last_order_no',
+                        'shift_cash_float', 'last_day_close_drawer', 'last_day_close_at',
+                        'last_z_report_time', 'z_report_timestamps',
+                        'day_history', '_dashboard_kpi_snap',
                     ];
                     keysToRemove.forEach(k => { try { localStorage.removeItem(k); } catch (e) { } });
 
