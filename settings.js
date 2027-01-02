@@ -2174,7 +2174,8 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) { /* ignore */ }
 
         const wrap = document.getElementById('settings-factory-reset-wrap');
-        if (wrap && cUser.role === 'المدير العام') {
+        const isPrivilegedManager = cUser.role === 'المدير العام' || cUser.role === 'مدير نظام';
+        if (wrap && isPrivilegedManager) {
             wrap.style.display = '';
         }
 
@@ -2233,7 +2234,30 @@ document.addEventListener('DOMContentLoaded', () => {
                     const scopeEl = document.querySelector('input[name="factory-reset-scope"]:checked');
                     const scope = scopeEl && scopeEl.value === 'lan' ? 'lan' : 'local';
                     const writeOpts = { broadcast: false };
-                    const ok = await window.dbWrite(JSON.parse(JSON.stringify(EMPTY_DB)), writeOpts);
+
+                    // الاحتفاظ بحساب المدير/المالك الحالي داخل قاعدة البيانات حتى لا يُقفل الدخول بعد التصفير
+                    const resetDb = JSON.parse(JSON.stringify(EMPTY_DB));
+                    try {
+                        const existingSlice = typeof window.dbReadSlice === 'function'
+                            ? await window.dbReadSlice(['employees'])
+                            : (typeof window.dbRead === 'function' ? await window.dbRead() : null);
+                        const existingEmps = Array.isArray(existingSlice && existingSlice.employees) ? existingSlice.employees : [];
+                        const activeUsername = String(cUser.username || '').trim().toLowerCase();
+                        const activeName = String(cUser.name || '').trim().toLowerCase();
+                        const activeId = cUser.id != null ? String(cUser.id) : '';
+                        const preservedAdmin = existingEmps.find((emp) => {
+                            if (!emp) return false;
+                            if (activeId && emp.id != null && String(emp.id) === activeId) return true;
+                            if (activeUsername && String(emp.username || '').trim().toLowerCase() === activeUsername) return true;
+                            if (activeName && String(emp.name || '').trim().toLowerCase() === activeName) return true;
+                            return false;
+                        });
+                        if (preservedAdmin) {
+                            resetDb.employees = [preservedAdmin];
+                        }
+                    } catch (_) { }
+
+                    const ok = await window.dbWrite(resetDb, writeOpts);
                     if (!ok) {
                         alert('فشل حفظ قاعدة البيانات. لم يُمس التخزين المحلي.');
                         return;
@@ -2246,21 +2270,16 @@ document.addEventListener('DOMContentLoaded', () => {
                             alert('تعذر إخطار الأجهزة الأخرى. شغّل التطبيق من Electron، أو اختر «هذا الجهاز فقط». تم حفظ القاعدة الفارغة على هذا الجهاز فقط.');
                         }
                     }
-                    const aUser = localStorage.getItem('admin_username');
-                    const aFull = localStorage.getItem('admin_fullname');
-                    const aPwd = localStorage.getItem('admin_pwd');
+                    // الاحتفاظ بهوية المطعم والصلاحيات والمظهر، وحذف المفاتيح القديمة (admin_username / admin_fullname / admin_pwd) نهائياً
+                    const keptRestaurantSettings = localStorage.getItem('restaurant_settings');
+                    const keptSystemRoles = localStorage.getItem('system_roles');
+                    const keptTheme = localStorage.getItem('sys_theme');
                     window._networkSyncing = true;
                     try {
                         localStorage.clear();
-                        if (aUser != null && aUser !== '') {
-                            localStorage.setItem('admin_username', aUser);
-                        }
-                        if (aFull != null && aFull !== '') {
-                            localStorage.setItem('admin_fullname', aFull);
-                        }
-                        if (aPwd != null && aPwd !== '') {
-                            localStorage.setItem('admin_pwd', aPwd);
-                        }
+                        if (keptRestaurantSettings) localStorage.setItem('restaurant_settings', keptRestaurantSettings);
+                        if (keptSystemRoles) localStorage.setItem('system_roles', keptSystemRoles);
+                        if (keptTheme) localStorage.setItem('sys_theme', keptTheme);
                     } finally {
                         window._networkSyncing = false;
                     }

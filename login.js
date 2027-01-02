@@ -113,6 +113,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         };
 
         const friendlyLoginRelinkError = (code) => {
+            const raw = String(code || '').replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '').trim();
             const errMap = {
                 device_revoked_by_admin: 'تم فصل هذا الجهاز من لوحة الإدارة — يلزم إدخال رمز ربط جديد (XXXX-XXXX) من الجهاز الرئيسي أو لوحة الإدارة.',
                 hub_unreachable: 'تعذر الوصول إلى الجهاز الرئيسي على الشبكة المحلية. تأكد أن الجهاز الرئيسي مفتوح ومتصل بنفس الشبكة، أو استخدم رمز الربط أدناه.',
@@ -120,6 +121,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 hub_pairing_unavailable: 'لم يتمكن الجهاز الرئيسي من إصدار رمز ربط حالياً (تحقق من اتصال الإنترنت على الجهاز الرئيسي).',
                 hub_not_licensed: 'الجهاز الرئيسي لا يملك اشتراكاً نشطاً حالياً.',
                 invalid_or_expired_pairing_code: 'رمز الربط غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزاً جديداً من لوحة الإدارة أو الجهاز الرئيسي.',
+                invalid_pairing_request: 'رمز الربط غير مكتمل أو غير صالح. تأكد من إدخال الرمز كاملاً (XXXX-XXXX).',
+                device_pairing_failed: 'تعذر إتمام ربط الجهاز بالسيرفر. حاول مرة أخرى برمز جديد.',
                 pairing_code_device_mismatch: 'هذا الرمز مخصص لجهاز آخر. اطلب رمزاً جديداً.',
                 device_limit_reached: 'اكتمل عدد الأجهزة المسموحة في الباقة.',
                 cloud_not_licensed: 'ميزة السحابة غير مفعلة لهذا المطعم.',
@@ -127,7 +130,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 too_many_pairing_attempts: 'محاولات كثيرة مؤقتاً. انتظر قليلاً ثم أعد المحاولة.',
                 relink_in_progress: 'توجد عملية إعادة ربط قيد التنفيذ حالياً… يرجى الانتظار.',
             };
-            return errMap[code] || code || 'تعذر إعادة الربط بالسحابة';
+            if (errMap[raw]) return errMap[raw];
+            if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|network/i.test(raw)) {
+                return 'تعذر الاتصال بالسيرفر. تحقق من اتصال الإنترنت وحاول مرة أخرى.';
+            }
+            if (/^HTTP\s*5\d\d/i.test(raw)) {
+                return 'السيرفر غير متاح مؤقتاً. انتظر لحظة ثم أعد المحاولة.';
+            }
+            return raw || 'تعذر إعادة الربط بالسحابة';
         };
 
         const handleRelinkSuccess = async (result) => {

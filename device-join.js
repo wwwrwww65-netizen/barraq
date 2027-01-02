@@ -37,6 +37,7 @@ function setManualMsg(text, kind) {
 }
 
 function friendlyError(code) {
+  const raw = String(code || '').replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '').trim();
   const messages = {
     employee_credentials_invalid: 'اسم المستخدم أو كلمة المرور غير صحيحين، أو أن حساب الموظف موقوف.',
     device_not_admitted: 'لم يُعتمد هذا الجهاز ضمن ترخيص المطعم أو لا يوجد مقعد جهاز متاح.',
@@ -44,7 +45,9 @@ function friendlyError(code) {
     restaurant_trial_expired: 'انتهت تجربة المطعم. تواصل مع المالك لتجديد الترخيص.',
     invalid_restaurant_license: 'تعذر التحقق من ترخيص المطعم. تحقق من حالة الجهاز الرئيسي.',
     invalid_or_expired_invitation: 'رمز الدعوة غير صحيح أو انتهت صلاحيته. اطلب رمزًا جديدًا من المدير.',
-    invalid_or_expired_pairing_code: 'رمز ربط الجهاز غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزًا جديدًا من الجهاز الرئيسي.',
+    invalid_or_expired_pairing_code: 'رمز ربط الجهاز غير صحيح أو انتهت صلاحيته (15 دقيقة). اطلب رمزًا جديدًا من الجهاز الرئيسي أو لوحة الإدارة.',
+    invalid_pairing_request: 'رمز الربط غير مكتمل أو غير صالح. تأكد من إدخال الرمز كاملاً (XXXX-XXXX).',
+    device_pairing_failed: 'تعذر إتمام ربط الجهاز بالسيرفر. حاول مرة أخرى برمز جديد.',
     pairing_code_device_mismatch: 'هذا الرمز مخصص لجهاز آخر. اطلب رمزًا جديدًا من الجهاز الرئيسي.',
     device_revoked_by_admin: 'تم فصل هذا الجهاز من لوحة الإدارة. اطلب رمز ربط جديد من الإدارة.',
     too_many_pairing_attempts: 'تجاوزت محاولات ربط الجهاز المسموحة مؤقتًا. حاول بعد قليل.',
@@ -69,7 +72,14 @@ function friendlyError(code) {
     'connect ECONNREFUSED': 'تعذر الاتصال بجهاز المطعم. تأكد من أن التطبيق مفتوح على الجهاز الرئيسي.',
     'connect ETIMEDOUT': 'انتهت مهلة الاتصال بجهاز المطعم.',
   };
-  return messages[code] || code || 'تعذر الانضمام. تحقق من الحساب واتصال الشبكة وحد الأجهزة.';
+  if (messages[raw]) return messages[raw];
+  if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|EHOSTUNREACH|network/i.test(raw)) {
+    return 'تعذر الاتصال بالسيرفر. تحقق من اتصال الإنترنت وحاول مرة أخرى.';
+  }
+  if (/^HTTP\s*5\d\d/i.test(raw)) {
+    return 'السيرفر غير متاح مؤقتاً. انتظر لحظة ثم أعد المحاولة.';
+  }
+  return raw || 'تعذر الانضمام. تحقق من الحساب واتصال الشبكة وحد الأجهزة.';
 }
 
 function renderPeers() {

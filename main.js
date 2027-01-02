@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
-const { pathToFileURL } = require('url');
+const { pathToFileURL, fileURLToPath } = require('url');
 
 // ══════════════════════════════════════════════════════════════════════
 // الرسوميات والأداء (يجب قبل app.whenReady())
@@ -4783,12 +4783,22 @@ function createWindow() {
     }
   });
 
-  const trustedAppRoot = pathToFileURL(path.join(app.getAppPath(), path.sep)).href.toLowerCase();
+  const trustedAppDir = path.resolve(app.getAppPath()).toLowerCase();
+  const trustedAppPrefix = trustedAppDir.endsWith(path.sep) ? trustedAppDir : trustedAppDir + path.sep;
   win.webContents.on('will-navigate', (event, targetUrl) => {
     try {
       const parsed = new URL(targetUrl);
-      if (parsed.protocol !== 'file:' || !parsed.href.toLowerCase().startsWith(trustedAppRoot)) event.preventDefault();
-    } catch (_) { event.preventDefault(); }
+      if (parsed.protocol !== 'file:') {
+        event.preventDefault();
+        return;
+      }
+      const targetPath = path.resolve(fileURLToPath(parsed)).toLowerCase();
+      if (targetPath !== trustedAppDir && !targetPath.startsWith(trustedAppPrefix)) {
+        event.preventDefault();
+      }
+    } catch (_) {
+      event.preventDefault();
+    }
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
